@@ -52,6 +52,7 @@ pub mod territory;
 pub mod slice;
 pub mod slice_stats;
 pub mod support;
+pub mod survival;
 pub mod survey;
 pub mod text;
 pub mod tour;

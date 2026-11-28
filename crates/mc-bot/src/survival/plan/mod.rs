@@ -1,0 +1,73 @@
+//! The offline survival resource planner: from a material list and an inventory to an ordered
+//! task graph (gather, craft, smelt, and what a person has to do). 1.21.1 data only.
+//! See docs/SURVIVAL.md.
+
+pub mod catalog;
+pub mod data;
+pub mod gear;
+pub mod graph;
+pub mod inventory;
+pub mod manual;
+pub mod merge;
+pub mod natural;
+#[cfg(test)]
+mod replay;
+pub mod report;
+pub mod solve;
+pub mod sources;
+pub mod tools;
+pub mod wanted;
+
+pub use graph::{Action, Blocked, Dimension, ManualReason, SurvivalPlan, Task, TaskId, ToolUse};
+pub use inventory::Inventory;
+pub use wanted::wanted_for;
+
+use catalog::Catalog;
+use solve::{Deps, OwnedTool, Solver};
+use std::collections::BTreeMap;
+
+/// Plans how to end up holding `wanted` (item → count), starting from `have`. Deterministic.
+pub fn plan(wanted: &BTreeMap<String, u32>, have: &Inventory) -> SurvivalPlan {
+    let mut solver = Solver::default();
+    for (item, &count) in &have.items {
+        solver.add_lot(item, count, None);
+    }
+    for (item, uses) in &have.tools {
+        solver.tools.push(OwnedTool { item: item.clone(), uses: *uses, made_by: Deps::new() });
+    }
+    let mut out = SurvivalPlan::default();
+    // Materials already carried are set aside first, so making other things cannot use them up.
+    let mut missing: Vec<(&str, u32)> = Vec::new();
+    for (item, &count) in wanted {
+        let mut left = solver.take(item, count, &mut Deps::new());
+        while left > 0 {
+            let Some(at) = solver.tools.iter().position(|t| &t.item == item && t.made_by.is_empty()) else { break };
+            solver.tools.remove(at);
+            *solver.from_inventory.entry(item.clone()).or_default() += 1;
+            left -= 1;
+        }
+        if left == 0 {
+            continue;
+        }
+        if Catalog::get().method(item).is_none() {
+            out.unobtainable.push(Blocked { item: item.clone(), count: left, chain: catalog::blocked_chain(item) });
+        } else {
+            missing.push((item, left));
+        }
+    }
+    for (item, count) in missing {
+        solver.acquire(item, count, &mut Deps::new());
+    }
+    for (item, lots) in &solver.lots {
+        let surplus: u32 = lots.iter().filter(|l| l.source.is_some()).map(|l| l.count).sum();
+        if surplus > 0 {
+            out.leftovers.insert(item.clone(), surplus);
+        }
+    }
+    out.from_inventory = solver.from_inventory;
+    out.tasks = merge::merge(solver.tasks);
+    out
+}
+
+#[cfg(test)]
+mod tests;
