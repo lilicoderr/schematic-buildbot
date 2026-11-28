@@ -60,6 +60,13 @@ fn is_timeout(e: &io::Error) -> bool {
     matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) || matches!(e.raw_os_error(), Some(997 | 10060 | 10035))
 }
 
+/// Packets handed on to another layer (survival actions), in arrival order.
+#[derive(Default)]
+pub struct Tap {
+    pub ids: &'static [i32],
+    pub queue: std::collections::VecDeque<(i32, PacketBuf)>,
+}
+
 pub struct PlayClient {
     pub conn: Connection,
     /// Release spoken on this connection (packet ids and layouts).
@@ -86,8 +93,10 @@ pub struct PlayClient {
     next_tick: Instant,
     /// Set by a cooperative build when another bot failed: this one stops at its next packet.
     pub stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Copies of selected incoming packets for another layer.
+    pub tap: Option<Tap>,
     /// Entity id from the login packet (needed by player_command).
-    entity_id: i32,
+    pub(crate) entity_id: i32,
     /// Ground distance per tick for level walking: walking, or sprinting after [`PlayClient::set_sprint`].
     stride: f64,
 }
@@ -99,6 +108,11 @@ impl PlayClient {
 
     /// Join announcing an explicit protocol number (see [`crate::version`]).
     pub fn join_v(addr: &str, host: &str, port: u16, name: &str, protocol: i32) -> io::Result<(Self, JoinInfo)> {
+        Self::join_tapped(addr, (host, port), name, protocol, None)
+    }
+
+    /// [`Self::join_v`] with a [`Tap`] installed before the first play packet is read.
+    pub fn join_tapped(addr: &str, (host, port): (&str, u16), name: &str, protocol: i32, tap: Option<Tap>) -> io::Result<(Self, JoinInfo)> {
         let (conn, join) = proto::login_offline_v(addr, host, port, name, protocol, |_, _, _| {})?;
         let mut client = PlayClient {
             conn,
@@ -117,6 +131,7 @@ impl PlayClient {
             teleports: 0,
             next_tick: Instant::now(),
             stop: None,
+            tap,
             entity_id: 0,
             stride: WALK_STEP,
         };
@@ -144,6 +159,9 @@ impl PlayClient {
         let p = self.ver.packets();
         match self.conn.recv() {
             Ok((id, mut body)) => {
+                if let Some(t) = self.tap.as_mut().filter(|t| t.ids.contains(&id)) {
+                    t.queue.push_back((id, body.clone()));
+                }
                 match id {
                     x if x == p.cb_play_login => {
                         self.entity_id = body.read_i32().unwrap_or(0);
@@ -258,7 +276,7 @@ impl PlayClient {
         self.send_move(self.ver.packets().sb_play_move_player_pos, b.as_slice())
     }
 
-    fn send_pos_look(&mut self, on_ground: bool) -> io::Result<()> {
+    pub(crate) fn send_pos_look(&mut self, on_ground: bool) -> io::Result<()> {
         let mut b = PacketBuf::new();
         b.write_f64(self.feet.x);
         b.write_f64(self.feet.y);
@@ -281,7 +299,7 @@ impl PlayClient {
     }
 
     /// Arm swing animation; releases without the swing packet animate on the server.
-    fn swing(&mut self) -> io::Result<()> {
+    pub(crate) fn swing(&mut self) -> io::Result<()> {
         let id = self.ver.packets().sb_play_swing;
         if id < 0 {
             return Ok(());
@@ -292,7 +310,7 @@ impl PlayClient {
     }
 
     /// Wait for the next 20 Hz tick boundary while answering incoming packets.
-    fn tick(&mut self) -> io::Result<()> {
+    pub(crate) fn tick(&mut self) -> io::Result<()> {
         loop {
             self.pump_once()?;
             if self.kicked.is_some() || Instant::now() >= self.next_tick {
@@ -590,7 +608,7 @@ impl PlayClient {
     }
 
     /// Right-click the `face` of the `support` block, placing a block next to it.
-    fn use_item_on(&mut self, support: BlockPos, face: Face, cursor: (f32, f32, f32)) -> io::Result<()> {
+    pub(crate) fn use_item_on(&mut self, support: BlockPos, face: Face, cursor: (f32, f32, f32)) -> io::Result<()> {
         self.seq += 1;
         let b = codec::use_item_on(self.ver.layout, support, face, cursor, self.seq);
         self.conn.send(self.ver.packets().sb_play_use_item_on, b.as_slice())?;
@@ -598,7 +616,7 @@ impl PlayClient {
     }
 
     /// Press or release shift; the pose follows next tick.
-    fn set_sneak(&mut self, on: bool) -> io::Result<()> {
+    pub(crate) fn set_sneak(&mut self, on: bool) -> io::Result<()> {
         let p = self.ver.packets();
         if self.ver.layout.sneak_by_input {
             self.conn.send(p.sb_play_player_input, codec::shift_input(on).as_slice())?;

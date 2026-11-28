@@ -1,0 +1,127 @@
+//! Placing a block from the inventory, and opening a container block.
+
+use super::error::{fail, Result};
+use super::session::Hands;
+use super::terrain::is_passable;
+use crate::nav::cell_feet;
+use crate::world::{BlockPos, Face, Vec3};
+use std::time::Duration;
+
+/// Blocks that open a screen when clicked without sneaking.
+fn is_interactive(name: &str) -> bool {
+    matches!(name, "crafting_table" | "furnace" | "blast_furnace" | "smoker" | "chest" | "trapped_chest" | "barrel" | "anvil")
+        || name.ends_with("_door") || name.ends_with("shulker_box") || name.ends_with("_button") || name.ends_with("_bed")
+}
+
+/// The cursor of a click: the clicked point relative to the block's corner.
+pub fn cursor(block: BlockPos, point: Vec3) -> (f32, f32, f32) {
+    let part = |p: f64, b: i32| (p - f64::from(b)).clamp(0.0, 1.0) as f32;
+    (part(point.x, block.x), part(point.y, block.y), part(point.z, block.z))
+}
+
+impl Hands {
+    /// Whether the body of the standing bot overlaps the cell `p`.
+    fn in_body(&self, p: BlockPos) -> bool {
+        let f = self.client.feet;
+        let over = |v: f64, c: i32| v + 0.3 > f64::from(c) && v - 0.3 < f64::from(c) + 1.0;
+        over(f.x, p.x) && over(f.z, p.z) && f.y + 1.8 > f64::from(p.y) && f.y < f64::from(p.y) + 1.0
+    }
+
+    /// A solid neighbour of `at` and the face of it to click, reachable from where the bot stands.
+    fn support_for(&self, at: BlockPos) -> Option<(BlockPos, Face, Vec3)> {
+        const SIDES: [Face; 6] = [Face::Down, Face::North, Face::South, Face::West, Face::East, Face::Up];
+        SIDES.into_iter().find_map(|side| {
+            let support = at.offset(side);
+            if !self.is_solid(support) || self.block_name(support).is_none() {
+                return None;
+            }
+            let face = side.opposite();
+            let (seen, point) = self.sight_from(self.client.feet, support)?;
+            (seen == face).then_some((support, face, point))
+        })
+    }
+
+    /// Place one `item` (a block with the same name) into the free cell `at`.
+    pub fn place_block(&mut self, item: &str, at: BlockPos) -> Result<()> {
+        self.idle(Duration::from_millis(60))?;
+        if !self.block_name(at).is_some_and(is_passable) {
+            return fail(format!("{at:?} is not free"));
+        }
+        if self.in_body(at) {
+            return fail("the bot stands where the block should go");
+        }
+        let Some((support, face, point)) = self.support_for(at) else {
+            return fail(format!("no visible face in reach to place {item} at {at:?}"));
+        };
+        self.equip(item)?;
+        let before = self.count_of(item);
+        self.look(point)?;
+        let sneak = self.block_name(support).is_some_and(is_interactive);
+        if sneak {
+            self.client.set_sneak(true)?;
+        }
+        self.client.use_item_on(support, face, cursor(support, point))?;
+        let done = self.wait(Duration::from_secs(3), |h| h.block_name(at) == Some(item) && h.count_of(item) < before)?;
+        if sneak {
+            self.client.set_sneak(false)?;
+        }
+        self.apply();
+        if !done {
+            return fail(format!("the server did not place {item} at {at:?} (now {:?})", self.block_name(at)));
+        }
+        Ok(())
+    }
+
+    /// Place `item` on the ground somewhere next to the bot; returns where.
+    pub fn place_nearby(&mut self, item: &str) -> Result<BlockPos> {
+        self.settle()?;
+        let (x, y, z) = self.cell();
+        let mut spots: Vec<BlockPos> = (-3..=3)
+            .flat_map(|dx| (-3..=3).flat_map(move |dz| (-1..=1).map(move |dy| BlockPos::new(x + dx, y + dy, z + dz))))
+            .filter(|p| self.block_name(*p).is_some_and(is_passable) && self.is_solid(p.below()) && !self.in_body(*p))
+            .filter(|p| self.support_for(*p).is_some())
+            .collect();
+        // two blocks away on the same level is the most comfortable spot
+        let feet = cell_feet((x, y, z));
+        spots.sort_by_key(|p| ((feet.horiz_dist(p.center()) - 2.0).abs() * 10.0) as i32 + 15 * (p.y - y).abs());
+        let mut last = None;
+        for spot in spots.into_iter().take(4) {
+            match self.place_block(item, spot) {
+                Ok(()) => return Ok(spot),
+                Err(e) => last = Some(e),
+            }
+            self.alive()?;
+        }
+        match last {
+            Some(e) => Err(e),
+            None => fail(format!("no free spot next to the bot for {item}")),
+        }
+    }
+
+    /// Right-click the container at `pos` and wait for its screen of type `menu`.
+    pub fn open_container(&mut self, pos: BlockPos, menu: i32) -> Result<()> {
+        if self.inv.open.is_some() {
+            self.close_container()?;
+        }
+        if self.sight_from(self.client.feet, pos).is_none() && !self.approach(pos)? {
+            return fail(format!("cannot get next to the container at {pos:?}"));
+        }
+        let Some((face, point)) = self.sight_from(self.client.feet, pos) else {
+            return fail(format!("the container at {pos:?} is hidden"));
+        };
+        self.look(point)?;
+        self.opened = None;
+        self.client.use_item_on(pos, face, cursor(pos, point))?;
+        let filled = |h: &Hands| h.opened.is_some() && h.inv.open.as_ref().is_some_and(|w| !w.slots.is_empty());
+        if !self.wait(Duration::from_secs(4), filled)? {
+            return fail(format!("no screen opened for the container at {pos:?}"));
+        }
+        match self.opened {
+            Some((_, m)) if m == menu => Ok(()),
+            other => {
+                self.close_container()?;
+                fail(format!("expected menu type {menu}, the server opened {other:?}"))
+            }
+        }
+    }
+}

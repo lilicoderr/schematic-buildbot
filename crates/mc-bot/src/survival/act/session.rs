@@ -1,0 +1,177 @@
+//! [`Hands`]: a play connection plus the survival state (inventory, drops, health and food).
+
+use super::entities::Drops;
+use super::error::{fail, Result};
+use super::ids;
+use super::inventory::{Inventory, Window};
+use crate::builder::{PlayClient, Tap};
+use crate::world::{BlockPos, Vec3};
+use mc_proto::buf::PacketBuf;
+use std::time::{Duration, Instant};
+
+/// Health and hunger as the server last reported them.
+#[derive(Debug, Clone, Copy)]
+pub struct Vitals {
+    pub health: f32,
+    pub food: i32,
+    pub saturation: f32,
+}
+
+pub struct Hands {
+    pub client: PlayClient,
+    pub inv: Inventory,
+    pub drops: Drops,
+    pub vitals: Vitals,
+    /// The container the server just opened: (window id, menu type).
+    pub(super) opened: Option<(i32, i32)>,
+    /// Items the bot picked up, as (item id, count) in order.
+    pub picked_up: Vec<(i32, i32)>,
+}
+
+impl Hands {
+    pub fn join(addr: &str, host: &str, port: u16, name: &str) -> Result<Self> {
+        let tap = Tap { ids: ids::TAPPED, ..Default::default() };
+        let (client, _) = PlayClient::join_tapped(addr, (host, port), name, ids::PROTOCOL, Some(tap))?;
+        if client.ver.protocol != ids::PROTOCOL {
+            return fail("survival actions are implemented for 1.21.1 only");
+        }
+        let mut hands = Self::new(client);
+        // the inventory and health follow the first position packet
+        hands.wait(Duration::from_secs(5), |h| h.inv.state_id > 0)?;
+        hands.idle(Duration::from_millis(1500))?;
+        hands.client.land()?;
+        hands.apply();
+        Ok(hands)
+    }
+
+    pub fn new(client: PlayClient) -> Self {
+        let vitals = Vitals { health: 20.0, food: 20, saturation: 5.0 };
+        Hands { client, inv: Inventory::default(), drops: Drops::default(), vitals, opened: None, picked_up: Vec::new() }
+    }
+
+    /// Apply the tapped packets to the survival state.
+    pub fn apply(&mut self) {
+        while let Some((id, mut body)) = self.client.tap.as_mut().and_then(|t| t.queue.pop_front()) {
+            self.on_packet(id, &mut body);
+        }
+    }
+
+    fn on_packet(&mut self, id: i32, b: &mut PacketBuf) {
+        let ok = match id {
+            ids::CB_CONTAINER_SET_CONTENT => self.inv.on_content(b),
+            ids::CB_CONTAINER_SET_SLOT => self.inv.on_slot(b),
+            ids::CB_CONTAINER_SET_DATA => self.inv.on_data(b),
+            ids::CB_OPEN_SCREEN => self.on_open(b),
+            ids::CB_CONTAINER_CLOSE => {
+                self.inv.open = None;
+                Some(())
+            }
+            ids::CB_SET_CARRIED_ITEM => b.read_i8().ok().map(|s| self.inv.selected = (s.max(0) as usize).min(8)),
+            ids::CB_SET_HEALTH => self.on_health(b),
+            ids::CB_TAKE_ITEM_ENTITY => self.on_take(b),
+            other => self.drops.apply(other, b),
+        };
+        let inventory = matches!(id, ids::CB_CONTAINER_SET_CONTENT | ids::CB_CONTAINER_SET_SLOT);
+        if ok.is_none() && inventory {
+            self.inv.unreadable += 1;
+        }
+    }
+
+    fn on_open(&mut self, b: &mut PacketBuf) -> Option<()> {
+        let id = b.read_varint().ok()?;
+        let menu = b.read_varint().ok()?;
+        self.inv.open = Some(Window { id, ..Default::default() });
+        self.opened = Some((id, menu));
+        Some(())
+    }
+
+    fn on_health(&mut self, b: &mut PacketBuf) -> Option<()> {
+        let health = b.read_f32().ok()?;
+        let food = b.read_varint().ok()?;
+        self.vitals = Vitals { health, food, saturation: b.read_f32().ok()? };
+        Some(())
+    }
+
+    fn on_take(&mut self, b: &mut PacketBuf) -> Option<()> {
+        let entity = b.read_varint().ok()?;
+        let collector = b.read_varint().ok()?;
+        let amount = b.read_varint().ok()?;
+        if collector == self.client.entity_id {
+            if let Some(s) = self.drops.items.get(&entity).and_then(|d| d.stack) {
+                self.picked_up.push((s.item, amount));
+            }
+        }
+        Some(())
+    }
+
+    /// Fail if the server disconnected the bot (or it died).
+    pub fn alive(&self) -> Result<()> {
+        match &self.client.kicked {
+            Some(reason) => fail(format!("disconnected: {reason}")),
+            None => Ok(()),
+        }
+    }
+
+    /// One packet (or a short read timeout), applied.
+    pub fn pump(&mut self) -> Result<()> {
+        self.client.pump_once()?;
+        self.apply();
+        self.alive()
+    }
+
+    /// One 50 ms client tick.
+    pub fn tick(&mut self) -> Result<()> {
+        self.client.tick()?;
+        self.apply();
+        self.alive()
+    }
+
+    pub fn idle(&mut self, dur: Duration) -> Result<()> {
+        let end = Instant::now() + dur;
+        while Instant::now() < end {
+            self.pump()?;
+        }
+        Ok(())
+    }
+
+    /// Pump until `done`; false when `limit` passed first.
+    pub fn wait(&mut self, limit: Duration, done: impl Fn(&Self) -> bool) -> Result<bool> {
+        let end = Instant::now() + limit;
+        loop {
+            self.apply();
+            if done(self) {
+                return Ok(true);
+            }
+            if Instant::now() >= end {
+                return Ok(false);
+            }
+            self.pump()?;
+        }
+    }
+
+    pub fn feet(&self) -> Vec3 {
+        self.client.feet
+    }
+
+    /// Name of the block at `p`; `None` while its chunk is not loaded.
+    pub fn block_name(&self, p: BlockPos) -> Option<&'static str> {
+        let state = self.client.chunks.state(p)?;
+        self.client.ver.tables.block_of_state(state)
+    }
+
+    pub fn item_id(&self, name: &str) -> Result<i32> {
+        match self.client.ver.tables.item_id(name) {
+            Some(id) => Ok(id),
+            None => fail(format!("unknown item {name}")),
+        }
+    }
+
+    pub fn item_name(&self, id: i32) -> &'static str {
+        usize::try_from(id).ok().and_then(|i| self.client.ver.tables.items.get(i)).copied().unwrap_or("?")
+    }
+
+    /// How many of `name` are in the inventory.
+    pub fn count_of(&self, name: &str) -> i32 {
+        self.client.ver.tables.item_id(name).map_or(0, |id| self.inv.count(id))
+    }
+}
