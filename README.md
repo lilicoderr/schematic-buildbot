@@ -197,8 +197,11 @@ flies, and the block states stay exact.
   continue from).
 * The verifier of each bot ignores the columns of the other strips, so a bot never "repairs" what a neighbour is placing.
 
-Not covered: the site survey of the single-bot `build` (`--force`), `--rotate` and `--mirror` are applied before
-planning and work, but undo of a multi-bot build and `ui` do not know about it yet.
+**Not covered with `--bots`:** there is **no site survey**, so nothing stops you from building into existing blocks
+(they are overwritten or get in the way): pick empty flat ground. `--force`, `--allow-partial`, `--time-limit` and
+`--memory-limit-mb` have no effect, and `undo` and `ui` do not know about multi-bot builds. `--rotate`, `--mirror` and
+`--origin` are applied as usual (not tried live with several bots). The bots need creative mode and their own names,
+and the server needs enough free player slots.
 
 ## Slice, simulate, run (plan pipeline)
 
