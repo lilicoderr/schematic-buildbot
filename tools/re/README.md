@@ -16,5 +16,7 @@ Scripts only. Jars, mappings and decompiled sources live in a cache outside the 
    (add a `--only=` per extra class, e.g. `net/minecraft/world/phys/BlockHitResult`).
 5. `gen_tables.py` turns the reports into `crates/mc-bot/src/data/v<protocol>.rs` (usage at the top of the script).
    Only these numeric tables with their registry names are committed.
+6. `gen_survival.py` (with `survival_loot.py` and `DumpHardness.java`) turns the vanilla datapack and the reports into the
+   survival planner table; usage in [docs/SURVIVAL.md](../../docs/SURVIVAL.md).
 
 [docs/RE/versions.md](../../docs/RE/versions.md) lists what to compare when adding a release.
