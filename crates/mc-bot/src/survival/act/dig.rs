@@ -85,6 +85,7 @@ impl Hands {
                 // someone else broke or changed it
                 if self.block_name(pos) != Some(block) {
                     self.send_dig(ABORT, pos, face)?;
+                    self.settle()?;
                     return fail(format!("{block} at {pos:?} changed while digging"));
                 }
             }

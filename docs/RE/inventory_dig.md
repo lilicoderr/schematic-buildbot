@@ -72,3 +72,37 @@ sneaks with an item in hand, so the bot sneaks when it places against one.
 `use_item`: hand VarInt, sequence VarInt, yaw f32, pitch f32. Food is consumed by the server
 32 ticks later if the same stack stays selected; nothing else needs to be sent. Hunger arrives
 in `set_health` (health f32, food VarInt, saturation f32). Eating needs food below 20.
+
+## Using the layer (`survival::act::Hands`)
+Every call blocks until the server confirmed the result, and returns an error otherwise.
+
+| Call | Does |
+|---|---|
+| `Hands::join(addr, host, port, name)` | join (1.21.1 only), read inventory and health, land |
+| `gather(blocks, drop, target)` | mine until the inventory holds `target` of `drop` |
+| `mine(pos)` / `dig_block(pos)` | walk up and break / break from where the bot stands |
+| `collect(item_ids, radius, limit)` | walk to drops and pick them up |
+| `equip(name)`, `equip_for(block)`, `select(0..9)` | hold something |
+| `place_block(item, at)`, `place_nearby(item)` | place from the inventory |
+| `craft_inventory(pattern, output, times)` | 2x2 crafting |
+| `craft_table(table_pos, pattern, output, times)` | 3x3 crafting |
+| `smelt(furnace_pos, Smelt { .. })` | load, wait, take the output |
+| `eat()`, `eat_if_hungry(threshold)` | eat carried food |
+| `walk_to_goal(goal)`, `approach(pos)`, `find_blocks(names, radius, limit)`, `settle()` | ground movement |
+| `pump()`, `tick()`, `idle(dur)`, `wait(limit, done)` | keep the connection served |
+
+State: `inv` (slots, cursor, open window), `drops`, `vitals`, `picked_up`, and `client` (the
+shared `PlayClient`). Call `pump`/`tick`/`idle` rather than the client's own, or call `apply()`
+afterwards, so the survival state stays current. A long idle loop elsewhere must keep pumping.
+
+## Live check (vanilla 1.21.1, flat test world, 2026-11-28)
+`examples/survival_hands.rs`, two runs, each from an empty inventory: logs by hand, planks,
+sticks, crafting table (made and placed), wooden pickaxe, 13 cobblestone, stone pickaxe,
+furnace (made and placed), 2 stone smelted with planks. All steps passed; the only position
+packets from the server were the join and landing ones. The first run's inventory matched
+`data get entity` (counts and tool damage) and both placed blocks passed `execute if block`.
+Eating bread was checked separately on easy, with the bread and a hunger effect given over RCON
+(food 15 to 20). Trees and a stone mound were put there over RCON.
+
+Not covered: natural terrain, digging down or staircases, water, other players changing blocks,
+items with components the bot cannot decode, releases other than 1.21.1.
