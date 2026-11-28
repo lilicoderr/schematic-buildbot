@@ -297,6 +297,20 @@ python gif.py frames shots/plan-preview.gif              # Pillow 필요
 대형 공장은 이 세 버전에서 **짓지 않았습니다**. 생존·온라인 모드, Paper/Spigot, 표에 없는 버전은
 미검증입니다. 버전별 차이는 [docs/RE/versions.md](docs/RE/versions.md) 참고.
 
+## 시드 검색기
+
+**내 서버**의 서바이벌용: `/seed` 가 출력하는 숫자를 주면 가까운 생물 군계(나무), 마을, 폐허 차원문, 네더 요새,
+보루 잔해, 요새(stronghold)를 알려 줍니다. 시드를 크래킹하거나 알아내는 기능은 없습니다.
+
+```bash
+build-bot seed 12345 --from 200,-300 --want wood,village,ruined_portal,fortress --lang ko
+```
+
+바닐라 **1.21.1** 서버와만 비교했습니다. "가장 가까운 군계"는 근사값입니다(지표면, 16블록 격자). 광석, 상자
+전리품, 구조물 높이는 **예측하지 않습니다**. [docs/SEED.md](docs/SEED.md) 참고.
+[cubiomes](https://github.com/Cubitect/cubiomes) (MIT)를 사용하므로 소스에서 빌드하려면 C 컴파일러가 필요합니다
+(MSVC Build Tools, gcc 또는 clang).
+
 ## 빌드 · 실행 (하위 모드)
 
 건축에는 위의 [명령 하나](#빠른-시작-명령-하나)를 쓰세요. 아래의 직접 모드는 계획 없이 블록을 놓습니다.

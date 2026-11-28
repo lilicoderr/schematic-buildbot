@@ -322,6 +322,20 @@ releases.
 Survival mode, online mode, Paper/Spigot and releases not listed are untested. Differences between releases:
 [docs/RE/versions.md](docs/RE/versions.md).
 
+## Seed finder
+
+For survival on **your own** server: give `build-bot` the number `/seed` prints and it lists the nearest biomes (wood),
+villages, ruined portals, Nether fortresses, bastions and strongholds. It does not crack or extract seeds.
+
+```bash
+build-bot seed 12345 --from 200,-300 --want wood,village,ruined_portal,fortress
+```
+
+Compared with a vanilla **1.21.1** server only. "Nearest biome" is approximate (surface, 16-block grid). Ores, chest
+loot and structure heights are **not** predicted. See [docs/SEED.md](docs/SEED.md). Uses
+[cubiomes](https://github.com/Cubitect/cubiomes) (MIT), so building from source needs a C compiler (MSVC Build Tools,
+gcc or clang).
+
 ## Install & run (lower-level modes)
 
 For building, use the [one command](#quickstart-one-command) above. The direct mode below places blocks without a plan.
