@@ -1,0 +1,64 @@
+//! Cheapest way (digging and building included) to any cell satisfying a goal.
+
+use super::moves::{moves, Gear, Move};
+use super::safety::View;
+use crate::nav::Cell;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub nodes: usize,
+    /// Horizontal distance from the start the search may go.
+    pub radius: i32,
+}
+
+pub const NEAR: Limits = Limits { nodes: 30_000, radius: 48 };
+
+/// `estimate` is a lower guess of the cost left (0 for a plain nearest-goal search).
+pub fn find(
+    view: &View,
+    gear: &Gear,
+    start: Cell,
+    goal: &dyn Fn(Cell) -> bool,
+    estimate: &dyn Fn(Cell) -> u32,
+    banned: &HashSet<Cell>,
+    limits: Limits,
+) -> Option<Vec<Move>> {
+    let mut best: HashMap<Cell, u32> = HashMap::from([(start, 0)]);
+    let mut came: HashMap<Cell, (Cell, Move)> = HashMap::new();
+    let mut open = BinaryHeap::from([Reverse((estimate(start), 0u32, start))]);
+    let mut expanded = 0;
+    while let Some(Reverse((_, cost, cell))) = open.pop() {
+        if best.get(&cell).is_some_and(|&b| b < cost) {
+            continue;
+        }
+        if goal(cell) {
+            let mut path = Vec::new();
+            let mut now = cell;
+            while let Some((prev, step)) = came.remove(&now) {
+                path.push(step);
+                now = prev;
+            }
+            path.reverse();
+            return Some(path);
+        }
+        expanded += 1;
+        if expanded > limits.nodes {
+            return None;
+        }
+        for step in moves(view, gear, cell) {
+            let to = step.to;
+            if (to.0 - start.0).abs() > limits.radius || (to.2 - start.2).abs() > limits.radius || banned.contains(&to) {
+                continue;
+            }
+            let total = cost + step.cost;
+            if best.get(&to).is_none_or(|&b| total < b) {
+                best.insert(to, total);
+                came.insert(to, (cell, step));
+                open.push(Reverse((total + estimate(to), total, to)));
+            }
+        }
+    }
+    None
+}

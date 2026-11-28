@@ -1,0 +1,44 @@
+//! The autonomous gather loop: executes the planner's task graph (`survival::plan`) through a
+//! [`Body`] until every material is carried or stored. See docs/SURVIVAL.md.
+
+pub mod body;
+pub mod ctx;
+mod explore;
+mod explore_land;
+mod find;
+mod gather;
+mod hands;
+mod hands_chest;
+mod hands_moves;
+pub mod grid;
+pub mod ground;
+pub mod guard;
+mod make;
+mod mine;
+pub mod moves;
+pub mod path;
+mod recover;
+mod replan;
+pub mod runner;
+pub mod safety;
+mod stations;
+pub mod state;
+mod storage;
+mod task;
+mod travel;
+pub mod wood;
+
+pub use body::{Body, CraftJob, Fail, Res, SmeltJob};
+pub use ctx::Run;
+pub use guard::{Guard, NoGuard};
+pub use runner::Outcome;
+pub use state::State;
+
+#[cfg(test)]
+mod mock;
+#[cfg(test)]
+mod mock_body;
+#[cfg(test)]
+mod mock_dig;
+#[cfg(test)]
+mod tests;

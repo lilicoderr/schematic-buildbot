@@ -1,0 +1,77 @@
+//! A synthetic world that enforces the rules the loop must respect: legal steps only, reach
+//! for digging, and no digging straight down, into liquid, or without the tool for the drop.
+
+use super::body::{soft, Fail, Res};
+use super::ground::{carries, passable};
+use super::safety::at;
+use crate::nav::Cell;
+use crate::survival::plan::data::Data;
+use crate::survival::plan::tools::tool_of;
+use crate::survival::plan::Inventory;
+use crate::world::BlockPos;
+use std::collections::{BTreeMap, HashMap};
+
+pub struct Mock {
+    pub terrain: fn(BlockPos) -> &'static str,
+    pub changed: HashMap<BlockPos, &'static str>,
+    pub inv: Inventory,
+    pub feet: Cell,
+    /// Dropped items lying around.
+    pub drops: Vec<(BlockPos, &'static str)>,
+    pub chests: HashMap<BlockPos, BTreeMap<String, u32>>,
+    pub dug: u32,
+    pub die_at_dig: Option<u32>,
+    pub lose_at_dig: Option<u32>,
+    pub deaths: u32,
+    pub slots: usize,
+}
+
+impl Mock {
+    pub fn new(terrain: fn(BlockPos) -> &'static str) -> Mock {
+        Mock {
+            terrain, changed: HashMap::new(), inv: Inventory::default(), feet: (0, 64, 0),
+            drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
+            deaths: 0, slots: 36,
+        }
+    }
+
+    pub(super) fn get(&self, p: BlockPos) -> &'static str {
+        self.changed.get(&p).copied().unwrap_or_else(|| (self.terrain)(p))
+    }
+
+    pub(super) fn take(&mut self, item: &str, count: u32) -> Res<()> {
+        if tool_of(item).is_some() {
+            return soft("tools are not ingredients here");
+        }
+        match self.inv.items.get_mut(item) {
+            Some(n) if *n >= count => *n -= count,
+            _ => return soft(format!("mock: not {count} x {item}")),
+        }
+        self.inv.items.retain(|_, n| *n > 0);
+        Ok(())
+    }
+
+    pub(super) fn standable(&self, c: Cell) -> bool {
+        carries(self.get(at((c.0, c.1 - 1, c.2)))) && passable(self.get(at(c))) && passable(self.get(at((c.0, c.1 + 1, c.2))))
+    }
+
+    pub(super) fn put(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        let name = Data::get().blocks.get_key_value(item).map(|b| &**b.0);
+        let name: &'static str = name.ok_or_else(|| Fail::Soft(format!("{item} is no block")))?;
+        assert!(passable(self.get(p)), "placed into {}", self.get(p));
+        self.take(item, 1)?;
+        self.changed.insert(p, name);
+        Ok(())
+    }
+}
+
+pub(super) fn drop_of(block: &str) -> Option<&str> {
+    match block {
+        "stone" => Some("cobblestone"),
+        "grass_block" => Some("dirt"),
+        "iron_ore" => Some("raw_iron"),
+        "coal_ore" => Some("coal"),
+        b if b.ends_with("_leaves") => None,
+        b => Some(b),
+    }
+}

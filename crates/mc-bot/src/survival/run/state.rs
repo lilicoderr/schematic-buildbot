@@ -1,0 +1,107 @@
+//! What survives a restart. The tasks themselves are not stored: the plan is made again from
+//! what the bot carries and has stored, so only places and chest contents need remembering.
+
+use crate::nav::Cell;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct State {
+    /// Placed stations by block name.
+    pub stations: BTreeMap<String, Cell>,
+    /// Chests the bot placed, with what it put in.
+    pub chests: Vec<(Cell, BTreeMap<String, u32>)>,
+    pub death: Option<Cell>,
+    pub home: Option<Cell>,
+    /// Where to save; `None` keeps it in memory.
+    pub path: Option<PathBuf>,
+}
+
+const HEADER: &str = "survival-state 1";
+
+fn cell(words: &[&str]) -> Option<Cell> {
+    Some((words.first()?.parse().ok()?, words.get(1)?.parse().ok()?, words.get(2)?.parse().ok()?))
+}
+
+fn show(c: Cell) -> String {
+    format!("{} {} {}", c.0, c.1, c.2)
+}
+
+impl State {
+    pub fn to_text(&self) -> String {
+        let mut out = format!("{HEADER}\n");
+        out.extend(self.home.map(|c| format!("home {}\n", show(c))));
+        out.extend(self.death.map(|c| format!("death {}\n", show(c))));
+        out.extend(self.stations.iter().map(|(n, &c)| format!("station {n} {}\n", show(c))));
+        for (at, items) in &self.chests {
+            let items: String = items.iter().map(|(i, n)| format!(" {i}:{n}")).collect();
+            out.push_str(&format!("chest {}{items}\n", show(*at)));
+        }
+        out
+    }
+
+    pub fn parse(text: &str) -> Option<State> {
+        let mut lines = text.lines();
+        if lines.next()? != HEADER {
+            return None;
+        }
+        let mut s = State::default();
+        for line in lines {
+            let w: Vec<&str> = line.split_whitespace().collect();
+            match *w.first()? {
+                "home" => s.home = Some(cell(&w[1..])?),
+                "death" => s.death = Some(cell(&w[1..])?),
+                "station" => {
+                    s.stations.insert(w.get(1)?.to_string(), cell(w.get(2..)?)?);
+                }
+                "chest" => {
+                    let items = w.get(4..)?.iter().map(|p| {
+                        let (i, n) = p.split_once(':')?;
+                        Some((i.to_string(), n.parse().ok()?))
+                    });
+                    s.chests.push((cell(&w[1..])?, items.collect::<Option<_>>()?));
+                }
+                _ => return None,
+            }
+        }
+        Some(s)
+    }
+
+    /// A missing file is a fresh start; an unreadable one is an error, never overwritten.
+    pub fn load(path: PathBuf) -> std::io::Result<State> {
+        let mut s = match std::fs::read_to_string(&path) {
+            Ok(text) => State::parse(&text)
+                .ok_or_else(|| std::io::Error::other(format!("{} is not a survival state file", path.display())))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
+            Err(e) => return Err(e),
+        };
+        s.path = Some(path);
+        Ok(s)
+    }
+
+    pub fn save(&self) {
+        let Some(path) = &self.path else { return };
+        let part = path.with_extension("part");
+        if std::fs::write(&part, self.to_text()).and_then(|()| std::fs::rename(&part, path)).is_err() {
+            eprintln!("warning: could not save {}", path.display());
+        }
+    }
+
+    pub fn stored(&self, item: &str) -> u32 {
+        self.chests.iter().filter_map(|c| c.1.get(item)).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_round_trip() {
+        let mut s = State { home: Some((1, 64, -2)), death: Some((0, 12, 5)), ..Default::default() };
+        s.stations.insert("furnace".into(), (3, 64, 3));
+        s.chests.push(((4, 64, 4), BTreeMap::from([("dirt".to_string(), 70)])));
+        assert_eq!(State::parse(&s.to_text()), Some(s));
+        assert_eq!(State::parse("something else"), None);
+    }
+}
