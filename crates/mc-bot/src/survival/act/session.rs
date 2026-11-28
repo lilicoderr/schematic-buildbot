@@ -26,16 +26,26 @@ pub struct Hands {
     pub(super) opened: Option<(i32, i32)>,
     /// Items the bot picked up, as (item id, count) in order.
     pub picked_up: Vec<(i32, i32)>,
+    /// Packet ids copied into `watched` for another layer (combat); they must also be tapped.
+    pub watch: &'static [i32],
+    pub watched: std::collections::VecDeque<(i32, PacketBuf)>,
 }
 
 impl Hands {
     pub fn join(addr: &str, host: &str, port: u16, name: &str) -> Result<Self> {
-        let tap = Tap { ids: ids::TAPPED, ..Default::default() };
+        Self::join_watching(addr, (host, port), name, ids::TAPPED, &[])
+    }
+
+    /// Join tapping `tapped` (a superset of [`ids::TAPPED`]) and copying `watch` into `watched`
+    /// from the first packet on.
+    pub fn join_watching(addr: &str, (host, port): (&str, u16), name: &str, tapped: &'static [i32], watch: &'static [i32]) -> Result<Self> {
+        let tap = Tap { ids: tapped, ..Default::default() };
         let (client, _) = PlayClient::join_tapped(addr, (host, port), name, ids::PROTOCOL, Some(tap))?;
         if client.ver.protocol != ids::PROTOCOL {
             return fail("survival actions are implemented for 1.21.1 only");
         }
         let mut hands = Self::new(client);
+        hands.watch = watch;
         // the inventory and health follow the first position packet
         hands.wait(Duration::from_secs(5), |h| h.inv.state_id > 0)?;
         hands.idle(Duration::from_millis(1500))?;
@@ -46,7 +56,7 @@ impl Hands {
 
     pub fn new(client: PlayClient) -> Self {
         let vitals = Vitals { health: 20.0, food: 20, saturation: 5.0 };
-        Hands { client, inv: Inventory::default(), drops: Drops::default(), vitals, opened: None, picked_up: Vec::new() }
+        Hands { client, inv: Inventory::default(), drops: Drops::default(), vitals, opened: None, picked_up: Vec::new(), watch: &[], watched: Default::default() }
     }
 
     /// Apply the tapped packets to the survival state.
@@ -57,6 +67,9 @@ impl Hands {
     }
 
     fn on_packet(&mut self, id: i32, b: &mut PacketBuf) {
+        if self.watch.contains(&id) {
+            self.watched.push_back((id, b.clone()));
+        }
         let ok = match id {
             ids::CB_CONTAINER_SET_CONTENT => self.inv.on_content(b),
             ids::CB_CONTAINER_SET_SLOT => self.inv.on_slot(b),

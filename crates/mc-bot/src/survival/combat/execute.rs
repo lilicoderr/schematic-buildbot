@@ -1,0 +1,168 @@
+//! Carrying out one tick's decision with vanilla-legal packets.
+
+use super::body::BLOCKING_STEP;
+use super::fighter::{Fighter, WorldGrid};
+use super::gear::{best_weapon, sweep_safe};
+use super::kit;
+use super::sight::{eye, hit_point};
+use super::view::Decision;
+use super::wire;
+use crate::motion::{SPRINT_STEP, WALK_STEP};
+use crate::nav::{cell_feet, Cell};
+use crate::survival::act::dig::dig_packet;
+use crate::survival::act::error::Result;
+use crate::world::{look_at, BlockPos, Face, Vec3};
+
+/// player_action "release use item".
+const RELEASE_USE: i32 = 5;
+
+impl Fighter {
+    pub fn lower_shield(&mut self) -> Result<()> {
+        if self.blocking {
+            self.hands.client.seq += 1;
+            let b = dig_packet(RELEASE_USE, BlockPos::new(0, 0, 0), Face::Down, 0);
+            self.hands.client.conn.send(wire::SB_PLAYER_ACTION, b.as_slice())?;
+            self.blocking = false;
+        }
+        Ok(())
+    }
+
+    fn raise_shield(&mut self) -> Result<()> {
+        if !self.blocking && kit::has_shield(&self.hands) {
+            let c = &mut self.hands.client;
+            c.seq += 1;
+            let b = wire::raise_shield(c.seq, c.yaw, c.pitch);
+            c.conn.send(wire::SB_USE_ITEM, b.as_slice())?;
+            self.blocking = true;
+        }
+        Ok(())
+    }
+
+    fn sprint(&mut self, on: bool) -> Result<()> {
+        let on = on && self.hands.vitals.food > 6 && !self.blocking;
+        if on != self.sprinting {
+            self.hands.client.set_sprint(on)?;
+            self.sprinting = on;
+        }
+        Ok(())
+    }
+
+    fn face(&mut self, point: Vec3) {
+        let (yaw, pitch) = look_at(eye(self.body.feet), point);
+        (self.hands.client.yaw, self.hands.client.pitch) = (yaw, pitch);
+    }
+
+    /// Move one tick (along `path` at `stride`), report position and view, and end the tick.
+    fn advance(&mut self, path: &mut Vec<Cell>, stride: f64) -> Result<()> {
+        let (walk, jump) = self.body.follow(path, stride);
+        let h = &mut self.hands;
+        let grid = WorldGrid { tables: h.client.ver.tables, chunks: &h.client.chunks };
+        self.body.step(&grid, walk, jump);
+        h.client.feet = self.body.feet;
+        h.client.send_pos_look(self.body.on_ground)?;
+        self.stats.ticks += 1;
+        self.since_swing += 1;
+        self.tracker.tick();
+        self.hands.tick()
+    }
+
+    /// Look at the mob, check the hit is still legal, and swing.
+    fn strike(&mut self, id: i32, aim: Vec3, sprint: bool) -> Result<()> {
+        if self.blocking {
+            // a vanilla client cannot swing while using an item: lower it first
+            self.lower_shield()?;
+            return self.advance(&mut Vec::new(), 0.0);
+        }
+        // only a tracked hostile mob (never anything else) can be hit
+        let Some(mob) = self.tracker.mob(id).cloned() else { return self.advance(&mut Vec::new(), 0.0) };
+        let sword = kit::held(&self.hands).is_some_and(|w| w.ends_with("_sword"));
+        if sword && !sweep_safe(mob.pos, &self.tracker.bystanders()) {
+            return self.switch_off_sword();
+        }
+        self.face(aim);
+        self.sprint(sprint)?;
+        self.hands.client.send_pos_look(self.body.on_ground)?;
+        let legal = {
+            let h = &self.hands;
+            let grid = WorldGrid { tables: h.client.ver.tables, chunks: &h.client.chunks };
+            hit_point(&grid, self.body.feet, &mob).is_some()
+        };
+        if legal {
+            self.hands.client.conn.send(wire::SB_INTERACT, wire::attack(mob.id()).as_slice())?;
+            self.hands.client.swing()?;
+            self.since_swing = 0;
+            self.stats.swings += 1;
+        }
+        self.sprint(false)?;
+        self.stats.ticks += 1;
+        self.since_swing += 1;
+        self.tracker.tick();
+        self.hands.tick()
+    }
+
+    fn switch_off_sword(&mut self) -> Result<()> {
+        if let Some(axe) = best_weapon(&kit::carried(&self.hands), false) {
+            self.hands.equip(axe)?;
+            self.since_swing = 0;
+        }
+        self.advance(&mut Vec::new(), 0.0)
+    }
+
+    /// One tick of `decision`.
+    pub fn execute(&mut self, decision: Decision) -> Result<()> {
+        match decision {
+            Decision::Strike { id, aim, sprint } => self.strike(id, aim, sprint),
+            Decision::Block { face, mut path } => {
+                self.sprint(false)?;
+                self.face(face);
+                self.raise_shield()?;
+                self.advance(&mut path, BLOCKING_STEP)
+            }
+            Decision::Move { mut path, face, sprint, .. } => {
+                self.lower_shield()?;
+                // sprinting is only possible forwards
+                let forward = face.is_none();
+                self.sprint(sprint && forward)?;
+                let stride = if self.sprinting { SPRINT_STEP } else { WALK_STEP };
+                match face {
+                    Some(point) => self.face(point),
+                    None => {
+                        if let Some(next) = path.iter().find(|c| cell_feet(**c).horiz_dist(self.body.feet) > 0.35) {
+                            let t = cell_feet(*next);
+                            self.face(Vec3::new(t.x, eye(self.body.feet).y, t.z));
+                        }
+                    }
+                }
+                self.advance(&mut path, stride)
+            }
+            Decision::Hold { face } => {
+                self.lower_shield()?;
+                self.sprint(false)?;
+                self.face(face);
+                self.advance(&mut Vec::new(), 0.0)
+            }
+            Decision::Eat => self.eat(),
+            Decision::WallIn => self.wall_in(),
+            Decision::Done => {
+                self.lower_shield()?;
+                self.sprint(false)?;
+                self.advance(&mut Vec::new(), 0.0)
+            }
+        }
+    }
+
+    fn eat(&mut self) -> Result<()> {
+        self.lower_shield()?;
+        self.sprint(false)?;
+        if let Err(e) = self.hands.eat() {
+            self.hands.alive()?;
+            eprintln!("could not eat: {e}");
+        }
+        // back to the weapon
+        if let Some(weapon) = best_weapon(&kit::carried(&self.hands), true) {
+            self.hands.equip(weapon)?;
+        }
+        self.since_swing = 0;
+        Ok(())
+    }
+}

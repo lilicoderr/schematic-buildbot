@@ -1,0 +1,143 @@
+//! The live fighter: each client tick it reads the packets, decides, acts and moves.
+
+use super::body::Body;
+use super::deadend::is_dead_end;
+use super::gear::{charge_ticks, weapon_stats};
+use super::grid::{kind_of, Grid, Kind};
+use super::kit;
+use super::tactics::{decide, ENGAGE};
+use super::tracker::Tracker;
+use super::view::{Decision, Memory, View, Why};
+use super::wire;
+use crate::chunks::ChunkStore;
+use crate::data::Tables;
+use crate::nav::feet_cell;
+use crate::survival::act::error::Result;
+use crate::survival::act::Hands;
+use crate::world::BlockPos;
+
+pub struct WorldGrid<'a> {
+    pub tables: &'static Tables,
+    pub chunks: &'a ChunkStore,
+}
+
+impl Grid for WorldGrid<'_> {
+    fn kind(&self, p: BlockPos) -> Kind {
+        let name = self.chunks.state(p).and_then(|s| self.tables.block_of_state(s));
+        name.map_or(Kind::Unknown, kind_of)
+    }
+}
+
+/// What happened during a fight.
+#[derive(Debug, Default, Clone)]
+pub struct Stats {
+    pub ticks: u32,
+    pub swings: u32,
+    pub kills: u32,
+    pub damage_taken: f32,
+    /// Times the bot started running away.
+    pub flights: u32,
+    /// Times the bot stepped into a dead-end cell.
+    pub dead_end_entries: u32,
+    pub walled_in: bool,
+    pub blasts_fled: u32,
+}
+
+pub struct Fighter {
+    pub hands: Hands,
+    pub tracker: Tracker,
+    pub body: Body,
+    pub memory: Memory,
+    pub stats: Stats,
+    pub since_swing: i32,
+    pub blocking: bool,
+    pub sprinting: bool,
+    pub trace: bool,
+    teleports: u32,
+    health: f32,
+    in_dead_end: bool,
+    last_why: Option<Why>,
+}
+
+impl Fighter {
+    pub fn join(addr: &str, host: &str, port: u16, name: &str) -> Result<Fighter> {
+        let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
+        let body = Body::at(hands.client.feet);
+        let (teleports, health) = (hands.client.teleports, hands.vitals.health);
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, sprinting: false, trace: false, teleports, health, in_dead_end: false, last_why: None })
+    }
+
+    /// Feed the new packets to the tracker and take over what the server did to the bot.
+    pub fn sense(&mut self) {
+        self.hands.apply();
+        let own = self.hands.client.entity_id;
+        while let Some((id, mut body)) = self.hands.watched.pop_front() {
+            self.tracker.on_packet(own, id, &mut body);
+        }
+        if self.hands.client.teleports != self.teleports {
+            self.teleports = self.hands.client.teleports;
+            self.body = Body::at(self.hands.client.feet);
+        }
+        if self.body.feet.dist(self.hands.client.feet) > 0.01 {
+            // another action moved the bot
+            self.body = Body::at(self.hands.client.feet);
+        }
+        if let Some(v) = self.tracker.push.take() {
+            self.body.push(v);
+        }
+        if let Some(blast) = self.tracker.blast_push.take().filter(|v| v.x != 0.0 || v.y != 0.0 || v.z != 0.0) {
+            let v = self.body.vel;
+            self.body.push(crate::world::Vec3::new(v.x + blast.x, v.y.max(0.0) + blast.y, v.z + blast.z));
+        }
+        let health = self.hands.vitals.health;
+        self.stats.damage_taken += (self.health - health).max(0.0);
+        self.health = health;
+        self.stats.kills += self.tracker.killed.drain(..).count() as u32;
+        if std::mem::take(&mut self.tracker.shield_disabled) {
+            self.blocking = false;
+        }
+    }
+
+    /// Decide on what the server has shown so far.
+    pub fn think(&mut self) -> Decision {
+        let h = &self.hands;
+        let grid = WorldGrid { tables: h.client.ver.tables, chunks: &h.client.chunks };
+        let (mobs, bystanders) = (self.tracker.mobs(), self.tracker.bystanders());
+        let weapon = kit::held(h).filter(|w| weapon_stats(w).is_some());
+        let view = View {
+            grid: &grid,
+            feet: self.body.feet,
+            mobs: &mobs,
+            bystanders: &bystanders,
+            me: kit::strength(h),
+            since_swing: self.since_swing,
+            charge: charge_ticks(weapon),
+            sweeping: weapon.is_some_and(|w| w.ends_with("_sword")),
+            has_food: h.food_available().is_some(),
+            blocks: kit::blocks(h),
+        };
+        let decision = decide(&view, &mut self.memory);
+        if self.stats.ticks.is_multiple_of(5) {
+            let inside = is_dead_end(&grid, feet_cell(self.body.feet));
+            if inside && !self.in_dead_end && mobs.iter().any(|m| m.pos.dist(self.body.feet) < ENGAGE) {
+                self.stats.dead_end_entries += 1;
+            }
+            self.in_dead_end = inside;
+        }
+        let why = match &decision {
+            Decision::Move { why, .. } => Some(*why),
+            _ => None,
+        };
+        if why != self.last_why {
+            self.stats.flights += u32::from(why == Some(Why::Flee));
+            self.stats.blasts_fled += u32::from(why == Some(Why::Blast));
+        }
+        self.last_why = why;
+        if self.trace && self.stats.ticks.is_multiple_of(10) {
+            let near: Vec<String> = mobs.iter().map(|m| format!("{:?}@{:.1}", m.kind(), m.pos.dist(self.body.feet))).collect();
+            let short: String = format!("{decision:?}").chars().take(70).collect();
+            eprintln!("t{} hp{:.0} feet({:.1},{:.1},{:.1}) {} | {short}", self.stats.ticks, self.health, self.body.feet.x, self.body.feet.y, self.body.feet.z, near.join(" "));
+        }
+        decision
+    }
+}

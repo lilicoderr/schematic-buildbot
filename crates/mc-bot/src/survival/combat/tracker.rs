@@ -1,0 +1,187 @@
+//! Entities from the server's packets: the four mobs, everything else that lives (bystanders,
+//! never harmed) and the pushes the server gives the bot.
+
+use super::mobs::{Hostile, MobKind, ARROW_TYPE};
+use super::wire::{self, DataValue};
+use crate::world::Vec3;
+use mc_proto::buf::PacketBuf;
+use std::collections::HashMap;
+
+/// Ticks an arrow may still be flying after the skeleton lowered its bow.
+const ARROW_FLIGHT: i32 = 14;
+/// Entity types that are not alive: item, experience orb, arrow, area effect cloud.
+const LIFELESS: [i32; 4] = [58, 36, ARROW_TYPE, 3];
+
+#[derive(Default)]
+pub struct Tracker {
+    mobs: HashMap<i32, Hostile>,
+    others: HashMap<i32, Vec3>,
+    loosed: HashMap<i32, i32>,
+    /// A velocity (blocks per tick) the server just gave the bot.
+    pub push: Option<Vec3>,
+    /// Added velocity from explosions.
+    pub blast_push: Option<Vec3>,
+    pub died: bool,
+    pub shield_disabled: bool,
+    /// Ids of mobs the server reported dead.
+    pub killed: Vec<i32>,
+}
+
+impl Tracker {
+    pub fn mobs(&self) -> Vec<Hostile> {
+        let mut out: Vec<Hostile> = self.mobs.values().cloned().collect();
+        out.sort_by_key(Hostile::id);
+        out
+    }
+    pub fn mob(&self, id: i32) -> Option<&Hostile> {
+        self.mobs.get(&id)
+    }
+    pub fn bystanders(&self) -> Vec<Vec3> {
+        self.others.values().copied().collect()
+    }
+    pub fn forget_all(&mut self) {
+        *self = Tracker::default();
+    }
+
+    fn moved(&mut self, id: i32, to: impl Fn(Vec3) -> Vec3) {
+        if let Some(m) = self.mobs.get_mut(&id) {
+            m.pos = to(m.pos);
+        } else if let Some(p) = self.others.get_mut(&id) {
+            *p = to(*p);
+        }
+    }
+
+    /// Apply one clientbound packet; `own` is the bot's entity id.
+    pub fn on_packet(&mut self, own: i32, id: i32, b: &mut PacketBuf) -> Option<()> {
+        match id {
+            wire::CB_ADD_ENTITY => {
+                let (eid, type_id, pos) = wire::add_entity(b)?;
+                match Hostile::new(eid, type_id, pos) {
+                    Some(m) => drop(self.mobs.insert(eid, m)),
+                    None if !LIFELESS.contains(&type_id) => drop(self.others.insert(eid, pos)),
+                    None => {}
+                }
+            }
+            wire::CB_MOVE_POS | wire::CB_MOVE_POS_ROT => {
+                let (eid, d) = wire::move_delta(b)?;
+                self.moved(eid, |p| Vec3::new(p.x + d.x, p.y + d.y, p.z + d.z));
+            }
+            wire::CB_TELEPORT_ENTITY => {
+                let eid = b.read_varint().ok()?;
+                let to = wire::vec3(b)?;
+                self.moved(eid, |_| to);
+            }
+            wire::CB_REMOVE_ENTITIES => {
+                for eid in wire::id_list(b)? {
+                    self.mobs.remove(&eid);
+                    self.others.remove(&eid);
+                }
+            }
+            wire::CB_ENTITY_EVENT => {
+                let (eid, event) = (b.read_i32().ok()?, b.read_u8().ok()?);
+                if event == 3 && self.mobs.remove(&eid).is_some() {
+                    self.killed.push(eid);
+                }
+                self.shield_disabled |= eid == own && event == 30;
+            }
+            wire::CB_SET_ENTITY_DATA => {
+                let eid = b.read_varint().ok()?;
+                let values = wire::entity_data(b);
+                self.data(eid, &values);
+            }
+            wire::CB_SET_ENTITY_MOTION => {
+                let (eid, v) = wire::motion(b)?;
+                if eid == own {
+                    self.push = Some(v);
+                }
+            }
+            wire::CB_EXPLODE => {
+                let v = wire::explosion_push(b)?;
+                let sum = self.blast_push.map_or(v, |p| Vec3::new(p.x + v.x, p.y + v.y, p.z + v.z));
+                self.blast_push = Some(sum);
+            }
+            wire::CB_COMBAT_KILL => self.died |= b.read_varint().ok()? == own,
+            _ => {}
+        }
+        Some(())
+    }
+
+    fn data(&mut self, eid: i32, values: &[(u8, DataValue)]) {
+        let Some(m) = self.mobs.get_mut(&eid) else { return };
+        for &(index, value) in values {
+            match (index, value) {
+                (8, DataValue::Byte(f)) if m.kind() == MobKind::Skeleton => {
+                    let drawing = f & 1 != 0;
+                    if !drawing && m.drawing && m.draw_ticks >= 15 {
+                        self.loosed.insert(eid, ARROW_FLIGHT);
+                    }
+                    if drawing {
+                        self.loosed.remove(&eid);
+                        m.draw_ticks = if m.drawing { m.draw_ticks } else { 0 };
+                    }
+                    m.drawing = drawing || self.loosed.contains_key(&eid);
+                }
+                (9, DataValue::Float(h)) => m.health = h,
+                (15, DataValue::Byte(f)) => m.aggressive = f & 4 != 0,
+                (16, DataValue::Int(dir)) if m.kind() == MobKind::Creeper => m.swelling = dir > 0,
+                (16, DataValue::Bool(baby)) if m.kind() == MobKind::Zombie => m.baby = baby,
+                _ => {}
+            }
+        }
+    }
+
+    /// Advance the fuse and bow timers by one client tick.
+    pub fn tick(&mut self) {
+        for m in self.mobs.values_mut() {
+            m.swell_ticks = if m.swelling { (m.swell_ticks + 1).min(30) } else { (m.swell_ticks - 1).max(0) };
+            if m.drawing {
+                m.draw_ticks += 1;
+            }
+        }
+        let mobs = &mut self.mobs;
+        self.loosed.retain(|eid, left| {
+            *left -= 1;
+            if *left <= 0 {
+                if let Some(m) = mobs.get_mut(eid) {
+                    m.drawing = false;
+                }
+            }
+            *left > 0
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn add(t: &mut Tracker, eid: i32, type_id: i32) {
+        let mut b = PacketBuf::new();
+        b.write_varint(eid);
+        b.write_uuid(1);
+        b.write_varint(type_id);
+        for v in [1.0, 64.0, 2.0] {
+            b.write_f64(v);
+        }
+        t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+    }
+
+    #[test]
+    fn players_are_bystanders_and_only_mobs_can_be_targets() {
+        let mut t = Tracker::default();
+        add(&mut t, 5, crate::survival::combat::mobs::PLAYER_TYPE);
+        add(&mut t, 6, 23);
+        add(&mut t, 7, ARROW_TYPE);
+        assert!(t.mob(5).is_none() && t.mob(6).is_some());
+        assert_eq!(t.bystanders().len(), 1);
+        let mut data = PacketBuf::new();
+        data.write_varint(6);
+        data.write_u8(16);
+        data.write_varint(1);
+        data.write_varint(1);
+        data.write_u8(0xff);
+        t.on_packet(1, wire::CB_SET_ENTITY_DATA, &mut data).unwrap();
+        t.tick();
+        assert!(t.mob(6).unwrap().swelling && t.mob(6).unwrap().swell_ticks == 1);
+    }
+}
