@@ -47,6 +47,7 @@ fn build(args: &Args) -> Result<(), String> {
     };
     version::set_active(version);
     let schem = fetch::parse(&source).map_err(|e| tr!("cannot read the schematic: {}", "설계도를 읽을 수 없습니다: {}", e))?;
+    let blueprint = schem.fingerprint();
     let schem = args.transform.apply(&schem);
     if schem.blocks.is_empty() {
         return Err(tr!("the schematic has no blocks", "설계도에 블록이 없습니다"));
@@ -63,28 +64,37 @@ fn build(args: &Args) -> Result<(), String> {
     }
 
     let job = Job::new(&args.state_dir, &source.name, schem.fingerprint(), version.protocol, args.server.as_deref().unwrap_or(""), args.origin);
+    let server = args.server.as_deref().unwrap_or("");
+    if !args.dry_run && !args.fresh && !job.progress().exists() {
+        if let Some(other) = job.unfinished_sibling(blueprint, server) {
+            return Err(tr!(
+                "an unfinished build of this schematic on this server exists with other --rotate / --mirror / --origin / --version ({}).
+  -> Run that command again to resume it, or `build-bot undo` its plan.bbplan. --fresh starts another build anyway.",
+                "이 서버에 같은 설계도를 다른 --rotate / --mirror / --origin / --version 으로 짓다 만 건축이 있습니다 ({}).
+  -> 그때의 명령을 다시 실행해 이어서 짓거나 그 plan.bbplan 을 `build-bot undo` 하세요. 그래도 새로 지으려면 --fresh 를 붙이세요.",
+                other.display()
+            ));
+        }
+    }
     if args.bots > 1 {
         return super::build_multi::build_multi(args, &schem, version, &job);
     }
-    if !args.dry_run {
-        if args.fresh {
-            job.reset();
-        }
-        if job.done().exists() {
-            println!(
-                "{}",
-                tr!(
-                    "this build already finished ({}). Add --fresh to build it again.",
-                    "이미 완료한 건축입니다 ({}). 다시 지으려면 --fresh 를 붙이세요.",
-                    job.dir.display()
-                )
-            );
-            return Ok(());
-        }
+    // `--fresh` forgets the earlier build only once the site survey has passed (see `online`): a
+    // refused or failed run must leave what `undo` and a resume need
+    if !args.dry_run && !args.fresh && job.done().exists() {
+        println!(
+            "{}",
+            tr!(
+                "this build already finished ({}). Add --fresh to build it again.",
+                "이미 완료한 건축입니다 ({}). 다시 지으려면 --fresh 를 붙이세요.",
+                job.dir.display()
+            )
+        );
+        return Ok(());
     }
     guard::lower_priority();
     // a dry run always plans afresh and writes nothing
-    let (plan, resuming) = build_plan::obtain((!args.dry_run).then_some(&job), &schem, version, args)?;
+    let (plan, resuming) = build_plan::obtain((!args.dry_run && !args.fresh).then_some(&job), &schem, version, args)?;
     build_plan::check_legal(&plan, &schem)?;
     build_plan::print_stats(&plan, &schem, version);
     let problems = build_plan::problems(&plan, &schem);
@@ -104,9 +114,10 @@ fn build(args: &Args) -> Result<(), String> {
         println!("{}", tr!("dry run: not connecting to any server", "드라이런: 서버에 접속하지 않습니다"));
         return Ok(());
     }
-    if !resuming {
+    if !resuming && !args.fresh {
         job.save_plan(&plan.to_text()).map_err(|e| format!("{}: {e}", job.dir.display()))?;
     }
+    std::fs::create_dir_all(&job.dir).and_then(|()| job.describe(blueprint, server)).map_err(|e| format!("{}: {e}", job.dir.display()))?;
     online(args, &job, &plan, version, problems.is_empty())
 }
 
@@ -144,8 +155,8 @@ fn online(args: &Args, job: &Job, plan: &Plan, version: &Version, clean: bool) -
     let server = args.server.as_deref().unwrap_or_default();
     let io = |e: std::io::Error| e.to_string();
     let fingerprint = run_state::fingerprint(plan);
-    let saved = run_state::load(&job.progress(), fingerprint);
-    if saved.is_none() && job.progress().exists() {
+    let saved = run_state::load(&job.progress(), fingerprint).filter(|_| !args.fresh);
+    if !args.fresh && saved.is_none() && job.progress().exists() {
         return Err(tr!("the progress file does not match the plan; use --fresh to start over", "진행 파일이 계획과 맞지 않습니다. 처음부터 하려면 --fresh"));
     }
     println!("{}", tr!("connecting to {} as {}...", "{} 에 {} 이름으로 접속 중...", server, args.name));
@@ -154,21 +165,34 @@ fn online(args: &Args, job: &Job, plan: &Plan, version: &Version, clean: bool) -
     bot.place_delay = args.delay;
     bot.land().map_err(io)?;
     let offset = match (saved, args.origin) {
-        (Some(s), _) => Some(s.offset),
+        (Some(s), _) => {
+            // nothing ran yet, so the executor expects the bot on the plan's first cell
+            if s.step == 0 {
+                let o = plan.header.origin;
+                place_origin(&mut bot, plan, (o.0 + s.offset.dx, o.1 + s.offset.dy, o.2 + s.offset.dz))?;
+            }
+            Some(s.offset)
+        }
         (None, Some(origin)) => Some(place_origin(&mut bot, plan, origin)?),
         (None, None) => None,
     };
     let offset = offset.unwrap_or_else(|| Offset::between(plan.header.start, feet_cell(bot.feet)));
     let from_step = saved.map_or(0, |s| s.step);
+    if !args.walk {
+        bot.set_sprint(true).map_err(io)?;
+    }
+    // before anything is written: a refused survey must not look like a build of ours (a retry
+    // would trust the first cells, and `undo` would believe nothing stands)
+    let keep = site_survey(&mut bot, args, job, plan, offset, saved.map(|s| s.step))?;
+    if args.fresh {
+        job.reset();
+        job.save_plan(&plan.to_text()).map_err(|e| format!("{}: {e}", job.dir.display()))?;
+    }
     // so that `undo` knows where this build stands, also long after it finished
     std::fs::write(job.offset(), format!("{} {} {}
 ", offset.dx, offset.dy, offset.dz)).map_err(io)?;
     // saved before the first step too: an early interruption must keep the same place
     run_state::save(&job.progress(), fingerprint, from_step, offset).map_err(io)?;
-    if !args.walk {
-        bot.set_sprint(true).map_err(io)?;
-    }
-    let keep = site_survey(&mut bot, args, job, plan, offset, saved.map(|s| s.step))?;
     let at = offset.pos(mc_bot::world::BlockPos::new(plan.header.origin.0, plan.header.origin.1, plan.header.origin.2));
     println!("{}", tr!("blueprint origin in the world: {},{},{}", "설계도 원점(월드 좌표): {},{},{}", at.x, at.y, at.z));
     if from_step > 0 {
@@ -200,7 +224,7 @@ fn online(args: &Args, job: &Job, plan: &Plan, version: &Version, clean: bool) -
 /// Read the loaded chunks around the build and stop if it would run into existing blocks.
 /// Returns the blocks beside the build that must never be touched.
 fn site_survey(bot: &mut PlayClient, args: &Args, job: &Job, plan: &Plan, off: Offset, saved: Option<usize>) -> Result<HashSet<BlockPos>, String> {
-    let extras: Vec<(i32, i32, i32)> = std::fs::read_to_string(job.extras()).unwrap_or_default().lines().filter_map(|l| {
+    let extras: Vec<(i32, i32, i32)> = std::fs::read_to_string(job.extras()).ok().filter(|_| saved.is_some()).unwrap_or_default().lines().filter_map(|l| {
         let mut v = l.split_whitespace().filter_map(|n| n.parse().ok());
         Some((v.next()?, v.next()?, v.next()?))
     }).collect();

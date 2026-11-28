@@ -32,6 +32,25 @@ pub fn build_multi(args: &Args, schem: &Schematic, version: &'static Version, jo
         println!("{}", tr!("this build already finished ({}). Add --fresh to build it again.", "이미 완료한 건축입니다 ({}). 다시 지으려면 --fresh 를 붙이세요.", dir.display()));
         return Ok(());
     }
+    if !args.dry_run {
+        // the cooperative runner reads no chunk data, so it cannot see what is in the way
+        if !args.force {
+            return Err(tr!(
+                "--bots does not run the site survey, so nothing was built.
+  -> Run without --bots (the survey runs), or check the site yourself and add --force.",
+                "--bots 는 부지 조사를 하지 않으므로 건축하지 않았습니다.
+  -> --bots 없이 실행하거나(부지 조사 실행), 부지를 직접 확인한 뒤 --force 를 붙이세요."
+            ));
+        }
+        if job.progress().exists() && !args.fresh {
+            return Err(tr!(
+                "a one-bot build of this schematic is unfinished here.
+  -> Run the same command without --bots to resume it (or undo it first).",
+                "이 설계도의 봇 1대 건축이 끝나지 않았습니다.
+  -> --bots 없이 같은 명령으로 이어서 짓거나 먼저 undo 하세요."
+            ));
+        }
+    }
     guard::lower_priority();
     let multi = plan(args, schem, version, &dir)?;
     let report = joint::check(&multi, schem, PLAN_ORIGIN)?;

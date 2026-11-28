@@ -75,7 +75,12 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 match flag {
                     "--rotate" => rotate = Some(v.clone()),
                     "--mirror" => mirror = Some(v.clone()),
-                    "--bots" => a.bots = number()?.clamp(1, 4) as usize,
+                    "--bots" => {
+                        a.bots = match number()? {
+                            n @ 1..=4 => n as usize,
+                            _ => return Err(tr!("--bots must be 1 to 4", "--bots 는 1~4 입니다")),
+                        }
+                    }
                     "--name" => a.name = v.clone(),
                     "--origin" => a.origin = Some(parse_origin(v)?),
                     "--version" => a.version = Some(v.clone()),

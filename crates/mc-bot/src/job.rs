@@ -48,6 +48,20 @@ impl Job {
         std::fs::rename(&tmp, self.plan())
     }
 
+    /// Which blueprint (before `--rotate` / `--mirror`) and server this folder builds.
+    pub fn describe(&self, blueprint: u64, server: &str) -> io::Result<()> {
+        std::fs::write(self.dir.join("job.txt"), identity(blueprint, server))
+    }
+
+    /// Another folder with an unfinished build of this blueprint on this server: made with another
+    /// `--rotate`, `--mirror`, `--origin` or release.
+    pub fn unfinished_sibling(&self, blueprint: u64, server: &str) -> Option<PathBuf> {
+        let wanted = identity(blueprint, server);
+        std::fs::read_dir(self.dir.parent()?).ok()?.flatten().map(|e| e.path()).find(|d| {
+            *d != self.dir && d.join("plan.progress").exists() && std::fs::read_to_string(d.join("job.txt")).is_ok_and(|t| t == wanted)
+        })
+    }
+
     /// Forget an earlier build (`--fresh`).
     pub fn reset(&self) {
         for f in [self.plan(), self.progress(), self.extras(), self.done(), self.offset()] {
@@ -59,6 +73,11 @@ impl Job {
         let _ = std::fs::remove_file(self.progress());
         std::fs::write(self.done(), "complete\n")
     }
+}
+
+fn identity(blueprint: u64, server: &str) -> String {
+    format!("{blueprint:016x} {}
+", server.to_ascii_lowercase())
 }
 
 #[cfg(test)]
