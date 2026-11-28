@@ -1,0 +1,152 @@
+//! The decision, made afresh every tick from what the bot can see.
+
+use super::escape::{nearest, retreat_path};
+use super::gear::sweep_safe;
+use super::mobs::{Hostile, MobKind};
+use super::position::{approach, cover_from_archers, take_spot};
+use super::sight::{hit_point, mob_sees};
+use super::survive::{archers_on, blast, eat, flee};
+use super::threat::{estimate, priority, Verdict};
+use super::view::{Decision, Memory, View, Why};
+use crate::nav::feet_cell;
+
+/// Mobs farther than this are not part of the fight.
+pub const ENGAGE: f64 = 24.0;
+/// A creeper starts to swell inside 3 blocks; the bot stays outside this.
+const CREEPER_STANDOFF: f64 = 3.15;
+
+/// The mobs of the fight, most urgent first.
+pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
+    let mut out: Vec<(f64, &Hostile)> = v
+        .mobs
+        .iter()
+        .filter(|m| v.feet.dist(m.pos) < ENGAGE)
+        .map(|m| (priority(m, v.feet, mob_sees(v.grid, m, v.feet)), m))
+        .collect();
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.into_iter().map(|p| p.1).collect()
+}
+
+/// The most urgent mob that may legally and safely be hit right now.
+fn strike(v: &View, targets: &[&Hostile]) -> Option<Decision> {
+    if !v.charged() {
+        return None;
+    }
+    targets.iter().find_map(|m| {
+        if v.sweeping && !sweep_safe(m.pos, v.bystanders) {
+            return None;
+        }
+        let aim = hit_point(v.grid, v.feet, m)?;
+        // a sprinting hit throws a creeper back out of its swelling range
+        Some(Decision::Strike { id: m.id(), aim, sprint: m.kind() == MobKind::Creeper })
+    })
+}
+
+fn back_off(v: &View, face: &Hostile, steps: u32) -> Option<Decision> {
+    let path = retreat_path(v.grid, feet_cell(v.feet), v.mobs, steps)?;
+    Some(Decision::Move { path, face: Some(face.center()), sprint: false, why: Why::Kite })
+}
+
+/// Hit and retreat: step in only with a charged weapon, never closer than the swelling range.
+fn creeper(v: &View, c: &Hostile) -> Decision {
+    let d = v.feet.horiz_dist(c.pos);
+    let keep = if v.charged() { CREEPER_STANDOFF } else { 5.0 };
+    if d < keep {
+        if let Some(back) = back_off(v, c, 5) {
+            return back;
+        }
+        if v.me.shield {
+            return Decision::Block { face: c.center(), path: Vec::new() };
+        }
+    }
+    if v.charged() && d > 4.2 {
+        if let Some(path) = approach(v, c) {
+            return Decision::Move { path, face: None, sprint: false, why: Why::Approach };
+        }
+    }
+    Decision::Hold { face: c.center() }
+}
+
+/// Skeletons: one at a time, shield up while an arrow is coming, close in between shots.
+fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
+    let archers = archers_on(v, v.feet);
+    let first = archers.first()?;
+    let pressed = v.mobs.iter().any(|m| m.in_melee_of(v.feet, 0.6));
+    if pressed {
+        return None;
+    }
+    if archers.len() >= 2 {
+        if let Some(path) = cover_from_archers(v) {
+            mem.spot = None;
+            return Some(if v.me.shield && first.drawing {
+                Decision::Block { face: first.center(), path }
+            } else {
+                Decision::Move { path, face: Some(first.center()), sprint: false, why: Why::Cover }
+            });
+        }
+    }
+    let incoming = first.drawing && first.draw_ticks >= 6;
+    if !v.me.shield || !incoming || (v.charged() && v.feet.dist(first.pos) < 4.5) {
+        return None;
+    }
+    Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
+}
+
+pub fn decide(v: &View, mem: &mut Memory) -> Decision {
+    let targets = ranked(v);
+    let Some(&top) = targets.first() else {
+        *mem = Memory::default();
+        return Decision::Done;
+    };
+    if let Some(d) = blast(v) {
+        mem.spot = None;
+        return d;
+    }
+    if let Some(d) = flee(v, mem) {
+        mem.spot = None;
+        return d;
+    }
+    if let Some(d) = eat(v) {
+        return d;
+    }
+    if let Some(d) = strike(v, &targets) {
+        return d;
+    }
+    if let Some(d) = archery(v, mem) {
+        return d;
+    }
+    if top.kind() == MobKind::Creeper {
+        return creeper(v, top);
+    }
+    let from = feet_cell(v.feet);
+    let crowd = targets.iter().filter(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 12.0).count();
+    let careful = estimate(v.me, v.mobs, v.feet) == Verdict::Careful;
+    let defend = crowd >= 2 || (careful && crowd >= 1);
+    // too close with the weapon still charging: shield up, or step back without one
+    if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, 0.9)) {
+        if v.me.shield {
+            return Decision::Block { face: m.center(), path: Vec::new() };
+        }
+        if !v.charged() {
+            if let Some(back) = back_off(v, m, 4) {
+                return back;
+            }
+        }
+    }
+    if defend {
+        if let Some(path) = take_spot(v, mem) {
+            if path.len() > 1 {
+                let sprint = nearest(from, v.mobs) > 3.0;
+                return Decision::Move { path, face: None, sprint, why: Why::TakeSpot };
+            }
+            // let them come to the wall
+            return Decision::Hold { face: top.center() };
+        }
+    }
+    if v.charged() || v.feet.dist(top.pos) > 5.0 {
+        if let Some(path) = approach(v, top) {
+            return Decision::Move { path, face: None, sprint: false, why: Why::Approach };
+        }
+    }
+    Decision::Hold { face: top.center() }
+}

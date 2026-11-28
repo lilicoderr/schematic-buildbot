@@ -1,0 +1,94 @@
+use super::grid::{Kind, TestGrid};
+use super::mobs::{Hostile, PLAYER_TYPE};
+use super::tactics::decide;
+use super::threat::Strength;
+use super::view::{Decision, Memory, View, Why};
+use crate::world::Vec3;
+
+const IRON: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 20.0, food: 20 };
+
+fn mob(id: i32, type_id: i32, x: f64, z: f64) -> Hostile {
+    Hostile::new(id, type_id, Vec3::new(x, 64.0, z)).unwrap()
+}
+
+fn view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile], charged: bool) -> View<'a> {
+    let feet = Vec3::new(0.5, 64.0, 0.5);
+    let since_swing = if charged { 20 } else { 0 };
+    View { grid, feet, mobs, bystanders: &[], me: IRON, since_swing, charge: 13, sweeping: true, has_food: true, blocks: 32 }
+}
+
+#[test]
+fn a_player_is_never_targeted() {
+    let g = TestGrid::flat(64);
+    assert!(Hostile::new(9, PLAYER_TYPE, Vec3::new(2.0, 64.0, 0.5)).is_none());
+    // a player stands where a mob would be hit: with a sword, nobody near them is swung at
+    let mobs = [mob(1, 124, 2.8, 0.5)];
+    let player = [Vec3::new(2.8, 64.0, 1.9)];
+    let mut v = view(&g, &mobs, true);
+    v.bystanders = &player;
+    assert!(!matches!(decide(&v, &mut Memory::default()), Decision::Strike { .. }));
+    v.bystanders = &[];
+    assert!(matches!(decide(&v, &mut Memory::default()), Decision::Strike { id: 1, .. }));
+    // and with nobody but players around there is nothing to fight
+    assert_eq!(decide(&view(&g, &[], true), &mut Memory::default()), Decision::Done);
+}
+
+#[test]
+fn nothing_is_struck_through_a_wall_or_before_the_charge() {
+    let mut g = TestGrid::flat(64);
+    g.fill((1, 64, -3), (1, 66, 3), Kind::Solid);
+    let mobs = [mob(1, 124, 2.8, 0.5)];
+    assert!(!matches!(decide(&view(&g, &mobs, true), &mut Memory::default()), Decision::Strike { .. }));
+    let open = TestGrid::flat(64);
+    assert!(!matches!(decide(&view(&open, &mobs, false), &mut Memory::default()), Decision::Strike { .. }));
+}
+
+#[test]
+fn a_swelling_creeper_is_fled_and_outranks_everything() {
+    let g = TestGrid::flat(64);
+    let mut c = mob(1, 23, 3.0, 0.5);
+    c.swelling = true;
+    c.swell_ticks = 3;
+    let mobs = [c, mob(2, 124, -2.0, 6.5)];
+    match decide(&view(&g, &mobs, true), &mut Memory::default()) {
+        Decision::Move { path, why: Why::Blast, sprint: true, .. } => {
+            let end = *path.last().unwrap();
+            assert!((f64::from(end.0) + 0.5 - 3.0).hypot(f64::from(end.2)) > 7.0, "{end:?} must lead away");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_creeper_is_hit_from_outside_its_range_with_a_sprint_then_left() {
+    let g = TestGrid::flat(64);
+    let mobs = [mob(1, 23, 3.75, 0.5)];
+    let first = decide(&view(&g, &mobs, true), &mut Memory::default());
+    assert!(matches!(first, Decision::Strike { sprint: true, .. }), "{first:?}");
+    let after = decide(&view(&g, &mobs, false), &mut Memory::default());
+    assert!(matches!(after, Decision::Move { why: Why::Kite, .. }), "{after:?}");
+}
+
+#[test]
+fn an_arrow_on_the_way_raises_the_shield_toward_the_shooter() {
+    let g = TestGrid::flat(64);
+    let mut s = mob(1, 91, 10.5, 0.5);
+    s.drawing = true;
+    s.draw_ticks = 10;
+    match decide(&view(&g, std::slice::from_ref(&s), false), &mut Memory::default()) {
+        Decision::Block { face, .. } => assert!((face.x - 10.5).abs() < 0.1),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_hopeless_fight_in_a_sealed_pocket_walls_in() {
+    let mut g = TestGrid::flat(64);
+    g.fill((-1, 64, -1), (9, 66, 1), Kind::Solid);
+    g.fill((0, 64, 0), (9, 66, 0), Kind::Air);
+    let mobs = [mob(1, 124, 6.5, 0.5), mob(2, 124, 7.5, 0.5)];
+    let mut v = view(&g, &mobs, true);
+    v.me.health = 4.0;
+    v.has_food = false;
+    assert_eq!(decide(&v, &mut Memory::default()), Decision::WallIn);
+}

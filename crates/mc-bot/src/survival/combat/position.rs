@@ -1,0 +1,71 @@
+//! Routes the decision asks for: toward a target, to a fighting position, out of sight.
+
+use super::escape::{escape_path, passable};
+use super::field::Flood;
+use super::mobs::{Hostile, MobKind};
+use super::sight::{hit_point, mob_sees};
+use super::spot::{allowed, choose};
+use super::view::{Memory, View};
+use crate::nav::{cell_feet, feet_cell, Cell};
+
+/// Decisions a chosen spot is kept for while it stays acceptable.
+const SPOT_LIFE: u32 = 60;
+
+/// A route to the nearest cell the target can be hit from, past no other mob and into no trap.
+pub fn approach(v: &View, target: &Hostile) -> Option<Vec<Cell>> {
+    let from = feet_cell(v.feet);
+    let others: Vec<Hostile> = v.mobs.iter().filter(|m| m.id() != target.id()).cloned().collect();
+    let flood = Flood::run(v.grid, from, 28, &|c| passable(from, c, &others));
+    let floor = if target.kind() == MobKind::Creeper { 3.15 } else { 1.8 };
+    let reaches = |c: Cell| {
+        let feet = cell_feet(c);
+        feet.horiz_dist(target.pos) >= floor && hit_point(v.grid, feet, target).is_some()
+    };
+    let goal = flood.order.iter().copied().filter(|c| reaches(*c)).take(6).find(|&c| allowed(v.grid, from, c, v.mobs));
+    // too far to reach this time: head for the reachable cell nearest to it
+    let near = || {
+        let gap = |c: &Cell| cell_feet(*c).horiz_dist(target.pos);
+        let mut cells: Vec<Cell> = flood.order.iter().copied().filter(|c| gap(c) >= floor && gap(c) < gap(&from) - 0.5).collect();
+        cells.sort_by(|a, b| gap(a).total_cmp(&gap(b)));
+        cells.into_iter().take(6).find(|&c| allowed(v.grid, from, c, v.mobs))
+    };
+    goal.or_else(near).map(|c| flood.path(c)).filter(|p| p.len() > 1)
+}
+
+/// The route to the fighting position, remembered so the bot does not dither. A spot is dropped
+/// as soon as it loses its way out.
+pub fn take_spot(v: &View, mem: &mut Memory) -> Option<Vec<Cell>> {
+    let from = feet_cell(v.feet);
+    mem.spot_age += 1;
+    if let Some(spot) = mem.spot {
+        let keep = mem.spot_age < SPOT_LIFE;
+        if spot == from && escape_path(v.grid, from, v.mobs).is_some() && (keep || allowed(v.grid, from, from, v.mobs)) {
+            return Some(vec![from]);
+        }
+        if keep && spot != from {
+            let flood = Flood::run(v.grid, from, 16, &|c| passable(from, c, v.mobs));
+            if flood.dist(spot).is_some() && allowed(v.grid, from, spot, v.mobs) {
+                return Some(flood.path(spot));
+            }
+        }
+    }
+    let path = choose(v.grid, from, v.mobs, 12)?;
+    mem.spot = path.last().copied();
+    mem.spot_age = 0;
+    Some(path)
+}
+
+/// The nearest cell that at most one skeleton sees (preferably the nearest skeleton alone).
+pub fn cover_from_archers(v: &View) -> Option<Vec<Cell>> {
+    let from = feet_cell(v.feet);
+    let flood = Flood::run(v.grid, from, 12, &|c| passable(from, c, v.mobs));
+    let seen_by = |c: Cell| {
+        let feet = cell_feet(c);
+        v.mobs.iter().filter(|m| m.kind() == MobKind::Skeleton && mob_sees(v.grid, m, feet)).count()
+    };
+    let mut cells: Vec<(usize, u32, Cell)> =
+        flood.order.iter().copied().map(|c| (seen_by(c), flood.dist(c).unwrap_or(0), c)).filter(|c| c.0 <= 1).collect();
+    // one in sight beats none: the fight goes on
+    cells.sort_by_key(|c| (1 - c.0, c.1));
+    cells.into_iter().take(30).find(|c| allowed(v.grid, from, c.2, v.mobs)).map(|c| flood.path(c.2)).filter(|p| p.len() > 1)
+}
