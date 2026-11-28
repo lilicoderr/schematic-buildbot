@@ -14,6 +14,24 @@ pub fn eye_of(feet: Vec3) -> Vec3 {
     Vec3::new(feet.x, feet.y + EYE_HEIGHT, feet.z)
 }
 
+/// The height a player at `feet` comes to rest at: its own if any block under the 0.6 wide
+/// footprint carries it, else the top of the first block below (searched 16 down).
+pub fn rest_height(solid: &dyn Fn(BlockPos) -> bool, feet: Vec3) -> f64 {
+    let (mut y, x, z) = (feet.y, feet.x, feet.z);
+    let mut floor = (y - 1e-6).floor() as i32;
+    let carried = |floor: i32| {
+        [-0.3, 0.3].iter().any(|dx| [-0.3, 0.3].iter().any(|dz| solid(BlockPos::new((x + dx).floor() as i32, floor, (z + dz).floor() as i32))))
+    };
+    for _ in 0..16 {
+        if carried(floor) {
+            break;
+        }
+        y = f64::from(floor);
+        floor -= 1;
+    }
+    y
+}
+
 impl Hands {
     pub fn cell(&self) -> Cell {
         feet_cell(self.client.feet)
@@ -65,20 +83,7 @@ impl Hands {
 
     /// Fall onto whatever carries the bot if nothing is under its feet.
     pub fn settle(&mut self) -> Result<()> {
-        let mut y = self.client.feet.y;
-        let (x, z) = (self.client.feet.x, self.client.feet.z);
-        // the footprint is 0.6 wide: any solid block under a corner carries it
-        let carried = |h: &Self, floor: i32| {
-            [-0.3, 0.3].iter().any(|dx| [-0.3, 0.3].iter().any(|dz| h.is_solid(BlockPos::new((x + dx).floor() as i32, floor, (z + dz).floor() as i32))))
-        };
-        let mut floor = (y - 1e-6).floor() as i32;
-        for _ in 0..16 {
-            if carried(self, floor) {
-                break;
-            }
-            y = f64::from(floor);
-            floor -= 1;
-        }
+        let y = rest_height(&|p| self.is_solid(p), self.client.feet);
         if y < self.client.feet.y - 1e-6 {
             self.client.fall_to(y)?;
             self.apply();
@@ -113,5 +118,22 @@ impl Hands {
         found.sort_by(|a, b| eye.dist(a.center()).total_cmp(&eye.dist(b.center())));
         found.truncate(limit);
         found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bot_never_rests_in_the_air() {
+        // ground below y = 60, one ledge block at (0, 63, 0)
+        let world = |p: BlockPos| p.y < 60 || p == BlockPos::new(0, 63, 0);
+        // the footprint still overlaps the ledge by its edge
+        assert_eq!(rest_height(&world, Vec3::new(1.2, 64.0, 0.5)), 64.0);
+        // the ledge is gone from under it (or never was): down to the ground
+        assert_eq!(rest_height(&world, Vec3::new(1.4, 64.0, 0.5)), 60.0);
+        assert_eq!(rest_height(&|p| p.y < 60, Vec3::new(0.5, 64.0, 0.5)), 60.0);
+        assert_eq!(rest_height(&world, Vec3::new(5.5, 60.0, 5.5)), 60.0);
     }
 }

@@ -12,6 +12,7 @@ pub mod dig_time;
 pub mod eat;
 pub mod entities;
 pub mod error;
+pub mod gather;
 pub mod hotbar;
 pub mod ids;
 pub mod inventory;

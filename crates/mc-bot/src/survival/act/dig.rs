@@ -96,6 +96,8 @@ impl Hands {
             return fail(format!("the server did not break {block} at {pos:?}"));
         }
         self.idle(BETWEEN)?;
+        // the footprint may have rested on the broken block
+        self.settle()?;
         Ok(Dug { block, tool, harvested: harvests(tool, block) })
     }
 
