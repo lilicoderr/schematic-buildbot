@@ -34,8 +34,7 @@ fn player_content_and_counts() {
 
 #[test]
 fn container_storage_is_the_players() {
-    let mut inv = Inventory::default();
-    inv.open = Some(Window { id: 3, ..Default::default() });
+    let mut inv = Inventory { open: Some(Window { id: 3, ..Default::default() }), ..Default::default() };
     // crafting table: 10 own slots + 36; window slot 37 is the first hotbar slot
     inv.on_content(&mut content_packet(3, 46, 37, (8, 4))).unwrap();
     assert_eq!(inv.player.slots[HOTBAR_START], Some(Stack::new(8, 4)));
@@ -56,8 +55,7 @@ fn cursor_and_direct_inventory_updates() {
 
 #[test]
 fn furnace_data() {
-    let mut inv = Inventory::default();
-    inv.open = Some(Window { id: 1, ..Default::default() });
+    let mut inv = Inventory { open: Some(Window { id: 1, ..Default::default() }), ..Default::default() };
     let mut b = PacketBuf::new();
     b.write_u8(1);
     b.write_i16(2);

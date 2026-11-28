@@ -2,6 +2,7 @@
 //! accepts a "stop" that is late enough, the drop is walked to, and planks are crafted with
 //! clicks that the server answers the vanilla way.
 
+#[allow(dead_code)]
 mod mock;
 mod survival_mock;
 

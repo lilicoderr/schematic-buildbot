@@ -27,7 +27,8 @@ impl Hands {
             }
             let found = self.find_blocks(blocks, SEARCH, 64);
             let mut dug = false;
-            for pos in found.into_iter().filter(|p| !failed.contains(p)).take(24) {
+            let untried: Vec<_> = found.into_iter().filter(|p| !failed.contains(p)).take(24).collect();
+            for pos in untried {
                 match self.mine(pos) {
                     Ok(_) => {
                         broken += 1;

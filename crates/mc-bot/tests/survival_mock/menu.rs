@@ -73,8 +73,8 @@ impl Menu {
             other => panic!("unexpected click {other:?}"),
         }
         self.slots[0] = self.slots[1..5].iter().flatten().eq([&(self.log, 1)]).then_some((self.planks, 4));
-        for i in 0..46 {
-            if self.slots[i] != before[i] {
+        for (i, old) in before.iter().enumerate() {
+            if self.slots[i] != *old {
                 self.send_slot(p, 0, i as i16, self.slots[i]);
             }
         }
