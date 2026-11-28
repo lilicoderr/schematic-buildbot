@@ -100,6 +100,11 @@ impl Hands {
 
     /// Right-click the container at `pos` and wait for its screen of type `menu`.
     pub fn open_container(&mut self, pos: BlockPos, menu: i32) -> Result<()> {
+        self.open_menu(pos, &[menu]).map(drop)
+    }
+
+    /// Like [`Hands::open_container`] for any of the screen types in `menus`; returns which.
+    pub fn open_menu(&mut self, pos: BlockPos, menus: &[i32]) -> Result<i32> {
         if self.inv.open.is_some() {
             self.close_container()?;
         }
@@ -117,10 +122,10 @@ impl Hands {
             return fail(format!("no screen opened for the container at {pos:?}"));
         }
         match self.opened {
-            Some((_, m)) if m == menu => Ok(()),
+            Some((_, m)) if menus.contains(&m) => Ok(m),
             other => {
                 self.close_container()?;
-                fail(format!("expected menu type {menu}, the server opened {other:?}"))
+                fail(format!("expected a menu of type {menus:?}, the server opened {other:?}"))
             }
         }
     }

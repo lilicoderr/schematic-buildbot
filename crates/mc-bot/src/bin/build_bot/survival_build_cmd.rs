@@ -1,0 +1,139 @@
+//! `build-bot survival-build <schematic> <host:port>`: build with items from the inventory and
+//! supply chests (1.21.1). `--dry-run` only prints what it needs.
+
+use super::plan_cmds::{fail, flag, positionals};
+use mc_bot::plan::Plan;
+use mc_bot::survival::act::Hands;
+use mc_bot::survival::build::needs::{needs, Needs};
+use mc_bot::survival::build::prepare::{prepare, Prepared};
+use mc_bot::survival::build::run::{run, Config, Report};
+use mc_bot::survival::build::state;
+use mc_bot::world::BlockPos;
+use mc_bot::{slice, tr};
+
+const VALUED: [&str; 5] = ["--chest", "--scaffold", "--name", "--state", "--lang"];
+
+fn usage() -> String {
+    tr!(
+        "usage: build-bot survival-build <schematic file or URL> <host:port> [--chest x,y,z ...] [--scaffold dirt|cobblestone] [--name Bot] [--state file]\n       build-bot survival-build <schematic> --dry-run\n  1.21.1 only. The build starts where the bot stands, on flat clear ground. Run it again to resume.",
+        "사용법: build-bot survival-build <설계도 파일 또는 URL> <호스트:포트> [--chest x,y,z ...] [--scaffold dirt|cobblestone] [--name 이름] [--state 파일]\n       build-bot survival-build <설계도> --dry-run\n  1.21.1 전용. 평평하고 비어 있는 땅에서 봇이 선 자리부터 짓습니다. 다시 실행하면 이어서 짓습니다."
+    )
+}
+
+fn cell(text: &str) -> BlockPos {
+    let v: Vec<i32> = text.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+    match v[..] {
+        [x, y, z] => BlockPos::new(x, y, z),
+        _ => fail(tr!("--chest needs x,y,z, got {}", "--chest 는 x,y,z 형식입니다: {}", text)),
+    }
+}
+
+fn chests(args: &[String]) -> Vec<BlockPos> {
+    let values = args.windows(2).filter(|w| w[0] == "--chest").map(|w| cell(&w[1]));
+    values.collect()
+}
+
+fn print_needs(n: &Needs) {
+    println!("{}", tr!("blocks to bring:", "필요한 블록:"));
+    for (item, count) in &n.blocks {
+        println!("  {item} x{count}");
+    }
+    if n.scaffold_total == 0 {
+        println!("{}", tr!("scaffold: none needed", "비계: 필요 없음"));
+    } else {
+        println!(
+        "{}",
+        tr!(
+            "scaffold: {} placements, at most {} standing; bring {} dirt (or cobblestone and a pickaxe) in addition",
+            "비계: 설치 {}회, 동시에 최대 {}개. 흙(또는 조약돌과 곡괭이) {}개를 추가로 준비하세요",
+            n.scaffold_total, n.scaffold_peak, n.scaffold_required()
+        )
+    );
+    }
+    for s in &n.unsupported {
+        println!("{}", tr!("not buildable in survival: {}", "서바이벌에서 지을 수 없음: {}", s));
+    }
+}
+
+fn print_report(plan: &Plan, r: &Report) {
+    println!(
+        "{}",
+        tr!(
+            "steps {}/{}, blocks placed {}, scaffold placed {} and broken {}, chest trips {}",
+            "단계 {}/{}, 설치 블록 {}, 비계 설치 {} / 철거 {}, 상자 왕복 {}",
+            r.steps_done, plan.steps.len(), r.placed, r.scaffold_placed, r.scaffold_broken, r.chest_trips
+        )
+    );
+    for (p, want, why) in r.wrong.iter().take(20) {
+        println!("{}", tr!("wrong at {} {} {}: wanted {}, {}", "불일치 {} {} {}: 원하는 값 {}, {}", p.x, p.y, p.z, want, why));
+    }
+    println!(
+        "{}",
+        tr!("wrong or missing blocks: {}, scaffold left standing: {}", "틀렸거나 없는 블록: {}, 남은 비계: {}", r.wrong.len(), r.leftover.len())
+    );
+    for p in r.leftover.iter().take(20) {
+        println!("  scaffold {} {} {}", p.x, p.y, p.z);
+    }
+}
+
+pub fn survival_build_cmd(args: &[String]) {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        return println!("{}", usage());
+    }
+    let positional = positionals(args, &VALUED, &["--dry-run"]).unwrap_or_else(|e| fail(e));
+    let dry = args.iter().any(|a| a == "--dry-run");
+    let Some(source) = positional.first() else { fail(usage()) };
+    let schem = super::load_schematic(source)
+        .unwrap_or_else(|e| fail(tr!("failed to load blueprint ({}): {}", "설계도 불러오기 실패({}): {}", source, e)));
+    let version = mc_bot::version::DEFAULT;
+    mc_bot::version::set_active(version);
+    mc_bot::guard::lower_priority();
+    // the same input always gives the same plan, which is what resuming relies on
+    let plan = slice::slice(&schem, (0, 64, 0), version.protocol).unwrap_or_else(|e| fail(e));
+    let wanted = needs(&plan, &|i| version.tables.item_id(i).is_some());
+    print_needs(&wanted);
+    for (p, n) in plan.header.unreachable.iter().take(10) {
+        println!("{}", tr!("will not be built: {} at {} {} {}", "지을 수 없어 제외: {} ({} {} {})", n, p.x, p.y, p.z));
+    }
+    if dry {
+        return;
+    }
+    let Some(addr) = positional.get(1) else { fail(usage()) };
+    let Some((host, port)) = addr.rsplit_once(':').and_then(|(h, p)| Some((h, p.parse::<u16>().ok()?))) else { fail(usage()) };
+    let name = flag(args, "--name").unwrap_or_else(|| "BuildBot".into());
+    let file = flag(args, "--state").unwrap_or_else(|| format!("{}.survival-state", schem.name.replace(|c: char| !c.is_alphanumeric(), "_")));
+    let file = std::path::PathBuf::from(file);
+    let plan_id = state::fingerprint(&plan);
+    let saved = std::fs::read_to_string(&file).ok().and_then(|t| state::parse(&t, plan_id));
+    let config = Config { chests: chests(args), state_file: Some(file.clone()) };
+    let forced = flag(args, "--scaffold");
+    let error = |e: std::io::Error| -> ! { fail(e.to_string()) };
+
+    let mut hands = Hands::join(addr, host, port, &name).unwrap_or_else(|e| error(e));
+    hands.idle(std::time::Duration::from_secs(3)).unwrap_or_else(|e| error(e));
+    let ready = match prepare(&mut hands, &plan, &config.chests, forced.as_deref(), saved).unwrap_or_else(|e| error(e)) {
+        Prepared::Ready(r) => r,
+        Prepared::Short(list) => {
+            println!("{}", tr!("missing materials (nothing was placed):", "재료 부족 (아무것도 설치하지 않았습니다):"));
+            for s in list {
+                println!("  {}: need {}, have {}, short {}", s.item, s.need, s.have, s.need - s.have);
+            }
+            std::process::exit(2);
+        }
+    };
+    let o = plan.header.origin;
+    let at = ready.off.pos(BlockPos::new(o.0, o.1, o.2));
+    println!("{}", tr!("building at {} {} {} (from step {}, scaffold {})", "{} {} {} 에 건축 ({}단계부터, 비계 {})", at.x, at.y, at.z, ready.from + 1, ready.scaffold));
+    let started = std::time::Instant::now();
+    let report = run(&mut hands, &plan, &ready, &config, &mut |m| println!("{m}")).unwrap_or_else(|e| error(e));
+    print_report(&plan, &report);
+    println!("{}", tr!("elapsed {} s", "소요 {} 초", started.elapsed().as_secs()));
+    if let Some(why) = &report.stopped {
+        println!("{}", tr!("stopped: {} (run the same command to resume)", "중단: {} (같은 명령으로 이어서 실행)", why));
+        std::process::exit(1);
+    }
+    let _ = std::fs::remove_file(&file);
+    if !report.wrong.is_empty() || !report.leftover.is_empty() {
+        std::process::exit(1);
+    }
+}

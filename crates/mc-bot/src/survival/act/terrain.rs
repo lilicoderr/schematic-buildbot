@@ -46,7 +46,10 @@ pub fn terrain(tables: &Tables, chunks: &ChunkStore, at: Cell) -> Terrain {
                     None => t.add_block((x, y, z), false),
                     Some(n) if is_passable(n) => {}
                     Some(n) => {
-                        let carries = !is_hazard(n) && !hurts_to_stand_on(n) && is_standable_surface(n, None);
+                        // a bottom slab ends half a block up: standing "on" its cell would hover
+                        let low = n.ends_with("_slab")
+                            && crate::verify::difference(&format!("{n}[type=bottom]"), chunks.state(BlockPos::new(x, y, z)).map(|s| s as i32)).is_none();
+                        let carries = !low && !is_hazard(n) && !hurts_to_stand_on(n) && is_standable_surface(n, None);
                         t.add_block((x, y, z), carries);
                     }
                 }
