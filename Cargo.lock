@@ -216,6 +216,7 @@ dependencies = [
  "flate2",
  "getrandom",
  "mc-proto",
+ "mc-seed",
  "ureq",
 ]
 
@@ -224,6 +225,13 @@ name = "mc-proto"
 version = "0.2.0"
 dependencies = [
  "flate2",
+]
+
+[[package]]
+name = "mc-seed"
+version = "0.2.0"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mc-proto", "crates/mc-bot"]
+members = ["crates/mc-proto", "crates/mc-bot", "crates/mc-seed"]
 
 [workspace.package]
 version = "0.2.0"

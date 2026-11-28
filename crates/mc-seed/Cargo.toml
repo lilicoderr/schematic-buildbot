@@ -1,0 +1,11 @@
+[package]
+name = "mc-seed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Biome/structure finder for a known world seed (safe wrapper over vendored cubiomes)"
+
+[dependencies]
+
+[build-dependencies]
+cc = "1"
