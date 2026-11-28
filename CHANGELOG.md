@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Survival (planning only)
+- `build-bot survival-plan <schematic> [--have file]`: offline plan of what to mine, craft and smelt (tools, durability,
+  fuel, Nether materials, hand-work and unobtainable items reported). Task graph in docs/SURVIVAL.md.
+
 ### Safety
 - Site survey before building: loaded chunks around the footprint (plus 2 blocks) are decoded and checked; blocks in the
   way, non-natural blocks nearby or missing ground stop the build with a bilingual report. `--force` overrides.

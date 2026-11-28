@@ -126,6 +126,8 @@ click, with a demolition set: only these blocks and scaffold may be broken, noth
 has ground under it. An `--origin` that differs from the recorded place is refused. `build` keeps `plan.offset` next to the plan so undo knows where the build stands; otherwise give
 `--origin x,y,z` (world position of the blueprint's (0,0,0) corner).
 
+**Survival plan (offline).** `build-bot survival-plan <schematic> [--have inventory.txt]` lists, in order, what to gather, craft and smelt, and what only a person can get ([docs/SURVIVAL.md](docs/SURVIVAL.md)). It does not play survival yet.
+
 **Materials.** `build-bot materials <schematic>` lists items, counts, stacks (`2x64+22`) and how many 27-slot shulker boxes
 hold them. Doors, beds and tall plants count once, double slabs twice, candles by count, potted plants as pot plus plant,
 water and lava not at all.

@@ -127,7 +127,7 @@ fn bots_refuse_what_they_cannot_check() {
 #[test]
 fn every_command_has_help() {
     let dir = Dir::new("help");
-    for cmd in ["build", "slice", "simulate", "run", "ui", "undo", "materials"] {
+    for cmd in ["build", "slice", "simulate", "run", "ui", "undo", "materials", "survival-plan"] {
         let (ok, out) = dir.run(&[cmd, "--help"]);
         assert!(ok && out.contains("build-bot"), "{cmd}: {out}");
     }
