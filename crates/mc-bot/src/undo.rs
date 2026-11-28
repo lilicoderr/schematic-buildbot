@@ -31,6 +31,22 @@ pub fn placed_blocks(plan: &Plan, steps: Option<usize>) -> Result<HashMap<Cell, 
     Ok(w.blocks)
 }
 
+/// What a build interrupted after its `saved` step may have left: the saved steps plus the one that
+/// was running (moves are saved in batches and place nothing; an other half follows its block).
+/// Only blocks the server still shows as planned are ever removed, so counting it is safe.
+pub fn interrupted_blocks(plan: &Plan, saved: usize) -> Result<HashMap<Cell, String>, String> {
+    let rest = plan.steps.get(saved..).unwrap_or_default();
+    let mut end = saved.min(plan.steps.len()) + rest.iter().position(|s| !matches!(s, Step::Move(_))).map_or(0, |k| k + 1);
+    while matches!(plan.steps.get(end), Some(Step::Auto { .. })) {
+        end += 1;
+    }
+    let mut out = placed_blocks(plan, Some(saved))?;
+    for (c, s) in placed_blocks(plan, Some(end))? {
+        out.entry(c).or_insert(s);
+    }
+    Ok(out)
+}
+
 #[derive(Debug, Default)]
 pub struct Sorted {
     /// Still as the bot placed them: these go (plan coordinates).

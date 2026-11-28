@@ -18,6 +18,24 @@ pub fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
+/// The arguments that are not options. An option the command does not know is an error: a mistyped
+/// or unsupported `--dry-run` must never start a demolition or a build.
+pub fn positionals<'a>(args: &'a [String], valued: &[&str], switches: &[&str]) -> Result<Vec<&'a String>, String> {
+    let mut out = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if valued.contains(&a.as_str()) {
+            it.next().ok_or_else(|| tr!("{} needs a value", "{} 에 값이 필요합니다", a))?;
+        } else if switches.contains(&a.as_str()) {
+        } else if a.starts_with("--") {
+            return Err(tr!("unknown option {}", "알 수 없는 옵션 {}", a));
+        } else {
+            out.push(a);
+        }
+    }
+    Ok(out)
+}
+
 fn parse_origin(s: &str) -> Option<(i32, i32, i32)> {
     let v: Vec<i32> = s.split(',').filter_map(|p| p.trim().parse().ok()).collect();
     (v.len() == 3).then(|| (v[0], v[1], v[2]))

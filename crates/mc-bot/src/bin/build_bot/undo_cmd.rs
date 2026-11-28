@@ -26,7 +26,7 @@ pub fn undo_cmd(args: &[String]) {
 
 fn undo(args: &[String]) -> Result<(), String> {
     let usage = || tr!("usage: build-bot undo <plan.bbplan> <host:port> [--name N] [--origin x,y,z] [--delay-ms N]", "사용법: build-bot undo <plan.bbplan> <host:port> [--name 이름] [--origin x,y,z] [--delay-ms N]");
-    let pos: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !args[i - 1].starts_with("--") || args[i - 1] == "--walk")).map(|x| x.1).collect();
+    let pos = super::plan_cmds::positionals(args, &["--name", "--origin", "--delay-ms", "--wait-creative", "--lang"], &["--walk"])?;
     let (path, server) = match pos[..] {
         [p, s] => (p.as_str(), s.as_str()),
         _ => return Err(usage()),
@@ -35,26 +35,46 @@ fn undo(args: &[String]) -> Result<(), String> {
     let version = version::by_protocol(read_plan(path).header.protocol).ok_or_else(|| tr!("the plan's Minecraft release is not supported", "계획의 마인크래프트 버전을 지원하지 않습니다"))?;
     version::set_active(version);
     let plan = read_plan(path);
+    if Path::new(path).with_file_name("multi.txt").exists() {
+        return Err(tr!("this is one part of a --bots build; undo cannot take those down yet. Nothing was removed.", "--bots 건축의 일부 계획입니다. undo 는 아직 지원하지 않습니다. 아무것도 제거하지 않았습니다."));
+    }
     let dir = Path::new(path).parent().filter(|d| !d.as_os_str().is_empty()).map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let (progress, offset_file) = (dir.join("plan.progress"), dir.join("plan.offset"));
     let saved = run_state::load(&progress, run_state::fingerprint(&plan));
-    let off = match (&saved, flag(args, "--origin")) {
-        (Some(s), _) => s.offset,
-        (None, Some(o)) => {
+    let given = match flag(args, "--origin") {
+        Some(o) => {
             let o = num3(&o).ok_or_else(|| tr!("--origin needs x,y,z", "--origin 은 x,y,z 형식입니다"))?;
             let p = plan.header.origin;
-            Offset { dx: o.0 - p.0, dy: o.1 - p.1, dz: o.2 - p.2 }
+            Some(Offset { dx: o.0 - p.0, dy: o.1 - p.1, dz: o.2 - p.2 })
         }
-        (None, None) => std::fs::read_to_string(&offset_file).ok().and_then(|t| num3(&t)).map(|(dx, dy, dz)| Offset { dx, dy, dz }).ok_or_else(|| {
-            tr!(
-                "do not know where this build stands (no {} next to the plan).\n  -> give the world position of the blueprint's (0,0,0) corner: --origin x,y,z",
-                "이 건축이 어디에 있는지 모릅니다 (계획 옆에 {} 없음).\n  -> 설계도 (0,0,0) 모서리의 월드 좌표를 --origin x,y,z 로 주세요",
-                offset_file.display()
-            )
-        })?,
+        None => None,
     };
+    let recorded = saved.as_ref().map(|s| s.offset).or_else(|| std::fs::read_to_string(&offset_file).ok().and_then(|t| num3(&t)).map(|(dx, dy, dz)| Offset { dx, dy, dz }));
+    // another origin could point at another copy of the same blueprint
+    if let (Some(r), Some(g)) = (recorded, given) {
+        if r != g {
+            let p = plan.header.origin;
+            return Err(tr!(
+                "--origin does not match where this build was made ({},{},{}). Nothing was removed; leave --origin out.",
+                "--origin 이 이 건축을 지은 위치({},{},{})와 다릅니다. 아무것도 제거하지 않았습니다. --origin 을 빼세요.",
+                p.0 + r.dx, p.1 + r.dy, p.2 + r.dz
+            ));
+        }
+    }
+    let off = recorded.or(given).ok_or_else(|| {
+        tr!(
+            "do not know where this build stands (no {} next to the plan).
+  -> give the world position of the blueprint's (0,0,0) corner: --origin x,y,z",
+            "이 건축이 어디에 있는지 모릅니다 (계획 옆에 {} 없음).
+  -> 설계도 (0,0,0) 모서리의 월드 좌표를 --origin x,y,z 로 주세요",
+            offset_file.display()
+        )
+    })?;
     // what the bot placed: the plan's finished blocks, or those of the saved step; plus loose scaffold
-    let mut placed = undo::placed_blocks(&plan, saved.as_ref().map(|s| s.step))?;
+    let mut placed = match &saved {
+        Some(s) => undo::interrupted_blocks(&plan, s.step)?,
+        None => undo::placed_blocks(&plan, None)?,
+    };
     for l in std::fs::read_to_string(dir.join("plan.progress.extras")).unwrap_or_default().lines() {
         if let Some((x, y, z)) = num3(l) {
             placed.entry((x - off.dx, y - off.dy, z - off.dz)).or_insert_with(|| "cobblestone".into());
@@ -69,7 +89,9 @@ fn undo(args: &[String]) -> Result<(), String> {
     bot.land().map_err(io)?;
     let o = plan.header.origin;
     place_origin(&mut bot, &plan, (o.0 + off.dx, o.1 + off.dy, o.2 + off.dz))?;
-    bot.set_sprint(true).map_err(io)?;
+    if !args.iter().any(|a| a == "--walk") {
+        bot.set_sprint(true).map_err(io)?;
+    }
 
     let (lo, hi) = bounds(placed.keys().map(|&c| world(c)));
     let columns: Vec<(i32, i32)> = ((lo.x - MARGIN) >> 4..=(hi.x + MARGIN) >> 4).flat_map(|x| ((lo.z - MARGIN) >> 4..=(hi.z + MARGIN) >> 4).map(move |z| (x, z))).collect();

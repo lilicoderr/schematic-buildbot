@@ -65,6 +65,8 @@ ONE COMMAND (download, plan, check the server, build, verify; run again to resum
   build-bot build <file or URL> <host:port> [--name N] [--origin x,y,z] [--dry-run]
   build-bot undo <plan.bbplan> <host:port>      take down exactly what the bot placed
   build-bot materials <file or URL>            items, stacks, shulker boxes
+  build more: --rotate 90|180|270  --mirror x|z  --force (skip the survey refusal)  --bots 2..4  --fresh
+  build-bot slice <file> -o <plan> | simulate <plan> <file> | run <plan> [host:port]
 
 WEB PAGE on this computer (drop a schematic, 3D preview, build, stop):
   build-bot ui [--port N] [--no-open]
@@ -95,6 +97,8 @@ build-bot — 설계도를 Minecraft 오프라인 서버에 건축
   build-bot build <파일 또는 URL> <host:port> [--name 이름] [--origin x,y,z] [--dry-run]
   build-bot undo <plan.bbplan> <host:port>      봇이 설치한 블록만 정확히 철거
   build-bot materials <파일 또는 URL>          아이템, 스택, 셜커 상자
+  build 추가 옵션: --rotate 90|180|270  --mirror x|z  --force (부지 조사 거부 무시)  --bots 2..4  --fresh
+  build-bot slice <파일> -o <계획> | simulate <계획> <파일> | run <계획> [host:port]
 
 이 컴퓨터의 웹 화면 (설계도 끌어다 놓기, 3D 미리보기, 건축, 중지):
   build-bot ui [--port 번호] [--no-open]
@@ -173,6 +177,15 @@ fn main() {
         let rest = &args[1..];
         let lang = rest.iter().position(|a| a == "--lang").and_then(|i| rest.get(i + 1)).cloned();
         i18n::set(i18n::detect(lang.as_deref()));
+        let commands = ["build", "slice", "simulate", "run", "ui", "undo", "materials"];
+        if commands.contains(&cmd) && rest.iter().any(|a| a == "-h" || a == "--help") {
+            if cmd == "build" {
+                println!("{}
+", build_args::usage());
+            }
+            println!("{}", usage());
+            return;
+        }
         match cmd {
             "build" => return build_cmd::build_cmd(rest),
             "slice" => return plan_cmds::slice_cmd(rest),

@@ -1,6 +1,6 @@
 //! `build-bot run <plan> [host:port]`: replay a plan on a server.
 
-use super::plan_cmds::{fail, flag, read_plan};
+use super::plan_cmds::{fail, flag, positionals, read_plan};
 use mc_bot::builder::PlayClient;
 use mc_bot::exec::{self, Report};
 use mc_bot::exec_repair::Offset;
@@ -14,6 +14,10 @@ use std::time::Duration;
 /// `run <plan> [host:port] [--name N] [--rate R | --delay-ms N] [--walk] [--verify] [--resume]
 /// [--refit x,y,z;...]`
 pub fn run_cmd(args: &[String]) {
+    let valued = ["--name", "--rate", "--delay-ms", "--progress-file", "--refit", "--lang"];
+    if positionals(args, &valued, &["--walk", "--verify", "--resume"]).unwrap_or_else(|e| fail(e)).len() > 2 {
+        fail(tr!("usage: run <plan.bbplan> [host:port]", "사용법: run <plan.bbplan> [host:port]"));
+    }
     let Some(path) = args.first() else { fail(tr!("usage: run <plan.bbplan> [host:port]", "사용법: run <plan.bbplan> [host:port]")) };
     let plan = read_plan(path);
     let target = args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str).unwrap_or("127.0.0.1:25566");
