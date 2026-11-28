@@ -95,7 +95,14 @@ decodes the chunk sections of all four supported releases) and checks the footpr
 
 On any of these `build` prints what it found (counts per block, first positions, in English and Korean) and builds
 nothing. `--force` builds anyway, and the repair never touches blocks that stood beside the build. Resuming accepts
-the blocks the earlier run of the same build left.
+the blocks the earlier run of the same build left. A refused run records nothing, and `--fresh` forgets the earlier
+build only after the survey has passed.
+
+**Combinations.** While a build is unfinished, `build` refuses the same schematic on the same server with another
+`--rotate`, `--mirror`, `--origin` or release (`--fresh` starts another one anyway); the survey alone would not notice
+leftover stone-like blocks. `--bots` does not run the survey and cannot be undone yet, so it asks for `--force`. The
+web page has no rotate, mirror, force or undo controls: it always surveys, and a refused build needs another origin, a
+cleared site or the command line. `undo` and `run` reject options they do not know (there is no `undo --dry-run`).
 
 ```bash
 build-bot build house.schem 127.0.0.1:25565 --rotate 90 --mirror x    # turn clockwise, then flip east/west
@@ -116,7 +123,7 @@ still shows it as the bot placed it. Air means it is gone already (run it again 
 someone replaced it and it stays, and everything else around stays too. The way down is planned top first with the same
 ground-only navigator (temporary pillars where needed, removed again) and checked by the strict simulator before the first
 click, with a demolition set: only these blocks and scaffold may be broken, nothing standing may pop off, the bot always
-has ground under it. `build` keeps `plan.offset` next to the plan so undo knows where the build stands; otherwise give
+has ground under it. An `--origin` that differs from the recorded place is refused. `build` keeps `plan.offset` next to the plan so undo knows where the build stands; otherwise give
 `--origin x,y,z` (world position of the blueprint's (0,0,0) corner).
 
 **Materials.** `build-bot materials <schematic>` lists items, counts, stacks (`2x64+22`) and how many 27-slot shulker boxes

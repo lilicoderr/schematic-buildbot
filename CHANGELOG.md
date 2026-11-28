@@ -9,6 +9,10 @@
 - `build-bot undo <plan> <host:port>`: removes only the blocks the bot placed and that still match, ground only, planned
   top first and checked by the strict simulator; other blocks are never touched.
 - `build-bot materials <schematic>`: counts, stacks, shulker boxes.
+- Fixed: a refused survey (also with `--fresh`) no longer writes or erases the progress and offset that resume and
+  `undo` rely on; another transform or origin is refused while a build is unfinished; `undo` and `run` reject unknown
+  options, `undo` refuses a conflicting `--origin` and `--bots` plans and counts the block in flight after an
+  interruption; `--bots` requires `--force` (it does not survey) and accepts 1 to 4; every command has `--help`.
 
 ### Web page
 - `build-bot ui`: a page on this computer (127.0.0.1 only): drop a `.schem` / `.litematic` / `.txt` or paste a link,
