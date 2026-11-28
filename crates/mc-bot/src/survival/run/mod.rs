@@ -5,6 +5,7 @@ pub mod body;
 pub mod ctx;
 mod explore;
 mod explore_land;
+pub mod fight;
 mod find;
 mod gather;
 mod hands;

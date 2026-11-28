@@ -2,9 +2,10 @@
 //! in survival, on foot. It stops with the materials carried or stored in chests.
 
 use super::plan_cmds::fail;
-use mc_bot::survival::act::Hands;
+use mc_bot::survival::combat::fighter::Fighter;
 use mc_bot::survival::plan::{plan, wanted_for, Inventory};
 use mc_bot::survival::run::ctx::Hint;
+use mc_bot::survival::run::fight::CombatGuard;
 use mc_bot::survival::run::{Outcome, Run, State};
 use mc_bot::{tr, version};
 use mc_seed::{biome_id, Dimension, Version, World};
@@ -94,9 +95,10 @@ pub fn survival_cmd(args: &[String]) {
     };
     let path = a.state.clone().unwrap_or_else(|| format!("survival-{}.state", a.name));
     let state = State::load(path.into()).unwrap_or_else(|e| fail(e.to_string()));
-    let hands = Hands::join(&format!("{host}:{port}"), &host, port, &a.name)
+    let fighter = Fighter::join(&format!("{host}:{port}"), &host, port, &a.name)
         .unwrap_or_else(|e| fail(tr!("cannot join: {}", "접속 실패: {}", e)));
-    let mut run = Run::new(hands, state);
+    let mut run = Run::new(fighter, state);
+    run.guard = Box::new(CombatGuard);
     run.wood_hint = a.seed.and_then(forest_hint);
     let started = Instant::now();
     run.log = Box::new(move |line| {
@@ -110,7 +112,7 @@ pub fn survival_cmd(args: &[String]) {
             for (at, items) in &run.state.chests {
                 println!("  chest {at:?}: {items:?}");
             }
-            println!("  {}: {:?}", tr!("carried", "보유"), run.body.inv_summary());
+            println!("  {}: {:?}", tr!("carried", "보유"), run.body.hands.inv_summary());
             0
         }
         Outcome::NeedsPerson(left) => {

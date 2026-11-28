@@ -120,8 +120,9 @@ with the action layer, and the tests run it on a synthetic world.
   down, next to a liquid, under falling blocks, or any block that is not natural terrain, and avoids lava.
 - **Stations** are reused while near and picked up before gathering. A nearly full inventory is emptied
   into a chest. The bot eats carried food, and after a death respawns and goes back for the drops.
-- **Combat hook.** `guard::Guard` is called between moves and digs; the default does nothing, so
-  use a peaceful world unless a guard is installed.
+- **Combat hook.** `guard::Guard` is called between moves and digs. The command installs `CombatGuard`,
+  which hands the bot to `survival::combat` while a mob is within its engage range. Not tested live
+  together with the loop.
 - **`--seed`** (your own world's seed) is only used to head for a forest when no tree is loaded.
 
 Not covered: food gathering, the Nether and End, smithing, mob drops (reported as "a person is needed"),
