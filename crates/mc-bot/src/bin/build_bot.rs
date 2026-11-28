@@ -23,6 +23,10 @@ mod run_cmd;
 mod survival_cmd;
 #[path = "build_bot/undo_cmd.rs"]
 mod undo_cmd;
+#[path = "build_bot/seed_args.rs"]
+mod seed_args;
+#[path = "build_bot/seed_cmd.rs"]
+mod seed_cmd;
 #[path = "build_bot/ui/mod.rs"]
 mod ui;
 
@@ -70,6 +74,7 @@ ONE COMMAND (download, plan, check the server, build, verify; run again to resum
   build more: --rotate 90|180|270  --mirror x|z  --force (skip the survey refusal)  --bots 2..4  --fresh
   build-bot slice <file> -o <plan> | simulate <plan> <file> | run <plan> [host:port]
   build-bot survival-plan <file or URL> [--have inventory.txt]  what to gather and craft (offline)
+  build-bot seed <seed> [--from x,z]            nearest biomes/structures (seed --help)
 
 WEB PAGE on this computer (drop a schematic, 3D preview, build, stop):
   build-bot ui [--port N] [--no-open]
@@ -103,6 +108,7 @@ build-bot — 설계도를 Minecraft 오프라인 서버에 건축
   build 추가 옵션: --rotate 90|180|270  --mirror x|z  --force (부지 조사 거부 무시)  --bots 2..4  --fresh
   build-bot slice <파일> -o <계획> | simulate <계획> <파일> | run <계획> [host:port]
   build-bot survival-plan <파일 또는 URL> [--have 보유목록.txt]  채집·제작 계획 (오프라인)
+  build-bot seed <시드> [--from x,z]           가까운 군계·구조물 찾기 (seed --help)
 
 이 컴퓨터의 웹 화면 (설계도 끌어다 놓기, 3D 미리보기, 건축, 중지):
   build-bot ui [--port 번호] [--no-open]
@@ -199,6 +205,7 @@ fn main() {
             "undo" => return undo_cmd::undo_cmd(rest),
             "materials" => return plan_cmds::materials_cmd(rest),
             "survival-plan" => return survival_cmd::survival_plan_cmd(rest),
+            "seed" => return seed_cmd::seed_cmd(rest),
             _ => {}
         }
     }

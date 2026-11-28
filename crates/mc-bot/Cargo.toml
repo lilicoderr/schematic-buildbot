@@ -7,6 +7,7 @@ description = "Minecraft 1.21.1 건축 봇 + 패킷 분석기 (offline-mode)"
 
 [dependencies]
 mc-proto = { path = "../mc-proto" }
+mc-seed = { path = "../mc-seed" }
 flate2 = "1.0"
 ureq = "2.10"
 # the random token of `build-bot ui` (already in the lock file through ureq's TLS library)

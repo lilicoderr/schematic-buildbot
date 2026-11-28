@@ -31,6 +31,7 @@ jobs:
           dir="build-bot-${GITHUB_REF_NAME}-${{ matrix.name }}"
           mkdir -p "$dir/blueprints"
           cp README.md README.ko.md CHANGELOG.md LICENSE "$dir/"
+          cp crates/mc-seed/vendor/cubiomes/LICENSE "$dir/LICENSE-cubiomes.txt"
           cp blueprints/cottage.txt blueprints/factory-small.schem "$dir/blueprints/"
           if [ "$RUNNER_OS" = "Windows" ]; then
             cp target/release/build-bot.exe build.bat "$dir/"
