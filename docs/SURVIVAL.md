@@ -95,3 +95,34 @@ python -I tools/re/gen_survival.py --data <data/minecraft> --items <reports/item
 
 The tests execute the plan for every single item, and for all of them at once, on a virtual inventory that
 checks recipes, stations, fuel, tool tiers and durability.
+
+## The gather loop (`build-bot survival`)
+
+```
+build-bot survival <schematic> <host:port> [--name N] [--state FILE] [--minutes N] [--seed N]
+build-bot survival --want iron_ingot=3 <host:port>
+```
+
+1.21.1, offline mode. It gathers, crafts and smelts until every material is carried or in a chest it
+placed. It does not build. It digs in the world, so run it only where digging is allowed.
+Exit codes: 0 done, 3 a person is needed, 4 stuck, 5 interrupted (run again to resume).
+
+Code: `crates/mc-bot/src/survival/run/`. The loop drives the `Body` trait; `hands*.rs` implements it
+with the action layer, and the tests run it on a synthetic world.
+
+- **Replanning.** After every task the plan is made again from what is carried and stored, which covers
+  broken tools, items lost at death and restarts. The state file keeps only places (stations, chests,
+  death place, start) and chest contents.
+- **Sources.** Nearest blocks in the loaded chunks. Ores count only when a face is open (no x-ray);
+  otherwise the bot digs stairs to the ore's level and tunnels in a serpentine. Logs count only with
+  leaves nearby. Other woods stand in for oak unless the blueprint names a wood.
+- **Ways.** A* on foot: walk, jump, drop up to 3, stairs, bridge, pillar. It never digs straight
+  down, next to a liquid, under falling blocks, or any block that is not natural terrain, and avoids lava.
+- **Stations** are reused while near and picked up before gathering. A nearly full inventory is emptied
+  into a chest. The bot eats carried food, and after a death respawns and goes back for the drops.
+- **Combat hook.** `guard::Guard` is called between moves and digs; the default does nothing, so
+  use a peaceful world unless a guard is installed.
+- **`--seed`** (your own world's seed) is only used to head for a forest when no tree is loaded.
+
+Not covered: food gathering, the Nether and End, smithing, mob drops (reported as "a person is needed"),
+water crossings, and building.
