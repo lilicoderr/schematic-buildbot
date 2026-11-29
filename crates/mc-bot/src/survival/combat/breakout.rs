@@ -73,7 +73,7 @@ fn cost(v: &View, path: &[Cell], d: (i32, i32)) -> Option<i32> {
                 return None;
             }
             // any way that is not clearly away from it (90 degrees or more) costs a lot
-            total += if cos > 0.0 { 100 } else { 0 };
+            total += if cos > -0.3 { 100 } else { 0 };
         } else if dist < 6.0 && cos > 0.5 {
             total += 3;
         }

@@ -78,7 +78,14 @@ pub fn descend(v: &View) -> Option<Decision> {
         }
     }
     let y = (1..=3).map(|d| c.1 - d).find(|y| v.grid.kind(BlockPos::new(foot.x, *y, foot.z)).is_solid())? + 1;
-    Some(Decision::Move { path: vec![c, (foot.x, y, foot.z)], face: None, sprint: false, why: super::view::Why::Approach })
+    // on to the floor beyond when there is one (the ledge cell alone is a pocket)
+    let far = (foot.x + side.0, foot.z + side.1);
+    let beyond = (0..=4).map(|d| c.1 - d).find(|y| super::field::standable(v.grid, (far.0, *y, far.1))).map(|y| (far.0, y, far.1));
+    let path = match beyond {
+        Some(b) => vec![c, (foot.x, y, foot.z), b],
+        None => vec![c, (foot.x, y, foot.z)],
+    };
+    Some(Decision::Move { path, face: None, sprint: false, why: super::view::Why::Approach })
 }
 
 /// Blocks still missing from the box.
@@ -117,7 +124,7 @@ impl Pillar {
         }
         if self.boxed && v.blocks > 0 {
             if let Some(at) = box_missing(v.grid, c, self.roof).first() {
-                return super::planb::place_or_push(v, *at);
+                return super::planb::place_or_push_n(v, *at, usize::MAX);
             }
         }
         None

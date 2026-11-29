@@ -100,12 +100,17 @@ fn in_cell<'a>(v: &'a View, at: BlockPos) -> Vec<&'a Hostile> {
 /// thrown back) and place on the next tick. `None` when too many mobs crowd the cell for
 /// pushing to help: the caller switches to another plan.
 pub fn place_or_push(v: &View, at: BlockPos) -> Option<Decision> {
+    place_or_push_n(v, at, PUSH_LIMIT)
+}
+
+/// [`place_or_push`] with its own limit of crowding mobs (a tower waits however many there are).
+pub fn place_or_push_n(v: &View, at: BlockPos, limit: usize) -> Option<Decision> {
     let blockers = in_cell(v, at);
     if blockers.is_empty() {
         return Some(Decision::Place { at });
     }
     let crowd = v.mobs.iter().filter(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && m.pos.horiz_dist(Vec3::new(f64::from(at.x) + 0.5, m.pos.y, f64::from(at.z) + 0.5)) < 3.0).count();
-    if crowd >= PUSH_LIMIT {
+    if crowd >= limit {
         return None;
     }
     if v.charged() && !v.bow.in_hand {
@@ -143,7 +148,9 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
             pm.poured = true;
             return Some(Decision::Pour { at });
         }
-        let crowd = melee >= CROWD || archers >= ARCHER_CROWD;
+        // not while a mob is already on the bot: the rise takes a second, and the way out is then a breakout
+        let close = v.mobs.iter().any(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && v.feet.horiz_dist(m.pos) < 2.5);
+        let crowd = (melee >= CROWD || archers >= ARCHER_CROWD) && !close;
         let facts = Facts { melee, archers, spiders, blocks: v.blocks, ..Facts::default() };
         if crowd && choose(&facts) == Some(Plan::Pillar) {
             pm.plan = Some(Plan::Pillar);
@@ -172,7 +179,8 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
                 return Some(Decision::Eat);
             }
             // healed: shoot what stands below, and come down once few are left
-            if v.me.health >= HEALED && archers == 0 {
+            let ranged = v.mobs.iter().any(|m| matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper));
+            if v.me.health >= HEALED && !ranged {
                 let below: Vec<&Hostile> = v.mobs.iter().collect();
                 if let Some(d) = super::bowplay::shoot(v, &below) {
                     return Some(d);
