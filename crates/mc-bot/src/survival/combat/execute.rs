@@ -113,9 +113,52 @@ impl Fighter {
         self.advance(&mut Vec::new(), 0.0)
     }
 
+    /// Put the bow away: the weapon back in hand, which also ends a draw without an arrow.
+    fn stow_bow(&mut self) -> Result<()> {
+        if self.drawn > 0 || kit::held(&self.hands) == Some("bow") {
+            self.drawn = 0;
+            if let Some(weapon) = best_weapon(&kit::carried(&self.hands), true) {
+                self.hands.equip(weapon)?;
+            }
+            self.since_swing = 0;
+        }
+        Ok(())
+    }
+
+    /// Hold the bow toward (`yaw`, `pitch`) and let go once it is drawn. Aimed at mobs only: the
+    /// decision gets its aim from tracked hostiles.
+    fn shoot(&mut self, yaw: f32, pitch: f32, release: bool) -> Result<()> {
+        self.lower_shield()?;
+        self.sprint(false)?;
+        if kit::held(&self.hands) != Some("bow") {
+            self.hands.equip("bow")?;
+            self.drawn = 0;
+        }
+        (self.hands.client.yaw, self.hands.client.pitch) = (yaw, pitch);
+        if self.drawn == 0 {
+            let c = &mut self.hands.client;
+            c.seq += 1;
+            let b = wire::draw_bow(c.seq, c.yaw, c.pitch);
+            c.conn.send(wire::SB_USE_ITEM, b.as_slice())?;
+        }
+        self.drawn += 1;
+        if release {
+            self.hands.client.seq += 1;
+            let b = dig_packet(RELEASE_USE, BlockPos::new(0, 0, 0), Face::Down, 0);
+            self.hands.client.conn.send(wire::SB_PLAYER_ACTION, b.as_slice())?;
+            self.drawn = 0;
+            self.stats.arrows += 1;
+        }
+        self.advance(&mut Vec::new(), 0.0)
+    }
+
     /// One tick of `decision`.
     pub fn execute(&mut self, decision: Decision) -> Result<()> {
+        if !matches!(decision, Decision::Shoot { .. }) {
+            self.stow_bow()?;
+        }
         match decision {
+            Decision::Shoot { yaw, pitch, release } => self.shoot(yaw, pitch, release),
             Decision::Strike { id, aim, sprint, path } => self.strike(id, aim, sprint, path),
             Decision::Block { face, mut path } => {
                 self.sprint(false)?;

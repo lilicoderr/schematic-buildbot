@@ -27,6 +27,8 @@ pub mod view;
 pub mod block_tactics;
 pub mod shelter;
 pub mod body;
+pub mod bowplay;
+pub mod special;
 pub mod execute;
 pub mod fighter;
 pub mod kit;

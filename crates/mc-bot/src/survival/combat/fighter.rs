@@ -26,6 +26,8 @@ pub struct Stats {
     pub dead_end_entries: u32,
     pub walled_in: bool,
     pub blasts_fled: u32,
+    /// Arrows loosed.
+    pub arrows: u32,
 }
 
 pub struct Fighter {
@@ -36,6 +38,8 @@ pub struct Fighter {
     pub stats: Stats,
     pub since_swing: i32,
     pub blocking: bool,
+    /// Ticks the bow has been drawn.
+    pub drawn: i32,
     pub sprinting: bool,
     pub trace: bool,
     /// Blocks block_tactics placed and may take down again (never any others).
@@ -53,7 +57,7 @@ impl Fighter {
         let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, sprinting: false, trace: false, wall_blocks: Vec::new(), slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, wall_blocks: Vec::new(), slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
     }
 
     /// Feed the new packets to the tracker and take over what the server did to the bot.
@@ -117,6 +121,7 @@ impl Fighter {
             sweeping: weapon.is_some_and(|w| w.ends_with("_sword")),
             has_food: h.food_available().is_some(),
             blocks: kit::blocks(h),
+            bow: kit::bow(h, self.drawn),
         };
         let clock = std::time::Instant::now();
         let decision = decide(&view, &mut self.memory);

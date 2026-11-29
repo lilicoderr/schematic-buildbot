@@ -45,7 +45,11 @@ impl Tracker {
 
     fn moved(&mut self, id: i32, to: impl Fn(Vec3) -> Vec3) {
         if let Some(m) = self.mobs.get_mut(&id) {
-            m.pos = to(m.pos);
+            let old = m.pos;
+            m.pos = to(old);
+            // mobs report every few ticks: spread the step over them for a blocks per tick estimate
+            let step = Vec3::new((m.pos.x - old.x) / 3.0, (m.pos.y - old.y) / 3.0, (m.pos.z - old.z) / 3.0);
+            m.vel = Vec3::new(m.vel.x * 0.5 + step.x * 0.5, m.vel.y * 0.5 + step.y * 0.5, m.vel.z * 0.5 + step.z * 0.5);
         } else if let Some(p) = self.others.get_mut(&id) {
             *p = to(*p);
         }
@@ -138,6 +142,7 @@ impl Tracker {
     /// Advance the fuse and bow timers by one client tick.
     pub fn tick(&mut self) {
         for m in self.mobs.values_mut() {
+            m.vel = Vec3::new(m.vel.x * 0.97, m.vel.y * 0.97, m.vel.z * 0.97);
             m.swell_ticks = if m.swelling { (m.swell_ticks + 1).min(30) } else { (m.swell_ticks - 1).max(0) };
             if m.drawing {
                 m.draw_ticks += 1;

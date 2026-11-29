@@ -150,7 +150,7 @@ impl Sim {
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
             let me = Strength { health: self.health as f32, ..self.me };
             let counted = Counted(&self.grid, Default::default());
-            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: self.food, blocks: self.blocks };
+            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: self.food, blocks: self.blocks, bow: bow_view };
             let f = self.body.feet;
             let mut decision = if busy > 0 {
                 busy -= 1;

@@ -114,8 +114,17 @@ pub fn attack(entity: i32) -> PacketBuf {
 
 /// use_item with the off hand: raises the shield held there.
 pub fn raise_shield(sequence: i32, yaw: f32, pitch: f32) -> PacketBuf {
+    use_item(1, sequence, yaw, pitch)
+}
+
+/// use_item with the main hand: starts drawing a bow.
+pub fn draw_bow(sequence: i32, yaw: f32, pitch: f32) -> PacketBuf {
+    use_item(0, sequence, yaw, pitch)
+}
+
+fn use_item(hand: i32, sequence: i32, yaw: f32, pitch: f32) -> PacketBuf {
     let mut b = PacketBuf::new();
-    b.write_varint(1);
+    b.write_varint(hand);
     b.write_varint(sequence);
     b.write_f32(yaw);
     b.write_f32(pitch);

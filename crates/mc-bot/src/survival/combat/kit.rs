@@ -67,3 +67,29 @@ pub fn equip_all(h: &mut Hands) -> Result<()> {
     }
     Ok(())
 }
+
+/// Arrows of any kind in the inventory.
+pub fn arrows(h: &Hands) -> i32 {
+    ["arrow", "spectral_arrow", "tipped_arrow"].iter().map(|a| h.count_of(a)).sum()
+}
+
+/// The bow side of the view: a bow and arrows carried, the draw so far, the bow in hand.
+pub fn bow(h: &Hands, drawn: i32) -> super::view::Bow {
+    super::view::Bow { have: h.count_of("bow") > 0 || held(h) == Some("bow"), arrows: arrows(h), drawn, in_hand: held(h) == Some("bow") }
+}
+
+/// Craft a bow (3 sticks, 3 string) and 16 arrows (flint, stick, feather) at a crafting table
+/// when the ingredients are carried. Returns what was made.
+pub fn craft_bow(h: &mut Hands, table: crate::world::BlockPos) -> Result<Vec<&'static str>> {
+    let mut made = Vec::new();
+    if h.count_of("bow") == 0 && h.count_of("stick") >= 3 && h.count_of("string") >= 3 {
+        h.craft_table(table, &[&["", "stick", "string"], &["stick", "", "string"], &["", "stick", "string"]], "bow", 1)?;
+        made.push("bow");
+    }
+    let sets = h.count_of("flint").min(h.count_of("feather")).min(h.count_of("stick")).min(4);
+    if arrows(h) < 16 && sets > 0 {
+        h.craft_table(table, &[&["flint"], &["stick"], &["feather"]], "arrow", sets)?;
+        made.push("arrow");
+    }
+    Ok(made)
+}

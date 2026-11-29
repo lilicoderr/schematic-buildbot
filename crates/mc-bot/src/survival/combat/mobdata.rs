@@ -89,6 +89,33 @@ pub fn profile(type_id: i32) -> Option<Profile> {
     })
 }
 
+/// ((width, height), max health, speed in blocks per second) for the collision box and fight.
+pub fn body(type_id: i32) -> ((f64, f64), f32, f64) {
+    match type_id {
+        8 => ((0.6, 1.8), 20.0, 1.2),
+        11 | 102 | 91 => ((0.6, 1.99), 20.0, 2.75),
+        12 => ((0.6, 1.77), 30.0, 3.0),
+        16 => ((0.7, 0.5), 12.0, 4.0),
+        27 | 54 | 126 | 124 => ((0.6, 1.95), 20.0, 2.3),
+        29 => ((1.99, 1.99), 80.0, 2.0),
+        33 => ((0.6, 2.9), 40.0, 4.3),
+        34 => ((0.4, 0.3), 8.0, 3.0),
+        35 | 80 | 114 | 118 => ((0.6, 1.95), if type_id == 114 { 24.0 } else { 26.0 }, 2.5),
+        45 => ((4.0, 4.0), 10.0, 1.0),
+        50 => ((0.85, 0.85), 30.0, 3.0),
+        51 | 123 => ((1.4, 1.4), 40.0, 5.0),
+        67 | 93 => ((1.0, 1.0), 16.0, 2.0),
+        76 => ((0.9, 0.5), 20.0, 3.0),
+        78 | 79 | 127 => ((0.6, 1.95), if type_id == 79 { 50.0 } else { 16.0 }, 2.8),
+        85 => ((1.95, 2.2), 100.0, 2.5),
+        90 => ((0.4, 0.3), 8.0, 4.0),
+        112 => ((0.4, 0.8), 14.0, 5.0),
+        116 => ((0.9, 2.9), 500.0, 4.0),
+        120 => ((0.7, 2.4), 20.0, 2.5),
+        _ => ((0.6, 1.95), 20.0, 2.5),
+    }
+}
+
 /// Looking an enderman in the head angers it.
 pub fn gaze_angers(type_id: i32) -> bool {
     type_id == 33
@@ -97,6 +124,12 @@ pub fn gaze_angers(type_id: i32) -> bool {
 /// Slime and magma cube: size 1 small, 2 medium, 4 big. Hit points and damage scale with size.
 pub fn slime_health(size: i32) -> f32 {
     if size <= 1 { 1.0 } else { (size * size) as f32 }
+}
+
+/// Whether an arrow may be loosed at this mob: known, not a never-fight mob, and not neutral
+/// unless it has turned on the bot.
+pub fn may_shoot(type_id: i32, provoked: bool) -> bool {
+    profile(type_id).is_some_and(|m| m.tactic != Flee && (!m.neutral || provoked))
 }
 
 /// Whether the fight should be taken at all with this much gear (`strong`) at this health.
