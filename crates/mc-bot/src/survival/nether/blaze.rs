@@ -56,7 +56,7 @@ pub fn choose_spot(v: &dyn View, spawner: BlockPos) -> Option<Spot> {
                 }
                 let open = if dx.abs() >= dz.abs() { (-dx.signum(), 0) } else { (0, -dz.signum()) };
                 let score = (d2 - 36).abs() * 4 + dy.abs();
-                if best.map_or(true, |b| score < b.0) {
+                if best.is_none_or(|b| score < b.0) {
                     best = Some((score, Spot { feet, open }));
                 }
             }

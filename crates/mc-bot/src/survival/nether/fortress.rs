@@ -191,7 +191,7 @@ mod tests {
     fn a_leg_is_refused_without_blocks_or_over_soul_sand_by_lava() {
         let lava = Cell { floor: Floor::Lava, ..SOLID };
         assert_eq!(plan_leg(&[lava, lava, lava], 2), Leg::Refuse(2));
-        let sand = Cell { floor: Floor::SoulSand, lava_beside: true, wall_beside: true, ..SOLID };
+        let sand = Cell { floor: Floor::SoulSand, lava_beside: true, wall_beside: true };
         assert_eq!(plan_leg(&[SOLID, sand], 9), Leg::Refuse(1));
         let dry_sand = Cell { floor: Floor::SoulSand, ..SOLID };
         assert!(matches!(plan_leg(&[dry_sand], 0), Leg::Go { .. }));

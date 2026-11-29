@@ -120,7 +120,7 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
         let before = blazes.len();
         blazes.retain(|(b, _)| b.hp > 0.0);
         for k in 0..before - blazes.len() {
-            rods += u32::from((kills + k as u32) % 2 == 0);
+            rods += u32::from((kills + k as u32).is_multiple_of(2));
         }
         kills += (before - blazes.len()) as u32;
         if health <= 0.0 {
