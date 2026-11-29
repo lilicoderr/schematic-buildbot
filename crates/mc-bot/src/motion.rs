@@ -250,7 +250,7 @@ mod tests {
         let mut wants: Vec<(u64, Vec3)> = (1..=10)
             .map(|i| (i * 50, p(f64::from(i as i32) * 0.28, 0.0)))
             .collect();
-        wants.extend((11..=16).map(|i| (800, p(f64::from(i as i32) * 0.28, 0.0))));
+        wants.extend((11..=16).map(|i| (800, p(f64::from(i) * 0.28, 0.0))));
         let (sent, g) = replay(&wants, start);
         assert_once_per_tick(&sent);
         assert_eq!(vanilla_violations(&sent, start), 0);
