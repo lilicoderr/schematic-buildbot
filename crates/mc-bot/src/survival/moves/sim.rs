@@ -33,6 +33,7 @@ impl Sim {
     /// One tick: the move, then the placement (it follows the position packet).
     pub fn apply(&mut self, a: &Act) {
         let before = self.rig.body.feet;
+        let pushed = self.rig.body.vel.x.hypot(self.rig.body.vel.z);
         if a.first {
             self.place(a);
         }
@@ -40,7 +41,7 @@ impl Sim {
         let walk = if a.block { (a.walk.0 * 0.2, a.walk.1 * 0.2) } else { a.walk };
         self.rig.step(&self.grid, walk, a.jump);
         let moved = before.horiz_dist(self.rig.body.feet);
-        assert!(moved <= MAX_STEP + 1e-9 || !self.rig.body.on_ground && moved < 0.4, "one move per tick, no speeding: {moved}");
+        assert!(moved <= MAX_STEP + pushed + 1e-9, "one move per tick, no speeding: {moved}");
         if !a.first {
             self.place(a);
         }

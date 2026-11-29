@@ -85,7 +85,7 @@ pub fn decide(grid: &dyn Grid, rig: &Rig, dim: Dim, kit: Kit, fell_from: f64) ->
     };
     let long = fell_from - f.y + (f.y - f64::from(top)) > MIN_FALL && rig.body.vel.y < -0.3;
     let ground = BlockPos::new(f.x.floor() as i32, top - 1, f.z.floor() as i32);
-    if long && kit.water && dim == Dim::Overworld && grid.kind(ground) != Kind::Water && f.y - f64::from(top) <= WATER_WINDOW {
+    if long && kit.water && dim == Dim::Overworld && grid.kind(ground) != Kind::Water && grid.kind(BlockPos::new(ground.x, top, ground.z)) != Kind::Water && f.y - f64::from(top) <= WATER_WINDOW {
         let aim = Vec3::new(f.x.floor() + 0.5, f64::from(top), f.z.floor() + 0.5);
         return Clutch::Water { aim, ground };
     }

@@ -55,6 +55,11 @@ pub struct Bridge {
     /// Progress along the path (the support cell's) where the bridge is done.
     pub goal: Option<i32>,
     pub finished: bool,
+    /// The stair being jumped onto: the plan is kept while the bot is in the air.
+    hop_to: Option<BlockPos>,
+    /// Stairs: the block the current stair is built from (the bot may stand over the flat block
+    /// ahead of it while placing).
+    base: Option<BlockPos>,
     last_place: i64,
     pending: Option<(BlockPos, u32)>,
 }
@@ -71,14 +76,14 @@ impl Bridge {
         if blocks < blocks_needed(n, up) {
             return Err(format!("{blocks} blocks, {} needed", blocks_needed(n, up)));
         }
-        Ok(Bridge { opts, dir, up, left: n, placed: 0, refused: 0, fell_back: false, tick: 0, goal: None, finished: false, last_place: -100, pending: None })
+        Ok(Bridge { opts, dir, up, left: n, placed: 0, refused: 0, fell_back: false, tick: 0, goal: None, finished: false, hop_to: None, base: None, last_place: -100, pending: None })
     }
     pub fn stop(&self) -> Stop { if self.finished { Stop::Done } else { Stop::Running } }
     pub fn progress(&self, c: BlockPos) -> i32 { c.x * self.dir.0 + c.z * self.dir.1 }
 }
 
 pub fn stand_cell(feet: Vec3) -> BlockPos {
-    BlockPos::new(feet.x.floor() as i32, (feet.y - 1e-6).floor() as i32 - 1, feet.z.floor() as i32)
+    BlockPos::new(feet.x.floor() as i32, (feet.y - 1e-6).floor() as i32, feet.z.floor() as i32)
 }
 fn face_of(d: (i32, i32)) -> Face {
     match d { (1, _) => Face::East, (-1, _) => Face::West, (_, 1) => Face::South, _ => Face::North }
@@ -99,6 +104,18 @@ impl Bridge {
         if grid.kind(c).is_solid() {
             return c;
         }
+        // over the edge of a block with only the footprint on it: the closest block the body touches
+        let touched = [(-0.29, -0.29), (0.29, -0.29), (-0.29, 0.29), (0.29, 0.29)]
+            .map(|(ox, oz)| BlockPos::new((feet.x + ox).floor() as i32, c.y, (feet.z + oz).floor() as i32))
+            .into_iter()
+            .filter(|p| grid.kind(*p).is_solid())
+            .min_by(|a, b| {
+                let d = |p: &BlockPos| (f64::from(p.x) + 0.5 - feet.x).hypot(f64::from(p.z) + 0.5 - feet.z);
+                d(a).total_cmp(&d(b))
+            });
+        if let Some(p) = touched {
+            return p;
+        }
         let (dx, dz) = self.dir;
         [BlockPos::new(c.x - dx, c.y, c.z), BlockPos::new(c.x, c.y, c.z - dz)].into_iter().find(|p| grid.kind(*p).is_solid()).unwrap_or(c)
     }
@@ -107,7 +124,24 @@ impl Bridge {
     pub fn step(&mut self, rig: &Rig, grid: &dyn Grid, blocks: i32, arrows: bool) -> Act {
         self.tick += 1;
         let feet = rig.body.feet;
-        let s = self.support_cell(grid, feet);
+        if let Some(g) = self.hop_to {
+            if rig.body.on_ground && feet.y >= f64::from(g.y) + 1.0 - 1e-3 {
+                self.hop_to = None;
+                self.base = None;
+            } else {
+                let (dx, dz) = (f64::from(g.x) + 0.5 - feet.x, f64::from(g.z) + 0.5 - feet.z);
+                let d = dx.hypot(dz).max(1e-9);
+                let go = WALK_STEP.min(d);
+                let jump = rig.body.on_ground && feet.y < f64::from(g.y) + 0.5;
+                return Act { walk: (dx / d * go, dz / d * go), jump, ..Act::default() };
+            }
+        }
+        let mut s = self.support_cell(grid, feet);
+        if let Some(bs) = self.base.filter(|bs| self.up && (f64::from(bs.x) + 0.5 - feet.x).hypot(f64::from(bs.z) + 0.5 - feet.z) < 2.0 && (f64::from(bs.y) + 1.0 - feet.y).abs() < 0.5) {
+            s = bs;
+        } else {
+            self.base = None;
+        }
         let mut act = Act { sneak: true, ..Act::default() };
         if let Some((cell, age)) = self.pending {
             if grid.kind(cell).is_solid() {
@@ -143,7 +177,7 @@ impl Bridge {
         let n = Vec3::new(f64::from(face.offset().0), 0.0, f64::from(face.offset().2));
         let grounded = rig.body.on_ground;
         let tgt_solid = grid.kind(target).is_solid();
-        let goal = if stair && !tgt_solid {
+        let mut goal = if stair && !tgt_solid {
             Vec3::new(f64::from(s.x) + 0.5, feet.y, f64::from(s.z) + 0.5)
         } else if tgt_solid {
             Vec3::new(f64::from(target.x) + 0.5, feet.y, f64::from(target.z) + 0.5)
@@ -151,9 +185,16 @@ impl Bridge {
             let k = if self.opts.mode == Mode::Max { 1.0 } else { 0.78 };
             Vec3::new(f64::from(s.x) + 0.5 + n.x * k, feet.y, f64::from(s.z) + 0.5 + n.z * k)
         };
+        // pushed off the line: get back onto it before going on
+        if self.dir.0 == 0 && (goal.x - feet.x).abs() > 0.12 {
+            goal.z = feet.z;
+        } else if self.dir.1 == 0 && (goal.z - feet.z).abs() > 0.12 {
+            goal.x = feet.x;
+        }
         let max_step = match self.opts.mode { Mode::Safe => SNEAK_STEP, Mode::Speed => WALK_STEP, Mode::Max => SPRINT_STEP };
         let slow = self.opts.shield && arrows;
-        let stride = if slow { BLOCKING_STEP } else { max_step };
+        let climbing = self.up && stair && tgt_solid;
+        let stride = if slow { BLOCKING_STEP } else if climbing { max_step.max(WALK_STEP) } else { max_step };
         let (dx, dz) = (goal.x - feet.x, goal.z - feet.z);
         let d = dx.hypot(dz);
         let go = stride.min(d);
@@ -163,7 +204,7 @@ impl Bridge {
         probe.sneak = false;
         probe.step(grid, act.walk, false);
         let off = !probe.body.on_ground && grounded;
-        act.sneak = self.opts.mode == Mode::Safe || off || self.pending.is_some();
+        act.sneak = !climbing && (self.opts.mode == Mode::Safe || off || self.pending.is_some());
         let mut after = *rig;
         after.sneak = act.sneak;
         after.step(grid, act.walk, false);
@@ -172,6 +213,9 @@ impl Bridge {
         if !tgt_solid && !cool {
             if let Some(p) = click_point(grid, after.eye(), after.body.feet, support, face) {
                 act.place = Some((support, face));
+                if self.up && !stair {
+                    self.base = Some(s);
+                }
                 act.aim = Some(p);
                 self.last_place = i64::from(self.tick);
                 self.pending = Some((target, 0));
@@ -179,7 +223,10 @@ impl Bridge {
         }
         // blocking with the shield and placing take turns: a tick that places is not a blocking one
         act.block = slow && act.place.is_none();
-        let hop = self.up && stair && tgt_solid && grounded && (goal.x - feet.x).hypot(goal.z - feet.z) < 1.0;
+        let hop = self.up && stair && tgt_solid && grounded && (goal.x - feet.x).hypot(goal.z - feet.z) < 1.3;
+        if hop {
+            self.hop_to = Some(target);
+        }
         act.jump = hop || self.opts.telly && self.opts.mode == Mode::Max && grounded && !tgt_solid && !off;
         act
     }
