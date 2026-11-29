@@ -4,9 +4,10 @@ use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind};
 use super::position::{approach, approach_through, break_out, cover_from_archers, take_spot};
+use super::shun::Shun;
 use super::sight::{hit_point, mob_sees};
 use super::spot::{backed, choose};
-use super::survive::{archers_on, blast, eat, flee, off_edge};
+use super::survive::{get_out, archers_on, blast, eat, flee, off_edge};
 use super::threat::{estimate, priority, Verdict};
 use super::view::{Decision, Memory, View, Why};
 use crate::nav::feet_cell;
@@ -117,16 +118,24 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
 }
 
 pub fn decide(v: &View, mem: &mut Memory) -> Decision {
+    // every way to run or stand is chosen on ground that leads away from players; only the
+    // step toward a target and the strike itself see the world as it is
+    let shunned = Shun { grid: v.grid, feet: v.feet, players: v.players };
+    let wary = View { grid: &shunned, ..*v };
     let targets = ranked(v);
     let Some(&top) = targets.first() else {
         *mem = Memory::default();
         return Decision::Done;
     };
-    if let Some(d) = blast(v) {
+    if let Some(d) = get_out(v) {
         mem.spot = None;
         return d;
     }
-    if let Some(d) = flee(v, mem) {
+    if let Some(d) = blast(&wary) {
+        mem.spot = None;
+        return d;
+    }
+    if let Some(d) = flee(&wary, mem) {
         mem.spot = None;
         return d;
     }
@@ -137,24 +146,24 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         (mem.cover_ticks, mem.ring_ticks, mem.idle_ticks) = (0, 0, 0);
         return d;
     }
-    if let Some(d) = off_edge(v) {
+    if let Some(d) = off_edge(&wary) {
         mem.spot = None;
         return d;
     }
-    if let Some(d) = archery(v, mem) {
+    if let Some(d) = archery(&wary, mem) {
         return d;
     }
     // a creeper still some way off must not make the bot ignore the mobs already on it
     let others_close = targets.iter().any(|m| m.kind() != MobKind::Creeper && v.feet.dist(m.pos) < CROWD_CLOSE);
     if top.kind() == MobKind::Creeper && (v.feet.horiz_dist(top.pos) < CREEPER_CLOSE || !others_close) {
-        return creeper(v, top);
+        return creeper(&wary, top);
     }
     let from = feet_cell(v.feet);
     let crowd = targets.iter().filter(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 12.0).count();
     let careful = estimate(v.me, v.mobs, v.feet) == Verdict::Careful;
     let defend = crowd >= 2 || (careful && crowd >= 1);
     if defend && mem.ring_ticks < RING_PATIENCE {
-        if let Some(path) = break_out(v) {
+        if let Some(path) = break_out(&wary) {
             mem.spot = None;
             mem.ring_ticks += 1;
             return Decision::Move { path, face: None, sprint: true, why: Why::Kite };
@@ -167,14 +176,14 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
             return Decision::Block { face: m.center(), path: Vec::new() };
         }
         if !v.charged() {
-            if let Some(back) = back_off(v, m, 4) {
+            if let Some(back) = back_off(&wary, m, 4) {
                 return back;
             }
         }
     }
     let waited = mem.idle_ticks > WAIT_PATIENCE;
     if defend && !waited {
-        if let Some(path) = take_spot(v, mem) {
+        if let Some(path) = take_spot(&wary, mem) {
             if path.len() > 1 {
                 let sprint = nearest(from, v.mobs) > 3.0;
                 return Decision::Move { path, face: None, sprint, why: Why::TakeSpot };

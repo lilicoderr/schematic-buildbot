@@ -15,7 +15,7 @@ fn zombie(id: i32, x: f64, z: f64) -> Hostile {
 }
 
 fn view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile], feet: Vec3) -> View<'a> {
-    View { grid, feet, mobs, bystanders: &[], me: STONE, since_swing: 0, charge: 13, sweeping: true, spare: true, has_food: false, blocks: 32 }
+    View { grid, feet, mobs, bystanders: &[], players: &[], me: STONE, since_swing: 0, charge: 13, sweeping: true, spare: true, has_food: false, blocks: 32 }
 }
 
 #[test]

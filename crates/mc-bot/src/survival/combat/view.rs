@@ -6,12 +6,15 @@ use super::threat::Strength;
 use crate::nav::Cell;
 use crate::world::Vec3;
 
+#[derive(Clone, Copy)]
 pub struct View<'a> {
     pub grid: &'a dyn Grid,
     pub feet: Vec3,
     pub mobs: &'a [Hostile],
     /// Every living entity that is not one of the four mobs: never harmed.
     pub bystanders: &'a [Vec3],
+    /// The players among them: no fight is ever carried toward one.
+    pub players: &'a [Vec3],
     pub me: Strength,
     /// Ticks since the last swing or weapon change, and ticks a full charge needs.
     pub since_swing: i32,
@@ -52,6 +55,8 @@ pub enum Decision {
 pub enum Why {
     /// Get out of a swelling creeper's reach.
     Blast,
+    /// Climb out of lava, fire or water.
+    GetOut,
     Flee,
     /// Step back until the weapon is charged.
     Kite,

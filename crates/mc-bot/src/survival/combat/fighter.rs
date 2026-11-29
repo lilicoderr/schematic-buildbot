@@ -89,13 +89,14 @@ impl Fighter {
     pub fn think(&mut self) -> Decision {
         let h = &self.hands;
         let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
-        let (mobs, bystanders) = (self.tracker.mobs(), self.tracker.bystanders());
+        let (mobs, bystanders, players) = (self.tracker.mobs(), self.tracker.bystanders(), self.tracker.players());
         let weapon = kit::held(h).filter(|w| weapon_stats(w).is_some());
         let view = View {
             grid: &grid,
             feet: self.body.feet,
             mobs: &mobs,
             bystanders: &bystanders,
+            players: &players,
             me: kit::strength(h),
             since_swing: self.since_swing,
             charge: charge_ticks(weapon),

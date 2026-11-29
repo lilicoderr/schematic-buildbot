@@ -6,6 +6,7 @@ pub mod escape;
 pub mod field;
 pub mod grid;
 pub mod mobs;
+pub mod shun;
 pub mod sight;
 pub mod spot;
 pub mod gear;
@@ -18,6 +19,12 @@ mod sim;
 mod sim_mobs;
 #[cfg(test)]
 mod sim_tests;
+#[cfg(test)]
+mod sim_world;
+#[cfg(test)]
+mod sweep;
+#[cfg(test)]
+mod sweep_tests;
 pub mod survive;
 pub mod tactics;
 #[cfg(test)]

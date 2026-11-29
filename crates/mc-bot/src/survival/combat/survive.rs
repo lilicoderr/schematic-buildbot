@@ -2,12 +2,13 @@
 
 use super::deadend::is_dead_end;
 use super::escape::{escape_path, nearest, passable, retreat_path};
-use super::field::{near_drop, Flood};
+use super::field::{at, near_drop, Flood};
+use super::grid::Kind;
 use super::mobs::{Hostile, MobKind, BOW_RANGE, FUSE_TICKS, SWELL_CANCEL};
 use super::sight::mob_sees;
 use super::threat::{estimate, Verdict};
 use super::view::{Decision, Memory, View, Why};
-use crate::nav::{feet_cell, Cell};
+use crate::nav::{cell_feet, feet_cell, Cell};
 use crate::world::Vec3;
 
 /// Blocks needed to close a cell: eight around, a step and the roof.
@@ -15,6 +16,27 @@ pub const WALL_IN_BLOCKS: i32 = 10;
 
 fn run(path: Vec<Cell>, why: Why) -> Decision {
     Decision::Move { path, face: None, sprint: true, why }
+}
+
+/// In lava, fire or water: make for the nearest dry floor. The usual routes cannot say how,
+/// since every cell beside lava is closed to them, the way out included.
+pub fn get_out(v: &View) -> Option<Decision> {
+    let (x, y, z) = (v.feet.x.floor() as i32, (v.feet.y + 0.01).floor() as i32, v.feet.z.floor() as i32);
+    let here: Cell = (x, y, z);
+    if !matches!(at(v.grid, here, 0), Kind::Hazard | Kind::Water) {
+        return None;
+    }
+    let dry = |c: Cell| {
+        at(v.grid, c, -1).is_solid() && at(v.grid, c, 0) == Kind::Air && at(v.grid, c, 1) == Kind::Air
+    };
+    let goal = (-4..=4)
+        .flat_map(|dx| (-4..=4).flat_map(move |dz| (0..=1).map(move |dy| (x + dx, y + dy, z + dz))))
+        .filter(|&c| dry(c))
+        .min_by(|a, b| {
+            let cost = |c: &Cell| cell_feet(*c).dist(v.feet);
+            cost(a).total_cmp(&cost(b))
+        })?;
+    Some(run(vec![here, goal], Why::GetOut))
 }
 
 /// A swelling creeper within blast range: get beyond its cancel distance, else face it with

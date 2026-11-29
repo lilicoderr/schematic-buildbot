@@ -6,11 +6,11 @@ use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS, BOW_RANGE, FUSE_TICKS, SHIEL
 use super::sight::{mob_sees, shield_covers};
 use super::sim::Sim;
 use crate::nav::{cell_feet, feet_cell};
-use crate::world::Vec3;
+use crate::world::{BlockPos, Vec3};
 
 pub struct Actor {
     pub mob: Hostile,
-    cooldown: i32,
+    pub cooldown: i32,
     /// Ticks until a loosed arrow arrives.
     arrow: Option<i32>,
 }
@@ -28,9 +28,17 @@ impl Actor {
         Actor { mob, cooldown: 0, arrow: None }
     }
 
-    /// A full-charge sword hit; true when it kills. Sprinting adds knockback.
-    pub fn hurt(&mut self, grid: &TestGrid, from: Vec3, sprint: bool) -> bool {
-        self.mob.health -= if self.mob.kind() == MobKind::Zombie { 5.6 } else { 6.0 };
+    /// Whether the mob's body is in the block at `at`.
+    pub fn occupies(&self, at: BlockPos) -> bool {
+        let (p, w) = (self.mob.pos, self.mob.half_width());
+        let over = |c: f64, b: i32| c + w > f64::from(b) && c - w < f64::from(b + 1);
+        over(p.x, at.x) && over(p.z, at.z) && p.y < f64::from(at.y + 1) && p.y + self.mob.height() > f64::from(at.y)
+    }
+
+    /// A full-charge hit of `weapon` damage; true when it kills. Sprinting adds knockback.
+    pub fn hurt(&mut self, grid: &TestGrid, from: Vec3, sprint: bool, weapon: f64) -> bool {
+        let armour = if self.mob.kind() == MobKind::Zombie { 0.93 } else { 1.0 };
+        self.mob.health -= (weapon * armour) as f32;
         let (dx, dz) = (self.mob.pos.x - from.x, self.mob.pos.z - from.z);
         let d = dx.hypot(dz).max(1e-9);
         for _ in 0..if sprint { 8 } else { 4 } {
@@ -45,6 +53,7 @@ fn damage(sim: &mut Sim, source: Vec3, raw: f64, push: bool) {
     if sim.shield_ticks >= SHIELD_WARMUP_TICKS as u32 && shield_covers(sim.body.feet, sim.yaw, source) {
         return;
     }
+    let raw = if sim.hard { raw * 1.5 } else { raw };
     let a = f64::from(sim.me.armor_points.min(20));
     sim.health -= raw * (1.0 - (a - 4.0 * raw / 8.0).max(a / 5.0) / 25.0);
     if push {
@@ -93,7 +102,7 @@ pub fn act(sim: &mut Sim) {
                     a.mob.drawing = true;
                     if a.mob.draw_ticks >= BOW_DRAW_TICKS {
                         a.arrow = Some((d / 1.6).ceil() as i32 + 1);
-                        a.cooldown = 40;
+                        a.cooldown = if sim.hard { 20 } else { 40 };
                     }
                 }
             }
@@ -131,6 +140,8 @@ pub fn act(sim: &mut Sim) {
         sim.mobs.remove(i);
     }
     for (source, raw, push) in hits {
+        // arrows (the only hits without a push) do 3 to 5 before difficulty
+        let raw = if push { raw } else { sim.rng.between(2.6, 4.6).ceil() };
         damage(sim, source, raw, push);
     }
     // mobs do not stand inside one another

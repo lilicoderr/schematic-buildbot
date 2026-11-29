@@ -8,9 +8,10 @@ use super::grid::{Grid, Kind, TestGrid};
 use super::mobs::Hostile;
 use super::sight::{eye, eye_distance, hit_point, ray_entry, REACH};
 use super::sim_mobs::{act, Actor};
+use super::sim_world::{Exposure, Rng};
 use super::tactics::{decide, ENGAGE};
 use super::threat::Strength;
-use super::view::{Decision, Memory, View};
+use super::view::{Decision, Memory, View, Why};
 use super::wallin::shell;
 use crate::motion::{SPRINT_STEP, WALK_STEP};
 use crate::nav::{cell_feet, feet_cell};
@@ -27,6 +28,11 @@ impl Grid for Counted<'_> {
         assert!(self.1.get() <= LOOKUPS, "one decision made more than {LOOKUPS} block lookups");
         self.0.kind(p)
     }
+}
+
+fn actors(floor: f64, first: i32, mobs: &[(i32, f64, f64)]) -> Vec<Actor> {
+    let make = |(i, m): (usize, &(i32, f64, f64))| Actor::new(Hostile::new(first + i as i32, m.0, Vec3::new(m.1, floor, m.2)).unwrap());
+    mobs.iter().enumerate().map(make).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +59,11 @@ pub struct Outcome {
     pub nearest: f64,
     pub worst_lookups: u64,
     pub feet: Vec3,
+    /// Mobs alive or still to come at the end.
+    pub left: usize,
+    pub world: Exposure,
+    /// Ticks on which the bot stood near a player with a mob on its heels there.
+    pub led_to_player: u32,
 }
 
 pub struct Sim {
@@ -64,18 +75,34 @@ pub struct Sim {
     pub shield_ticks: u32,
     pub mobs: Vec<Actor>,
     pub blasts: u32,
+    /// Hard difficulty: harder hits and twice the bow rate.
+    pub hard: bool,
+    pub rng: Rng,
+    pub world: Exposure,
+    /// Friendly players, standing still.
+    pub players: Vec<Vec3>,
+    /// Mobs that arrive later: (tick, mobs), earliest first.
+    pub waves: Vec<(u32, Vec<Actor>)>,
+    /// Shell blocks still to be placed while walling in, one every few ticks.
+    walling: Vec<crate::world::BlockPos>,
 }
+
+/// Ticks one placed block takes (the live bot waits for the server).
+const PLACE_TICKS: u32 = 4;
+/// A bot this near a player with a mob this near the player has brought the fight to them.
+const NEAR_PLAYER: f64 = 6.0;
 
 impl Sim {
     pub fn new(grid: TestGrid, me: Strength, feet: (f64, f64), mobs: &[(i32, f64, f64)]) -> Sim {
         let floor = f64::from(grid.floor);
-        let mobs = mobs
-            .iter()
-            .enumerate()
-            .map(|(i, m)| Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap()))
-            .collect();
+        let mobs = actors(floor, 1, mobs);
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0 }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, hard: false, rng: Rng::new(1), world: Exposure::default(), players: Vec::new(), waves: Vec::new(), walling: Vec::new() }
+    }
+
+    pub fn wave(&mut self, tick: u32, mobs: &[(i32, f64, f64)]) {
+        let first = 100 * (self.waves.len() as i32 + 1);
+        self.waves.push((tick, actors(f64::from(self.grid.floor), first, mobs)));
     }
 
     pub fn run(mut self, limit: u32) -> Outcome {
@@ -84,12 +111,17 @@ impl Sim {
         let (mut entries, mut inside, mut worst) = (0, false, 0);
         let (mut eating, mut walled) = (0u32, false);
         let (mut tick, mut quiet) = (0, true);
-        while tick < limit && self.health > 0.0 && !self.mobs.is_empty() && !walled {
+        let (mut axe, mut missed, mut led) = (false, 0u32, 0);
+        while tick < limit && self.health > 0.0 && !(self.mobs.is_empty() && self.waves.is_empty()) && !walled {
             tick += 1;
+            while self.waves.first().is_some_and(|w| w.0 <= tick) {
+                let arrived = self.waves.remove(0).1;
+                self.mobs.extend(arrived);
+            }
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
             let me = Strength { health: self.health as f32, ..self.me };
             let counted = Counted(&self.grid, Default::default());
-            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, spare: true, has_food: false, blocks: 32 };
+            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &self.players, players: &self.players, me, since_swing, charge: if axe { 25 } else { 13 }, sweeping: !axe, spare: !axe, has_food: false, blocks: 32 };
             let mut decision = decide(&view, &mut memory);
             worst = worst.max(counted.1.get());
             if eating > 0 {
@@ -97,21 +129,30 @@ impl Sim {
                 decision = Decision::Eat;
             }
             quiet = decision == Decision::Done;
+            // placing the shell keeps the hands busy, as the blocking live call does
+            let busy = !self.walling.is_empty();
+            if busy {
+                decision = Decision::Eat;
+            }
             let mut path = Vec::new();
             let mut stride = 0.0;
             let mut blocking = false;
             match decision {
                 Decision::Strike { id, aim, sprint } => {
-                    assert!(since_swing >= 13, "swung before the charge was full");
+                    assert!(since_swing >= if axe { 25 } else { 13 }, "swung before the charge was full");
                     let i = self.mobs.iter().position(|a| a.mob.id() == id).expect("struck something that is not a tracked mob");
                     let mob = self.mobs[i].mob.clone();
                     assert!(hit_point(&self.grid, self.body.feet, &mob).is_some(), "no sight or reach: {mob:?}");
                     assert!(eye_distance(self.body.feet, &mob) <= REACH && ray_entry(eye(self.body.feet), aim, &mob) <= REACH);
                     // a shield that is up has to come down first
-                    if self.shield_ticks == 0 {
+                    if !axe && !sweep_safe(mob.pos, &self.players) {
+                        // the live hands answer by taking the axe, which restarts the charge
+                        (axe, since_swing) = (true, 0);
+                    } else if self.shield_ticks == 0 {
                         self.face(aim);
                         (since_swing, swings) = (0, swings + 1);
-                        if self.mobs[i].hurt(&self.grid, self.body.feet, sprint) {
+                        let damage = if axe { 9.0 } else { f64::from(self.me.weapon_damage) };
+                        if self.mobs[i].hurt(&self.grid, self.body.feet, sprint, damage) {
                             self.mobs.remove(i);
                             kills += 1;
                         }
@@ -121,12 +162,12 @@ impl Sim {
                     self.face(face);
                     (path, stride, blocking) = (p, BLOCKING_STEP, self.me.shield);
                 }
-                Decision::Move { path: p, face, sprint, .. } => {
-                    for c in p.iter().skip(1) {
+                Decision::Move { path: p, face, sprint, why } => {
+                    for c in p.iter().skip(1).filter(|_| why != Why::GetOut) {
                         assert!(standable(&self.grid, *c), "a route through {c:?}, where nobody can stand");
                     }
                     // knockback may put the bot in a pocket, but it never chooses to go into one
-                    if let Some(end) = p.last().filter(|_| p.len() > 1) {
+                    if let Some(end) = p.last().filter(|_| p.len() > 1 && why != Why::GetOut) {
                         assert!(!is_dead_end(&self.grid, *end), "chose a route into a dead end at {end:?}");
                     }
                     let aim = face.or_else(|| p.last().map(|c| cell_feet(*c)));
@@ -141,23 +182,39 @@ impl Sim {
                     let here = feet_cell(self.body.feet);
                     let centre = cell_feet(here);
                     (self.body.feet.x, self.body.feet.z) = (centre.x, centre.z);
-                    for at in shell(here) {
-                        self.grid.set.insert(at, Kind::Build);
-                    }
-                    walled = true;
+                    self.walling = shell(here).into_iter().filter(|at| !self.grid.kind(*at).is_solid()).rev().collect();
+                    missed = 0;
                 }
                 Decision::Eat | Decision::Done => {}
             }
+            if tick % PLACE_TICKS == 0 {
+                if let Some(at) = self.walling.pop() {
+                    // the server refuses a block where a mob stands
+                    if self.mobs.iter().any(|a| a.occupies(at)) {
+                        missed += 1;
+                    } else {
+                        self.grid.set.insert(at, Kind::Build);
+                    }
+                    walled = self.walling.is_empty() && missed == 0;
+                }
+            }
             self.shield_ticks = if blocking { self.shield_ticks + 1 } else { 0 };
+            // lava drags
+            if self.world.in_lava {
+                stride *= 0.5;
+            }
             let (walk, jump) = self.body.follow(&mut path, stride);
             assert!(walk.0.hypot(walk.1) <= SPRINT_STEP + 1e-9, "faster than a sprint");
             self.body.step(&self.grid, walk, jump);
-            let cell = feet_cell(self.body.feet);
-            let under = self.grid.kind(BlockPos::new(cell.0, cell.1, cell.2));
-            assert!(!matches!(under, Kind::Hazard | Kind::Water), "walked into {under:?} at {cell:?}");
+            let fed = self.me.food >= 18;
+            self.world.tick(&self.grid, self.body.feet, self.body.on_ground, &mut self.health, fed);
             assert!(self.body.feet.y < f64::from(self.grid.floor) + 2.5, "flying: {:?}", self.body.feet);
             since_swing += 1;
             act(&mut self);
+            let feet = self.body.feet;
+            led += u32::from(self.players.iter().any(|p| {
+                feet.horiz_dist(*p) < NEAR_PLAYER && self.mobs.iter().any(|a| a.mob.pos.horiz_dist(*p) < 4.0 && a.mob.pos.dist(feet) < 8.0)
+            }));
             if tick % 5 == 0 && !walled {
                 let now = is_dead_end(&self.grid, feet_cell(self.body.feet));
                 if now && !inside && self.mobs.iter().any(|a| a.mob.pos.dist(self.body.feet) < ENGAGE) {
@@ -171,12 +228,12 @@ impl Sim {
             End::Died
         } else if walled {
             End::Walled
-        } else if self.mobs.is_empty() || (quiet && nearest >= ENGAGE) {
+        } else if (self.mobs.is_empty() && self.waves.is_empty()) || (quiet && nearest >= ENGAGE) {
             End::Won
         } else {
             End::TimeUp
         };
-        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet }
+        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, left: self.mobs.len() + self.waves.iter().map(|w| w.1.len()).sum::<usize>(), world: self.world, led_to_player: led }
     }
 
     fn face(&mut self, point: Vec3) {
