@@ -160,6 +160,7 @@ fn a_waiting_bot_faces_the_mob_that_touches_it() {
     };
     // toward the zombie at x 1.0, not the spider at z 2.5
     assert!((face.x - 1.0).abs() < 0.3 && (face.z - 0.5).abs() < 0.3, "{face:?} from {d:?}");
+}
 
 fn eating_view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile]) -> View<'a> {
     let mut v = view(grid, mobs, true);
