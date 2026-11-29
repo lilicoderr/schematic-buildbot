@@ -1,6 +1,5 @@
 //! Block classes the loop reasons about: what can be walked through, what hurts, what falls,
-//! and what may be dug at all. Only natural terrain (and the bot's own scaffold) is ever dug
-//! on the way, so structures somebody built are left alone.
+//! and what counts as natural terrain (see `protect` for what may actually be dug).
 
 use crate::survival::act::terrain::{is_hazard, is_passable};
 
@@ -28,12 +27,12 @@ pub fn is_ore(name: &str) -> bool {
 
 /// Terrain the bot may remove to make its way.
 pub fn natural(name: &str) -> bool {
-    const EXACT: [&str; 31] = [
-        "stone", "cobblestone", "deepslate", "cobbled_deepslate", "granite", "diorite", "andesite", "tuff", "calcite",
-        "dripstone_block", "dirt", "coarse_dirt", "rooted_dirt", "grass_block", "podzol", "mycelium", "gravel", "sand",
-        "red_sand", "sandstone", "red_sandstone", "clay", "terracotta", "mud", "moss_block", "snow_block",
-        "netherrack", "basalt", "blackstone", "smooth_basalt", "snow",
+    const EXACT: [&str; 23] = [
+        "stone", "deepslate", "granite", "diorite", "andesite", "tuff", "calcite", "dripstone_block", "dirt",
+        "coarse_dirt", "rooted_dirt", "grass_block", "podzol", "mycelium", "gravel", "sand", "red_sand", "clay",
+        "mud", "moss_block", "netherrack", "basalt", "blackstone",
     ];
-    EXACT.contains(&name) || is_ore(name) || name.ends_with("_leaves") || name.ends_with("_log")
-        || name.ends_with("_terracotta") && !name.contains("glazed") || passable(name)
+    let wood = name.ends_with("_log") && !name.starts_with("stripped_");
+    let leaves = name.ends_with("_leaves") && name != "player_leaves";
+    EXACT.contains(&name) || name == "snow" || is_ore(name) || wood || leaves || passable(name)
 }

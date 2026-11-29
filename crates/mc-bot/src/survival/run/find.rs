@@ -2,6 +2,7 @@
 //! which it can be worked. Ores count only when a face of them is open (no x-ray).
 
 use super::ground::{is_ore, passable};
+use super::protect::Rules;
 use super::safety::{at, safe_to_dig, View, SIDES};
 use crate::nav::{cell_feet, Cell};
 use crate::survival::act::terrain::visible_face;
@@ -18,14 +19,14 @@ fn exposed(view: &View, p: BlockPos) -> bool {
     SIDES.iter().any(|&s| view(p.offset(s)).is_some_and(passable))
 }
 
-/// A log counts as part of a tree only with leaves near: logs in buildings are left alone.
-fn tree(view: &View, p: BlockPos) -> bool {
-    let leaf = |dx, dy, dz| view(BlockPos::new(p.x + dx, p.y + dy, p.z + dz)).is_some_and(|n| n.ends_with("_leaves"));
-    (-2..=2).any(|dx| (-2..=2).any(|dz| (0..=7).any(|dy| leaf(dx, dy, dz))))
-}
-
 /// Minable blocks of `names` around `from`: the nearest ones overall and the nearest open ones.
-pub fn targets(view: &View, from: Cell, names: &[&str], banned: &HashSet<BlockPos>) -> Vec<BlockPos> {
+pub fn targets(
+    view: &View,
+    rules: &Rules,
+    from: Cell,
+    names: &[&str],
+    banned: &HashSet<BlockPos>,
+) -> Vec<BlockPos> {
     let mut found: Vec<(i32, bool, BlockPos)> = Vec::new();
     for x in from.0 - RADIUS..=from.0 + RADIUS {
         for z in from.2 - RADIUS..=from.2 + RADIUS {
@@ -33,10 +34,7 @@ pub fn targets(view: &View, from: Cell, names: &[&str], banned: &HashSet<BlockPo
                 let p = BlockPos::new(x, y, z);
                 let Some(n) = view(p).filter(|n| names.contains(n)) else { continue };
                 let open = exposed(view, p);
-                if banned.contains(&p) || (is_ore(n) && !open) || !safe_to_dig(view, p) {
-                    continue;
-                }
-                if n.ends_with("_log") && !tree(view, p) {
+                if banned.contains(&p) || (is_ore(n) && !open) {
                     continue;
                 }
                 let d = (x - from.0).abs() + (z - from.2).abs() + 2 * (y - from.1).abs();
@@ -45,8 +43,11 @@ pub fn targets(view: &View, from: Cell, names: &[&str], banned: &HashSet<BlockPo
         }
     }
     found.sort_by_key(|f| (f.0, f.2.x, f.2.y, f.2.z));
-    let open = found.iter().filter(|f| f.1).take(KEEP);
-    let mut out: Vec<BlockPos> = open.chain(found.iter().take(KEEP)).map(|f| f.2).collect();
+    // the dig rules look at many blocks: only until enough have passed
+    let allowed = |f: &&(i32, bool, BlockPos)| safe_to_dig(view, rules, f.2);
+    let open = found.iter().filter(|f| f.1).filter(allowed).take(KEEP);
+    let any = found.iter().filter(allowed).take(KEEP);
+    let mut out: Vec<BlockPos> = open.chain(any).map(|f| f.2).collect();
     let mut seen = HashSet::new();
     out.retain(|p| seen.insert(*p));
     out

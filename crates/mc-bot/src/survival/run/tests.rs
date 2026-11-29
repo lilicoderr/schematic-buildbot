@@ -97,6 +97,14 @@ fn a_full_inventory_goes_into_a_chest() {
     let mut r = run(mock, State::default());
     assert_eq!(r.run(&want("cobblestone", 30)), Outcome::Done);
     assert!(!r.state.chests.is_empty());
+    // mining on after storing: the chest stays where it is, with what it holds
+    assert_eq!(r.run(&want("stone_pickaxe", 1)), Outcome::Done);
+    for (c, items) in r.state.chests.clone() {
+        let at = BlockPos::new(c.0, c.1, c.2);
+        assert_eq!(r.body.block(at), Some("chest"), "the chest was broken");
+        let held = r.body.chests.get(&at).cloned().unwrap_or_default();
+        assert!(items.iter().all(|(i, n)| held.get(i).copied().unwrap_or(0) == *n), "{items:?} {held:?}");
+    }
 }
 
 #[test]

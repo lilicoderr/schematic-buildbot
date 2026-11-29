@@ -18,6 +18,7 @@ mod make;
 mod mine;
 pub mod moves;
 pub mod path;
+pub mod protect;
 mod recover;
 mod replan;
 pub mod runner;
@@ -41,5 +42,7 @@ mod mock;
 mod mock_body;
 #[cfg(test)]
 mod mock_dig;
+#[cfg(test)]
+mod safety_tests;
 #[cfg(test)]
 mod tests;

@@ -6,6 +6,7 @@ use mc_bot::survival::combat::fighter::Fighter;
 use mc_bot::survival::plan::{plan, wanted_for, Inventory};
 use mc_bot::survival::run::ctx::Hint;
 use mc_bot::survival::run::fight::CombatGuard;
+use mc_bot::survival::run::protect::Area;
 use mc_bot::survival::run::{Outcome, Run, State};
 use mc_bot::{tr, version};
 use mc_seed::{biome_id, Dimension, Version, World};
@@ -20,19 +21,20 @@ struct Args {
     state: Option<String>,
     minutes: Option<u64>,
     seed: Option<i64>,
+    protected: Vec<Area>,
 }
 
 fn usage() -> String {
     tr!(
-        "usage: build-bot survival <schematic> <host:port> [options]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [options]\n  --name NAME     bot name (default SurvivalBot)\n  --state FILE    resume file (default survival-NAME.state)\n  --minutes N     stop (resumably) after N minutes\n  --seed N        your world's seed, only used to head for a forest\n1.21.1 offline-mode servers only. The bot gathers and crafts; it ends with the materials in its\ninventory or in chests it placed. It does not build yet. Only run it where you may dig.",
-        "사용법: build-bot survival <설계도> <host:port> [옵션]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [옵션]\n  --name 이름     봇 이름 (기본 SurvivalBot)\n  --state 파일    이어하기 파일 (기본 survival-이름.state)\n  --minutes N     N분 뒤 중단 (이어하기 가능)\n  --seed N        내 월드의 시드. 숲 방향을 찾는 데만 씁니다 (선택)\n1.21.1 오프라인 모드 서버 전용. 채집·제작까지만 하며, 끝나면 재료는 인벤토리나 봇이 놓은\n상자에 있습니다. 건축은 아직 하지 않습니다. 파도 되는 곳에서만 실행하세요."
+        "usage: build-bot survival <schematic> <host:port> [options]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [options]\n  --name NAME     bot name (default SurvivalBot)\n  --state FILE    resume file (default survival-NAME.state)\n  --minutes N     stop (resumably) after N minutes\n  --protect x1,z1,x2,z2  never dig or place there (repeatable)\n  --seed N        your world's seed, only used to head for a forest\n1.21.1 offline-mode servers only. The bot gathers and crafts; it ends with the materials in its\ninventory or in chests it placed. It does not build yet. Only run it where you may dig.",
+        "사용법: build-bot survival <설계도> <host:port> [옵션]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [옵션]\n  --name 이름     봇 이름 (기본 SurvivalBot)\n  --state 파일    이어하기 파일 (기본 survival-이름.state)\n  --minutes N     N분 뒤 중단 (이어하기 가능)\n  --protect x1,z1,x2,z2  이 영역은 파거나 놓지 않음 (반복 가능)\n  --seed N        내 월드의 시드. 숲 방향을 찾는 데만 씁니다 (선택)\n1.21.1 오프라인 모드 서버 전용. 채집·제작까지만 하며, 끝나면 재료는 인벤토리나 봇이 놓은\n상자에 있습니다. 건축은 아직 하지 않습니다. 파도 되는 곳에서만 실행하세요."
     )
 }
 
 fn parse(args: &[String]) -> Args {
     let mut out = Args {
         source: None, server: String::new(), name: "SurvivalBot".into(),
-        wanted: BTreeMap::new(), state: None, minutes: None, seed: None,
+        wanted: BTreeMap::new(), state: None, minutes: None, seed: None, protected: Vec::new(),
     };
     let mut positional = Vec::new();
     let mut it = args.iter();
@@ -47,6 +49,7 @@ fn parse(args: &[String]) -> Args {
             "--state" => out.state = Some(value()),
             "--minutes" => out.minutes = Some(value().parse().unwrap_or_else(|_| fail(usage()))),
             "--seed" => out.seed = Some(value().parse().unwrap_or_else(|_| fail(usage()))),
+            "--protect" => out.protected.push(area(&value()).unwrap_or_else(|| fail(usage()))),
             "--lang" => drop(value()),
             "--want" => {
                 let pair = value();
@@ -68,6 +71,15 @@ fn parse(args: &[String]) -> Args {
         fail(usage());
     }
     out
+}
+
+/// "x1,z1,x2,z2"
+fn area(text: &str) -> Option<Area> {
+    let n: Vec<i32> = text.split(',').map(|v| v.trim().parse()).collect::<Result<_, _>>().ok()?;
+    match n[..] {
+        [x1, z1, x2, z2] => Some(Area::new((x1, z1), (x2, z2))),
+        _ => None,
+    }
 }
 
 /// The nearest forest of the overworld for this seed.
@@ -98,7 +110,8 @@ pub fn survival_cmd(args: &[String]) {
     let fighter = Fighter::join(&format!("{host}:{port}"), &host, port, &a.name)
         .unwrap_or_else(|e| fail(tr!("cannot join: {}", "접속 실패: {}", e)));
     let mut run = Run::new(fighter, state);
-    run.guard = Box::new(CombatGuard);
+    run.guard = Box::new(CombatGuard::default());
+    run.protected = a.protected;
     run.wood_hint = a.seed.and_then(forest_hint);
     let started = Instant::now();
     run.log = Box::new(move |line| {

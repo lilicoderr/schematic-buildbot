@@ -117,7 +117,13 @@ with the action layer, and the tests run it on a synthetic world.
   otherwise the bot digs stairs to the ore's level and tunnels in a serpentine. Logs count only with
   leaves nearby. Other woods stand in for oak unless the blueprint names a wood.
 - **Ways.** A* on foot: walk, jump, drop up to 3, stairs, bridge, pillar. It never digs straight
-  down, next to a liquid, under falling blocks, or any block that is not natural terrain, and avoids lava.
+  down, next to a liquid or under falling blocks, and avoids lava.
+- **Other people's work.** It only digs clearly natural terrain (not cobblestone, sandstone, planks or
+  other processed blocks), nothing within 2 blocks of a crafted block, logs only as part of a tree
+  rooted in soil with wild leaves (never beside player-placed leaves), and its own recorded scaffold.
+  `--protect x1,z1,x2,z2` forbids digging and placing in an area. These are heuristics: a build of
+  plain stone or dirt with nothing crafted near it looks natural, so protect it.
+  It only ever takes back its own crafting table and furnace; chests are never broken.
 - **Stations** are reused while near and picked up before gathering. A nearly full inventory is emptied
   into a chest. The bot eats carried food, and after a death respawns and goes back for the drops.
 - **Combat hook.** `guard::Guard` is called between moves and digs. The command installs `CombatGuard`,

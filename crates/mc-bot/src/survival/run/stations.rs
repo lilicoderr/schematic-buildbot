@@ -4,7 +4,6 @@
 use super::body::{soft, Body, Fail, Res};
 use super::ctx::Run;
 use super::find::work_cells;
-use super::ground::passable;
 use super::safety::safe_to_dig;
 use crate::nav::Cell;
 use crate::world::BlockPos;
@@ -13,6 +12,8 @@ use crate::world::BlockPos;
 const USABLE: i32 = 48;
 /// Stations this close are picked up before gathering.
 const RECLAIM: i32 = 8;
+/// The only stations the bot ever breaks again.
+const TAKEN_ALONG: [&str; 2] = ["crafting_table", "furnace"];
 
 fn distance(a: Cell, b: Cell) -> i32 {
     (a.0 - b.0).abs() + (a.2 - b.2).abs() + 2 * (a.1 - b.1).abs()
@@ -56,6 +57,13 @@ impl<B: Body> Run<B> {
         if self.body.count(name) == 0 {
             return soft(format!("no {name} here"));
         }
+        let rules = self.rules();
+        let (x, y, z) = self.body.feet();
+        // placing picks a spot up to three blocks away
+        let around = [(-3, -3), (-3, 3), (3, -3), (3, 3), (0, 0)];
+        if around.iter().any(|d| rules.protected(BlockPos::new(x + d.0, y, z + d.1))) {
+            return soft(format!("too close to a protected area to place a {name}"));
+        }
         let p = self.place_with_room(name)?;
         self.state.stations.insert(name.to_string(), (p.x, p.y, p.z));
         self.state.save();
@@ -67,11 +75,12 @@ impl<B: Body> Run<B> {
         let first = self.body.place_nearby(name);
         let Err(Fail::Soft(why)) = first else { return first };
         let (x, y, z) = self.body.feet();
+        let rules = self.rules();
         for (dx, dz) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
             let niche = BlockPos::new(x + dx, y, z + dz);
             let ok = {
                 let body = &self.body;
-                safe_to_dig(&|q| body.block(q), niche)
+                safe_to_dig(&|q| body.block(q), &rules, niche)
             };
             if ok && self.body.can_reach(niche) && self.body.dig(niche).is_ok() {
                 let again = self.body.place_nearby(name);
@@ -83,18 +92,20 @@ impl<B: Body> Run<B> {
         soft(why)
     }
 
-    /// Take back the stations next to the bot. Failing is harmless: they stay remembered.
+    /// Take back the table and furnace next to the bot. Chests are never broken: their
+    /// contents would spill. Failing is harmless: the station stays remembered.
     pub fn reclaim_stations(&mut self) -> Res<()> {
         let here = self.body.feet();
         let near: Vec<(String, Cell)> = self.state.stations.iter()
-            .filter(|s| distance(*s.1, here) <= RECLAIM)
+            .filter(|s| TAKEN_ALONG.contains(&s.0.as_str()) && distance(*s.1, here) <= RECLAIM)
             .map(|s| (s.0.clone(), *s.1))
             .collect();
         for (name, c) in near {
             let p = BlockPos::new(c.0, c.1, c.2);
             // a furnace drops nothing without a pickaxe
             let loses = name != "crafting_table" && !self.body.carried().tools.iter().any(|t| t.0.ends_with("_pickaxe"));
-            if loses || self.body.block(p).is_none_or(passable) {
+            // only the very block that was placed, never what stands there now
+            if loses || self.body.block(p) != Some(name.as_str()) {
                 continue;
             }
             let taken = self.go_to_block(p).and_then(|()| self.body.dig(p));
@@ -102,7 +113,8 @@ impl<B: Body> Run<B> {
                 Ok(()) => {
                     self.state.stations.remove(&name);
                     self.state.save();
-                    match self.body.collect(&[&name], 7.0) {
+                    // everything: a furnace may have held something
+                    match self.body.collect(&[], 5.0) {
                         Ok(()) | Err(Fail::Soft(_)) => {}
                         Err(e) => return Err(e),
                     }

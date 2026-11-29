@@ -24,25 +24,31 @@ impl<B: Body> Run<B> {
     }
 
     pub fn do_move(&mut self, step: &Move) -> Res<()> {
+        let rules = self.rules();
         for &p in &step.digs {
             let body = &self.body;
             let view: &View = &|q| body.block(q);
             match view(p) {
                 Some(n) if passable(n) => continue,
-                _ if !safe_to_dig(view, p) => return soft(format!("digging {p:?} is no longer safe")),
+                _ if !safe_to_dig(view, &rules, p) => return soft(format!("digging {p:?} is no longer safe")),
                 _ => self.body.dig(p)?,
             }
+            self.forget_placed(p);
         }
         match step.kind {
             Kind::Walk | Kind::Up | Kind::Down => self.body.step(step.to)?,
             Kind::Bridge => {
                 let Some(item) = self.scaffold_item() else { return soft("out of blocks to bridge with") };
-                self.body.bridge(item, at((step.to.0, step.to.1 - 1, step.to.2)))?;
+                let floor = (step.to.0, step.to.1 - 1, step.to.2);
+                self.body.bridge(item, at(floor))?;
+                self.state.placed.insert(floor);
                 self.body.step(step.to)?;
             }
             Kind::Pillar => {
                 let Some(item) = self.scaffold_item() else { return soft("out of blocks to pillar with") };
+                let under = self.body.feet();
                 self.body.pillar(item)?;
+                self.state.placed.insert(under);
             }
         }
         if self.body.feet() != step.to {

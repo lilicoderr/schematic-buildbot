@@ -10,25 +10,53 @@ use crate::survival::combat::run::Outcome;
 use crate::survival::combat::tactics::ENGAGE;
 use crate::survival::plan::Inventory;
 use crate::world::BlockPos;
+use std::collections::HashSet;
 use std::time::Duration;
 
-const LONGEST_FIGHT: Duration = Duration::from_secs(90);
+const LONGEST_FIGHT: Duration = Duration::from_secs(30);
+/// A mob given up on still counts when it comes this close.
+const AT_ARMS_LENGTH: f64 = 4.0;
 
-pub struct CombatGuard;
+/// Whether the mobs seen (id, distance) call for a fight.
+pub fn engages(seen: &[(i32, f64)], given_up: &HashSet<i32>) -> bool {
+    seen.iter().any(|&(id, d)| d < ENGAGE && (d < AT_ARMS_LENGTH || !given_up.contains(&id)))
+}
+
+#[derive(Default)]
+pub struct CombatGuard {
+    /// Mobs a fight could not get at (or get away from the bot): left alone while far.
+    given_up: HashSet<i32>,
+}
+
+impl CombatGuard {
+    /// After a fight that landed no blow and left them there, stop starting fights over these.
+    fn give_up_on(&mut self, seen: &[(i32, f64)]) {
+        self.given_up.extend(seen.iter().filter(|s| s.1 < ENGAGE).map(|s| s.0));
+    }
+}
+
+fn seen(fighter: &Fighter) -> Vec<(i32, f64)> {
+    let feet = fighter.hands.client.feet;
+    fighter.tracker.mobs().iter().map(|m| (m.id(), m.pos.dist(feet))).collect()
+}
 
 impl Guard<Fighter> for CombatGuard {
     fn watch(&mut self, fighter: &mut Fighter) -> Res<bool> {
         fighter.sense();
-        let feet = fighter.hands.client.feet;
-        if !fighter.tracker.mobs().iter().any(|m| m.pos.dist(feet) < ENGAGE) {
+        if !engages(&seen(fighter), &self.given_up) {
             return Ok(false);
         }
+        let (swings, kills) = (fighter.stats.swings, fighter.stats.kills);
         let report = fighter.fight(LONGEST_FIGHT);
         let report = sorted(&fighter.hands, report)?;
-        match report.outcome {
-            Outcome::Died => Err(Fail::Died),
-            _ => Ok(true),
+        if report.outcome == Outcome::Died {
+            return Err(Fail::Died);
         }
+        let idle = report.stats.swings == swings && report.stats.kills == kills;
+        if idle || report.outcome != Outcome::Won {
+            self.give_up_on(&seen(fighter));
+        }
+        Ok(true)
     }
 }
 
@@ -60,4 +88,20 @@ impl Body for Fighter {
         Ok(())
     }
     fn rest(&mut self, millis: u64) -> Res<()> { self.hands.rest(millis) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mob_that_cannot_be_got_at_stops_starting_fights() {
+        let mut guard = CombatGuard::default();
+        let far = [(7, 12.0), (9, 60.0)];
+        assert!(engages(&far, &guard.given_up));
+        guard.give_up_on(&far);
+        assert!(!engages(&far, &guard.given_up));
+        assert!(engages(&[(7, 3.0)], &guard.given_up), "up close it is fought again");
+        assert!(engages(&[(7, 12.0), (9, 20.0)], &guard.given_up), "another mob still counts");
+    }
 }

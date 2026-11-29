@@ -2,7 +2,7 @@
 //! what the bot carries and has stored, so only places and chest contents need remembering.
 
 use crate::nav::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -12,6 +12,8 @@ pub struct State {
     /// Chests the bot placed, with what it put in.
     pub chests: Vec<(Cell, BTreeMap<String, u32>)>,
     pub death: Option<Cell>,
+    /// Blocks the bot placed and has not taken back.
+    pub placed: BTreeSet<Cell>,
     pub home: Option<Cell>,
     /// Where to save; `None` keeps it in memory.
     pub path: Option<PathBuf>,
@@ -33,6 +35,7 @@ impl State {
         out.extend(self.home.map(|c| format!("home {}\n", show(c))));
         out.extend(self.death.map(|c| format!("death {}\n", show(c))));
         out.extend(self.stations.iter().map(|(n, &c)| format!("station {n} {}\n", show(c))));
+        out.extend(self.placed.iter().map(|&c| format!("placed {}\n", show(c))));
         for (at, items) in &self.chests {
             let items: String = items.iter().map(|(i, n)| format!(" {i}:{n}")).collect();
             out.push_str(&format!("chest {}{items}\n", show(*at)));
@@ -51,6 +54,9 @@ impl State {
             match *w.first()? {
                 "home" => s.home = Some(cell(&w[1..])?),
                 "death" => s.death = Some(cell(&w[1..])?),
+                "placed" => {
+                    s.placed.insert(cell(&w[1..])?);
+                }
                 "station" => {
                     s.stations.insert(w.get(1)?.to_string(), cell(w.get(2..)?)?);
                 }

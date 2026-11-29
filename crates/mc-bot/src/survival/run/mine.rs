@@ -10,10 +10,11 @@ use std::collections::HashSet;
 impl<B: Body> Run<B> {
     /// Break one source block and pick up what it drops; `false` when none is in sight.
     pub(super) fn mine_one(&mut self, quarry: &Quarry, banned: &mut HashSet<crate::world::BlockPos>) -> Res<bool> {
+        let rules = self.rules();
         let (found, cells) = {
             let body = &self.body;
             let view = |p| body.block(p);
-            let found = targets(&view, body.feet(), &quarry.blocks, banned);
+            let found = targets(&view, &rules, body.feet(), &quarry.blocks, banned);
             let cells = work_cells(&view, &found);
             (found, cells)
         };
@@ -44,6 +45,7 @@ impl<B: Body> Run<B> {
             banned.insert(target);
         }
         dug?;
+        self.forget_placed(target);
         match self.body.collect(&quarry.items, DROPS) {
             Ok(()) | Err(Fail::Soft(_)) => Ok(true),
             Err(e) => Err(e),

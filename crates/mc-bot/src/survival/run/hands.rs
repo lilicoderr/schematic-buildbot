@@ -1,6 +1,7 @@
 //! [`Body`] on the real action layer.
 
 use super::body::{soft, Body, CraftJob, Fail, Res, SmeltJob};
+use super::protect::PLAYER_LEAVES;
 use crate::nav::Cell;
 use crate::survival::act::{self, smelt::Smelt, Hands};
 use crate::survival::plan::{tools::tool_of, Inventory};
@@ -27,7 +28,14 @@ impl Body for Hands {
         self.cell()
     }
     fn block(&self, p: BlockPos) -> Option<&'static str> {
-        self.block_name(p)
+        let name = self.block_name(p)?;
+        if name.ends_with("_leaves") {
+            let state = self.client.chunks.state(p).and_then(crate::state_ids::state_of);
+            if state.is_none_or(|(_, props)| props.get("persistent").is_none_or(|v| v != "false")) {
+                return Some(PLAYER_LEAVES);
+            }
+        }
+        Some(name)
     }
     fn carried(&self) -> Inventory {
         let mut out = Inventory::default();

@@ -3,6 +3,9 @@
 use super::body::{Body, Fail, Res};
 use super::guard::Guard;
 use super::moves::Gear;
+use super::protect::{Area, Rules};
+use super::safety::at;
+use crate::world::BlockPos;
 use super::state::State;
 use super::wood::Woods;
 use std::time::Instant;
@@ -22,6 +25,8 @@ pub struct Run<B: Body> {
     pub woods: Woods,
     /// Making room: gathering goes on until the last slot.
     pub squeeze: bool,
+    /// Areas the user protected: nothing is dug or placed there.
+    pub protected: Vec<Area>,
     /// Where to look for wood, from the world seed the user gave: position to a place.
     pub wood_hint: Option<Hint>,
     pub log: Box<dyn FnMut(&str)>,
@@ -37,6 +42,7 @@ impl<B: Body> Run<B> {
             state,
             woods: Woods::default(),
             squeeze: false,
+            protected: Vec::new(),
             wood_hint: None,
             log: Box::new(|_| {}),
             deadline: None,
@@ -51,7 +57,18 @@ impl<B: Body> Run<B> {
         let inv = self.body.carried();
         let tools = inv.tools.iter().map(|t| t.0.clone()).collect();
         let scaffold = SCAFFOLD.iter().filter_map(|s| inv.items.get(*s)).sum();
-        Gear { tools, scaffold, may_dig: true }
+        Gear { tools, scaffold, may_dig: true, rules: self.rules(), checked: Default::default() }
+    }
+
+    /// What may not be damaged, and what is the bot's own.
+    pub fn rules(&self) -> Rules {
+        let stations = self.state.stations.values().chain(self.state.chests.iter().map(|c| &c.0));
+        let own = self.state.placed.iter().chain(stations).map(|&c| at(c)).collect();
+        Rules { own, areas: self.protected.clone() }
+    }
+
+    pub fn forget_placed(&mut self, p: BlockPos) {
+        self.state.placed.remove(&(p.x, p.y, p.z));
     }
 
     pub fn scaffold_item(&self) -> Option<&'static str> {

@@ -1,6 +1,8 @@
 //! Rules that keep the bot alive: what may be dug and where it may stand.
 
+use super::ctx::SCAFFOLD;
 use super::ground::{falls, liquid, natural, passable};
+use super::protect::{near_crafted, wild_tree, Rules};
 use crate::nav::Cell;
 use crate::world::{BlockPos, Face};
 
@@ -15,12 +17,21 @@ pub fn at(c: Cell) -> BlockPos {
 
 /// Whether breaking `p` is safe: natural terrain, no liquid held back by it, nothing that
 /// would fall into the hole, and every neighbour known.
-pub fn safe_to_dig(view: &View, p: BlockPos) -> bool {
+pub fn safe_to_dig(view: &View, rules: &Rules, p: BlockPos) -> bool {
     let Some(name) = view(p) else { return false };
-    if !natural(name) || passable(name) {
+    if passable(name) || rules.protected(p) {
         return false;
     }
-    SIDES.iter().all(|&s| view(p.offset(s)).is_some_and(|n| !liquid(n))) && !view(p.offset(Face::Up)).is_some_and(falls)
+    let own_scaffold = rules.own.contains(&p) && SCAFFOLD.contains(&name);
+    if !own_scaffold && !natural(name) {
+        return false;
+    }
+    let dry = SIDES.iter().all(|&s| view(p.offset(s)).is_some_and(|n| !liquid(n)));
+    if !dry || view(p.offset(Face::Up)).is_some_and(falls) {
+        return false;
+    }
+    let tree = || !name.ends_with("_log") || wild_tree(view, p);
+    own_scaffold || (tree() && !near_crafted(view, rules, p))
 }
 
 /// No lava beside the feet, the head or the floor of cell `c`, nor right above the head.
