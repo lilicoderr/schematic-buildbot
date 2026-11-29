@@ -25,6 +25,8 @@ const CROWD_CLOSE: f64 = 4.0;
 /// A melee mob this much nearer than its reach is stepped away from while the weapon recharges.
 const AWAY_MARGIN: f64 = 1.2;
 /// This many archers in sight is no fight: take cover behind the shield instead.
+/// Ticks an archer's arrow may come later than the soonest and still keep the shield on it.
+const FOCUS_SLACK: i32 = 6;
 const ARCHER_CROWD: usize = 5;
 /// Decisions of taking cover before the bot goes after the archers anyway.
 const COVER_PATIENCE: u32 = 80;
@@ -106,6 +108,16 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
     Decision::Hold { face: c.center() }
 }
 
+/// Where the shield looks: the archer already in focus, else `first`.
+fn focus_point(mem: &Memory, first: &Hostile) -> Vec3 {
+    mem.focus.map_or(first.center(), |f| Vec3::new(f.x, f.y + 1.0, f.z))
+}
+
+/// The melee mob nearest to the bot that is touching it, if any.
+fn touching<'a>(v: &View, targets: &[&'a Hostile]) -> Option<&'a Hostile> {
+    targets.iter().copied().filter(|m| m.in_melee_of(v.feet, 0.9)).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))
+}
+
 /// Skeletons: cover from a group of them; one archer is met by the arrow rules ([`evade`]) and
 /// closed in on between shots.
 fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
@@ -120,9 +132,9 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
             mem.spot = None;
             mem.cover_ticks += 1;
             return Some(if v.me.shield && mem.arrow_hold > 0 {
-                Decision::Block { face: first.center(), path }
+                Decision::Block { face: focus_point(mem, first), path }
             } else {
-                Decision::Move { path, face: Some(first.center()), sprint: false, why: Why::Cover }
+                Decision::Move { path, face: Some(focus_point(mem, first)), sprint: false, why: Why::Cover }
             });
         }
     }
@@ -134,7 +146,7 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     if !v.me.shield || !incoming || dash {
         return None;
     }
-    Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
+    Some(Decision::Block { face: focus_point(mem, first), path: approach(v, first).unwrap_or_default() })
 }
 
 /// A free, safe cell beside the bot, across the line to `from`.
@@ -168,7 +180,21 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>, Option<crat
         list.push((Arrow { arrival: t, flight: t }, p));
     }
     list.sort_by_key(|l| l.0.arrival);
-    let from = list.first().map(|l| l.1);
+    // the shield keeps facing the archer it faced unless another one is clearly sooner
+    let from = match list.first() {
+        Some(first) => {
+            let keep = mem.focus.and_then(|f| list.iter().find(|l| l.1.dist(f) < 1.0 && l.0.arrival <= first.0.arrival + FOCUS_SLACK));
+            Some(keep.unwrap_or(first).1)
+        }
+        None => None,
+    };
+    if from.is_some() {
+        mem.focus = from;
+    } else if let Some(f) = mem.focus {
+        if !archers_on(v, v.feet).iter().any(|a| a.pos.dist(f) < 1.0) {
+            mem.focus = None;
+        }
+    }
     let side = from.and_then(|p| side_step(v, p));
     let arrows: Vec<Arrow> = list.iter().map(|l| l.0).collect();
     let mut verdict = dodge_or_block(&arrows, side.is_some(), v.me.shield);
@@ -338,7 +364,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
                 return Decision::Move { path, face: None, sprint, why: Why::TakeSpot };
             }
             // let them come to the wall
-            return Decision::Hold { face: top.center() };
+            return Decision::Hold { face: touching(v, &targets).map_or(top.center(), |m| m.center()) };
         }
     }
     if v.charged() || v.feet.dist(top.pos) > 5.0 {
@@ -346,5 +372,5 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
             return Decision::Move { path, face: None, sprint: false, why: Why::Approach };
         }
     }
-    Decision::Hold { face: top.center() }
+    Decision::Hold { face: touching(v, &targets).map_or(top.center(), |m| m.center()) }
 }

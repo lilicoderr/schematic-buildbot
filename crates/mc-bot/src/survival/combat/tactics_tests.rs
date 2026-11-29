@@ -143,3 +143,44 @@ fn the_shield_stays_down_while_the_arrow_is_far_off() {
     let d = decide(&view(&g, std::slice::from_ref(&s), false), &mut Memory::default());
     assert!(!matches!(d, Decision::Block { .. }), "{d:?}");
 }
+
+/// Live trace: six zombies on a bot with no shield, the top-ranked mob a spider 2.5 blocks off;
+/// the bot stood still looking at the spider while a zombie hit it from half a block.
+#[test]
+fn a_waiting_bot_faces_the_mob_that_touches_it() {
+    let g = TestGrid::flat(64);
+    let mobs = [mob(1, 100, 0.5, 2.5), mob(2, 124, 1.0, 0.5)];
+    let mut v = view(&g, &mobs, false);
+    v.me.shield = false;
+    let d = decide(&v, &mut Memory::default());
+    let face = match d {
+        Decision::Hold { face } | Decision::Block { face, .. } => face,
+        Decision::Move { face: Some(f), .. } => f,
+        other => panic!("{other:?}"),
+    };
+    // toward the zombie at x 1.0, not the spider at z 2.5
+    assert!((face.x - 1.0).abs() < 0.3 && (face.z - 0.5).abs() < 0.3, "{face:?}");
+}
+
+/// Live trace: with two archers aiming alike the shield turned to the other one every second.
+#[test]
+fn the_shield_keeps_its_archer() {
+    let g = TestGrid::flat(64);
+    let aim = |id, x, z, t| {
+        let mut s = mob(id, 91, x, z);
+        s.drawing = true;
+        s.draw_ticks = t;
+        s
+    };
+    let mut mem = Memory::default();
+    let first = [aim(1, 10.5, 0.5, 17), aim(2, -10.5, 0.5, 16)];
+    let a = decide(&view(&g, &first, false), &mut mem);
+    // the other archer is now a tick ahead: no turn-around
+    let second = [aim(1, 10.5, 0.5, 18), aim(2, -10.5, 0.5, 19)];
+    let b = decide(&view(&g, &second, false), &mut mem);
+    let x = |d: &Decision| match d {
+        Decision::Block { face, .. } => face.x,
+        other => panic!("{other:?}"),
+    };
+    assert!((x(&a) - x(&b)).abs() < 1.0, "{a:?} then {b:?}");
+}
