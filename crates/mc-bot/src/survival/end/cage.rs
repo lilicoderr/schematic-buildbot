@@ -3,7 +3,7 @@
 
 use super::crystals::{Spike, SAFE_BLAST};
 use super::{endermen, EndAct, Obs};
-use crate::survival::combat::ranged::{arrow_speed, path_clear, solve, FULL_DRAW};
+use crate::survival::combat::ranged::{arrow_speed, solve, FULL_DRAW};
 use crate::survival::combat::sight::eye;
 use crate::world::{BlockPos, Vec3};
 
@@ -147,7 +147,7 @@ impl CageJob {
         let (e, target) = (eye(o.feet), self.spike.centre());
         let Some(speed) = arrow_speed(FULL_DRAW) else { return EndAct::Idle };
         let Some(a) = solve(e, target, Vec3::new(0.0, 0.0, 0.0), speed) else { return EndAct::Idle };
-        if o.arrows <= 0 || !path_clear(o.grid, e, &a, speed) || o.feet.dist(target) < SAFE_BLAST {
+        if o.arrows <= 0 || !super::crystals::arc_clear(o.grid, e, &a, speed, target) || o.feet.dist(target) < SAFE_BLAST {
             return EndAct::Idle;
         }
         if endermen::any_stare(o.grid, o.feet, a.yaw, a.pitch, o.enders, o.helmet) {

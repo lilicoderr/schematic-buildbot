@@ -84,7 +84,7 @@ impl Spike {
 
 use super::{endermen, void, Crystal, EndAct, Obs};
 use crate::survival::combat::grid::Grid;
-use crate::survival::combat::ranged::{arrow_speed, path_clear, solve, FULL_DRAW};
+use crate::survival::combat::ranged::{arrow_speed, solve, FULL_DRAW};
 use crate::survival::combat::sight::{clear, eye};
 
 /// Farthest bow shot at a crystal.
@@ -125,7 +125,7 @@ pub fn shoot_open(o: &Obs, c: &Crystal) -> EndAct {
     let (e, d) = (eye(o.feet), o.feet.dist(c.centre()));
     let aim = arrow_speed(FULL_DRAW).and_then(|s| solve(e, c.centre(), Vec3::new(0.0, 0.0, 0.0), s).map(|a| (a, s)));
     if let Some((a, s)) = aim.filter(|_| (SAFE_BLAST..=SHOT_RANGE).contains(&d)) {
-        if path_clear(o.grid, e, &a, s) {
+        if arc_clear(o.grid, e, &a, s, c.centre()) {
             if endermen::any_stare(o.grid, o.feet, a.yaw, a.pitch, o.enders, o.helmet) {
                 return EndAct::Hold { face: Vec3::new(o.feet.x, o.feet.y - 1.0, o.feet.z) };
             }
@@ -147,4 +147,30 @@ impl Spike {
         }
         dy == 3 || ((0..=2).contains(&dy) && (dx.abs() == 2 || dz.abs() == 2))
     }
+}
+
+/// The arrow's arc from `eye` is free of solid blocks until it is within a block of `target`.
+/// (`ranged::path_clear` flies whole ticks, and a fast arrow overshoots a crystal inside a cage:
+/// it would then count the far wall of bars.)
+pub fn arc_clear(grid: &dyn Grid, eye: Vec3, aim: &crate::survival::combat::ranged::Aim, speed: f64, target: Vec3) -> bool {
+    use crate::survival::combat::ranged::{launch_dir, DRAG, GRAVITY};
+    let mut v = launch_dir(aim.yaw, aim.pitch, speed);
+    let mut p = eye;
+    for _ in 0..(aim.flight.ceil() as i32 + 1).max(1) {
+        let n = Vec3::new(p.x + v.x, p.y + v.y, p.z + v.z);
+        let steps = (p.dist(n) / 0.25).ceil().max(1.0) as i32;
+        for i in 1..=steps {
+            let f = f64::from(i) / f64::from(steps);
+            let q = Vec3::new(p.x + (n.x - p.x) * f, p.y + (n.y - p.y) * f, p.z + (n.z - p.z) * f);
+            if q.dist(target) < 1.0 {
+                return true;
+            }
+            if grid.kind(BlockPos::new(q.x.floor() as i32, q.y.floor() as i32, q.z.floor() as i32)).is_solid() {
+                return false;
+            }
+        }
+        p = n;
+        v = Vec3::new(v.x * DRAG, v.y * DRAG - GRAVITY, v.z * DRAG);
+    }
+    false
 }
