@@ -32,6 +32,13 @@ pub fn dig_packet(status: i32, pos: BlockPos, face: Face, sequence: i32) -> Pack
     b
 }
 
+/// Whether a block that is no longer what it was has been broken (now open space or fluid).
+/// Typical cause: the bot is in creative mode (a server keeper set it), where the server breaks
+/// the block at once on the first action; survival digging never ends this way.
+pub fn broken_early(now: Option<&str>) -> bool {
+    now.is_some_and(|n| matches!(n, "air" | "cave_air" | "void_air" | "water" | "lava"))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dug {
     pub block: &'static str,
@@ -104,11 +111,18 @@ impl Hands {
                 if t % 5 == 4 {
                     self.client.swing()?;
                 }
-                // someone else broke or changed it
-                if self.block_name(pos) != Some(block) {
+                // gone already: a server that breaks it early (fast tools, rules) did the job
+                let now = self.block_name(pos);
+                if now != Some(block) {
+                    if broken_early(now) {
+                        self.placed.remove(&pos);
+                        self.idle(BETWEEN)?;
+                        self.settle()?;
+                        return Ok(Dug { block, tool, harvested: harvests(tool, block) });
+                    }
                     self.send_dig(ABORT, pos, face)?;
                     self.settle()?;
-                    return fail(format!("{block} at {pos:?} changed while digging"));
+                    return fail(format!("{block} at {pos:?} changed to {now:?} while digging"));
                 }
                 // the surroundings may change too: water or lava arriving, the floor going
                 if let Some(why) = self.hazard_of_digging(pos) {
@@ -142,6 +156,12 @@ impl Hands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_early_break_is_a_success_but_a_swap_or_unknown_is_not() {
+        assert!(broken_early(Some("air")) && broken_early(Some("cave_air")));
+        assert!(!broken_early(Some("dirt")) && !broken_early(None));
+    }
 
     #[test]
     fn dig_packet_layout() {
