@@ -87,3 +87,16 @@ fn the_driver_leaves_through_the_portal() {
     assert_eq!(drive(&mut sim, Exit::Portal, MAX_TICKS), Outcome::Done);
     assert!(sim.exited);
 }
+
+#[test]
+fn a_knock_over_the_island_edge_is_clutched_and_costs_no_void_death() {
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Stay);
+    sim.feet = Vec3::new(76.5, 64.6, 0.5);
+    sim.on_ground = false;
+    sim.vel_y = 0.2;
+    run(&mut sim, &mut fight, 400, |_| false);
+    assert_eq!(sim.void_deaths, 0);
+    assert_eq!(sim.deaths, 0);
+    assert!(sim.feet.y > 60.0, "{:?}", sim.feet);
+}

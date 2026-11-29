@@ -9,6 +9,6 @@ pub mod knock;
 pub mod live;
 pub mod phys;
 #[cfg(test)]
-mod sim;
+pub mod sim;
 #[cfg(test)]
 mod sim_tests;

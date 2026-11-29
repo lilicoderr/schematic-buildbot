@@ -57,6 +57,10 @@ impl Fight {
     }
 
     pub fn step(&mut self, o: &Obs, charged: bool) -> EndAct {
+        // 0. in the air over the void: a block under the feet first of all
+        if let Some(a) = void::clutch(o.grid, o.feet, o.on_ground, o.blocks) {
+            return a;
+        }
         // 1. never stand where a stumble ends in the void (towers and pillar tops excepted)
         let towering = self.cage.is_some();
         if !towering && !void::safe_stand(o.grid, o.feet, void::EDGE_MARGIN) {

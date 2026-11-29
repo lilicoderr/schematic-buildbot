@@ -59,6 +59,9 @@ pub struct Fighter {
     /// tick or more under fire) and the refusals in a row.
     pub place_ban_until: u32,
     pub place_fails: u32,
+    /// Fall recovery state and the dimension (water buckets only work in the Overworld).
+    pub recovery: crate::survival::moves::knock::Recovery,
+    pub dim: crate::survival::moves::clutch::Dim,
     in_dead_end: bool,
     last_why: Option<Why>,
 }
@@ -75,7 +78,7 @@ impl Fighter {
         let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, pumpkin: Default::default(), wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, pumpkin: Default::default(), wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None, recovery: Default::default(), dim: crate::survival::moves::clutch::Dim::Overworld })
     }
 
     /// Take the server's position as the body's: after a teleport (death, rubber-band) or when
