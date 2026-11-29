@@ -36,6 +36,8 @@ pub struct Snap {
     pub dragon_dead: bool,
     /// Beds in the pack (any colour).
     pub beds: i32,
+    /// Armour points and toughness worn (0, 0 when unknown: the strike then reckons the worst).
+    pub armor: (f64, f64),
 }
 
 /// A body with tick-level control in the End.
@@ -87,7 +89,7 @@ pub fn drive_with(body: &mut dyn EndBody, exit: Exit, max_ticks: u32, bed_strike
                 phase: s.phase,
                 portal: s.portal,
             };
-            bed.as_mut().and_then(|b| b.step(&o, s.beds)).unwrap_or_else(|| fight.step(&o, s.charged))
+            bed.as_mut().and_then(|b| b.step(&o, s.beds, s.armor)).unwrap_or_else(|| fight.step(&o, s.charged))
         };
         let res = body.act(&act).and_then(|()| body.tick());
         match res {

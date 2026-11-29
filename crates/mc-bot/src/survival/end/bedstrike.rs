@@ -26,9 +26,11 @@ impl Layout {
     fn stand(&self) -> Vec3 {
         Vec3::new(f64::from(self.bed.x + self.axis.0 * STAND) + 0.5, f64::from(self.bed.y), f64::from(self.bed.z + self.axis.1 * STAND) + 0.5)
     }
-    /// The wall: three wide, one high, halfway between bed and bot.
+    /// The wall: three wide, one high, against the bot (the cell before its own). Modelled with
+    /// the vanilla blast: from there the eye still sees the bed over it (a wall nearer the bed
+    /// blocks the click) and the body samples are covered.
     fn wall(&self) -> [BlockPos; 3] {
-        let (cx, cz) = (self.bed.x + self.axis.0 * STAND / 2, self.bed.z + self.axis.1 * STAND / 2);
+        let (cx, cz) = (self.bed.x + self.axis.0 * (STAND - 1), self.bed.z + self.axis.1 * (STAND - 1));
         let side = (self.axis.1.abs(), self.axis.0.abs());
         [-1, 0, 1].map(|k| BlockPos::new(cx + side.0 * k, self.bed.y, cz + side.1 * k))
     }
@@ -41,6 +43,48 @@ pub struct BedStrike {
     placed: bool,
     pub used: u32,
     done: bool,
+}
+
+/// Health the bot must still have after a blast.
+pub const SPARE: f64 = 6.0;
+
+fn eye(feet: Vec3) -> Vec3 {
+    Vec3::new(feet.x, feet.y + 1.62, feet.z)
+}
+
+/// The share of sample points of the bot's box (0.6 x 1.8, vanilla spacing) the blast centre sees.
+pub fn exposure(grid: &dyn Grid, centre: Vec3, feet: Vec3) -> f64 {
+    let (w, h) = (0.6, 1.8);
+    let steps = |size: f64| {
+        let s = 1.0 / (size * 2.0 + 1.0);
+        (0..).map(move |i| f64::from(i) * s).take_while(|v| *v <= 1.0 + 1e-9)
+    };
+    let (mut seen, mut all) = (0, 0);
+    for a in steps(w) {
+        for b in steps(h) {
+            for c in steps(w) {
+                all += 1;
+                let p = Vec3::new(feet.x - w / 2.0 + a * w, feet.y + b * h, feet.z - w / 2.0 + c * w);
+                if cover_on(grid, centre, p) == 0 {
+                    seen += 1;
+                }
+            }
+        }
+    }
+    f64::from(seen) / f64::from(all)
+}
+
+/// Damage of a bed blast (power 5) to the bot at `feet`, vanilla: impact = (1 - d/10) * exposure,
+/// damage = (impact^2 + impact) / 2 * 70 + 1, then the armour (points, toughness) takes its share.
+pub fn blast_damage(grid: &dyn Grid, centre: Vec3, feet: Vec3, armor: (f64, f64)) -> f64 {
+    let d = centre.dist(feet) / 10.0;
+    if d >= 1.0 {
+        return 0.0;
+    }
+    let impact = (1.0 - d) * exposure(grid, centre, feet);
+    let raw = (impact * impact + impact) / 2.0 * 70.0 + 1.0;
+    let cut = (armor.0 / 5.0).max(armor.0 - raw / (2.0 + armor.1 / 4.0)).clamp(0.0, 20.0) / 25.0;
+    raw * (1.0 - cut)
 }
 
 /// Full cubes met on the line from `from` to `to`, counted per cell (sampled every 0.2).
@@ -78,7 +122,7 @@ impl BedStrike {
     }
 
     /// The act of this tick, or `None` to leave the tick to the sword and the bow.
-    pub fn step(&mut self, o: &Obs, beds: i32) -> Option<EndAct> {
+    pub fn step(&mut self, o: &Obs, beds: i32, armor: (f64, f64)) -> Option<EndAct> {
         if self.done {
             return None;
         }
@@ -133,6 +177,14 @@ impl BedStrike {
             return if o.blocks > 0 { Some(EndAct::Place { at: *w }) } else { self.give_up() };
         }
         if decide(&s) == Strike::Go && d.head.dist(bed_c) <= STRIKE_RANGE {
+            // the click must see the bed (over the wall) and the blast must leave health to spare
+            let top = Vec3::new(bed_c.x, f64::from(lay.bed.y) + 0.5625, bed_c.z);
+            if cover_on(o.grid, eye(o.feet), top) > 0 {
+                return None;
+            }
+            if f64::from(o.health) - blast_damage(o.grid, bed_c, o.feet, armor) < SPARE {
+                return self.give_up();
+            }
             self.placed = false;
             self.used += 1;
             return Some(EndAct::UseBed { at: lay.bed });

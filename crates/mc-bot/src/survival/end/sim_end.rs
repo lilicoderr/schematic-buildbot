@@ -88,6 +88,7 @@ pub struct Sim {
     pub bed: Option<BlockPos>,
     pub cloud_at: Vec3,
     pub strikes: i32,
+    pub armor: (f64, f64),
 }
 
 impl Sim {
@@ -126,6 +127,7 @@ impl Sim {
             bed: None,
             cloud_at: Vec3::new(0.5, 64.0, 11.0),
             strikes: 0,
+            armor: (0.0, 0.0),
         }
     }
 
@@ -278,7 +280,14 @@ impl Sim {
                     self.bed = Some(*at);
                 }
             }
-            EndAct::UseBed { at } if self.bed == Some(*at) => self.bed_blast(*at),
+            EndAct::UseBed { at } if self.bed == Some(*at) => {
+                // the click needs the eye to see the top of the bed
+                let top = Vec3::new(f64::from(at.x) + 0.5, f64::from(at.y) + 0.5625, f64::from(at.z) + 0.5);
+                let e = Vec3::new(self.feet.x, self.feet.y + 1.62, self.feet.z);
+                if e.dist(top) <= 4.5 && super::bedstrike::cover_on(&self.grid, e, top) == 0 {
+                    self.bed_blast(*at);
+                }
+            }
             EndAct::Hold { face } => self.face(*face),
             _ => {}
         }
@@ -320,10 +329,7 @@ impl Sim {
         if self.dragon().is_some_and(|d| d.head.dist(c) <= 5.0) {
             self.dragon_hp -= 45.0;
         }
-        let covered = |y: f64| super::bedstrike::cover_on(&self.grid, c, Vec3::new(self.feet.x, self.feet.y + y, self.feet.z)) > 0;
-        if self.feet.dist(c) < 10.0 && !(covered(0.2) && covered(0.9)) {
-            self.health -= 12.0;
-        }
+        self.health -= super::bedstrike::blast_damage(&self.grid, c, self.feet, self.armor) as f32;
     }
 
     fn explode(&mut self, at: Vec3) {
@@ -440,6 +446,7 @@ impl super::driver::EndBody for Sim {
             charged: self.swing_cooldown == 0,
             dragon_dead: self.dragon_dead,
             beds: self.beds,
+            armor: self.armor,
         }
     }
     fn act(&mut self, a: &EndAct) -> Result<(), crate::survival::run::Fail> {

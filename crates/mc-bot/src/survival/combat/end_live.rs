@@ -161,6 +161,7 @@ impl EndBody for Fighter {
             charged: self.since_swing >= 12,
             dragon_dead: end.dragon_dead(),
             beds: bed_count(&self.hands),
+            armor: (0.0, 0.0),
             portal: self.portal_cell(),
             exited: self.portal_cell().is_some_and(|p| self.body.feet.horiz_dist(p) < 0.5),
         }
