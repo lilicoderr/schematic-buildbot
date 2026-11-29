@@ -6,6 +6,7 @@ jobs:
   # mc-seed compiles vendored C (cubiomes): check MSVC too, not only gcc
   seed-windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -15,6 +16,7 @@ jobs:
         run: cargo run -q --bin build-bot -- seed 12345 --want village,stronghold
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
