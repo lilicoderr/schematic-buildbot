@@ -264,6 +264,10 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         mem.spot = None;
         return d;
     }
+    if let Some(d) = super::ring::cover(v, mem) {
+        mem.spot = None;
+        return d;
+    }
     let (verdict, from) = track_arrows(v, mem);
     if let Some(d) = guard(v, mem, &targets) {
         mem.spot = None;

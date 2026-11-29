@@ -5,7 +5,7 @@
 use super::dodge::{arrival, HOLD_AFTER, RAISE_LEAD};
 use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS};
 use super::position::approach;
-use super::projectile::cover_plan;
+use super::projectile::arrival_within;
 use super::survive::archers_on;
 use super::view::{Decision, Memory, View, Why};
 use crate::world::Vec3;
@@ -18,6 +18,10 @@ const TURN_MARGIN: i32 = 0;
 /// Blocks put between the bot and the archers in one fight.
 const LINE_BLOCKS: u32 = 3;
 
+/// Sideways distance at which a passing arrow still counts: the bot walks about two blocks
+/// during a flight.
+const WALK_REACH: f64 = 1.6;
+
 /// A projectile on its way: ticks until it lands, and where it comes from.
 #[derive(Debug, Clone, Copy)]
 pub struct Incoming {
@@ -28,7 +32,8 @@ pub struct Incoming {
 /// Arrows in flight (from the tracked entities) and the arrows of archers still drawing, the
 /// soonest first.
 pub fn incoming(v: &View) -> Vec<Incoming> {
-    let mut out: Vec<Incoming> = cover_plan(v.projectiles, v.feet).iter().map(|c| Incoming { arrives: c.arrives, from: c.from }).collect();
+    let mut out: Vec<Incoming> =
+        v.projectiles.iter().filter_map(|p| arrival_within(p, v.feet, WALK_REACH).map(|t| Incoming { arrives: t, from: p.pos })).collect();
     for a in archers_on(v, v.feet).iter().filter(|a| a.drawing && a.draw_ticks <= BOW_DRAW_TICKS) {
         out.push(Incoming { arrives: arrival(a.draw_ticks, v.feet.dist(a.pos)), from: a.pos });
     }
@@ -95,4 +100,24 @@ pub fn step(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision
     }
     let path = approach(v, nearest)?;
     Some(Decision::Move { path, face: None, sprint: true, why: Why::Approach })
+}
+
+/// The shield for arrows in any fight that is not archers alone (zombies, creepers about):
+/// up just before an arrival, facing the arrow that lands first, unless a melee mob is on the
+/// bot or a creeper swells (those have their own rules).
+pub fn cover(v: &View, mem: &mut Memory) -> Option<Decision> {
+    let busy = v.mobs.iter().any(|m| (m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 2.5) || (m.kind() == MobKind::Creeper && m.swelling));
+    if !v.me.shield || busy || v.eating > 0 || (v.bow.have && v.bow.arrows > 0) {
+        return None;
+    }
+    mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
+    let list = incoming(v);
+    if let Some(i) = list.first().filter(|i| i.arrives <= RAISE_LEAD) {
+        mem.arrow_hold = mem.arrow_hold.max((i.arrives.max(0) + HOLD_AFTER) as u32);
+    }
+    if mem.arrow_hold == 0 {
+        return None;
+    }
+    let face = face_for(v, mem, &list).or_else(|| mem.focus.map(|f| Vec3::new(f.x, f.y + 1.0, f.z)))?;
+    Some(Decision::Block { face, path: Vec::new() })
 }
