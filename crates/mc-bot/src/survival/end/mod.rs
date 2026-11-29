@@ -10,6 +10,7 @@ pub mod dragon;
 pub mod endermen;
 pub mod fight;
 pub mod sim_end;
+pub mod route;
 pub mod void;
 pub mod world;
 

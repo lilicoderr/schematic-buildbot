@@ -164,3 +164,27 @@ fn the_pumpkin_goes_on_for_many_endermen_and_the_bow_price_is_a_setting() {
     assert!(put_pumpkin_on(&keep_aim, 5, true, false, false));
     assert!(!put_pumpkin_on(&PumpkinPolicy { endermen: 0, ..p }, 9, true, false, false));
 }
+
+#[test]
+fn walking_goes_around_a_pillar() {
+    use super::route::{next_step, straight_ok};
+    let g = EndGrid::new();
+    // the pillar at (-34, -25) lies between these two points on the island
+    let (a, b) = (v(-34.5, 64.0, -10.5), v(-34.5, 64.0, -45.5));
+    assert!(!straight_ok(&g, a, b));
+    let mut p = a;
+    for _ in 0..400 {
+        let n = next_step(&g, p, b);
+        let d = p.horiz_dist(n);
+        if d < 0.05 {
+            break;
+        }
+        let k = 0.5f64.min(d) / d;
+        p = v(p.x + (n.x - p.x) * k, 64.0, p.z + (n.z - p.z) * k);
+        assert!(!g.kind(BlockPos::new(p.x.floor() as i32, 64, p.z.floor() as i32)).is_solid(), "inside a pillar at {p:?}");
+        if p.horiz_dist(b) < 0.6 {
+            break;
+        }
+    }
+    assert!(p.horiz_dist(b) < 0.6, "stopped at {p:?}");
+}

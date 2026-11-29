@@ -85,6 +85,10 @@ impl Fight {
         } else {
             EndAct::Idle
         };
+        let act = match act {
+            EndAct::Walk { to } => EndAct::Walk { to: super::route::next_step(o.grid, o.feet, to) },
+            other => other,
+        };
         look_guard(o, act)
     }
 }
