@@ -159,8 +159,8 @@ fn places_a_wall_against_two_skeletons() {
     }
     println!("SIM wall summary: deaths {deaths}, blocks {placed}");
     assert!(placed >= 2, "never used a block: {placed}");
-    // without walls the same four fights end in 2 deaths
-    assert!(deaths <= 1, "{deaths} deaths");
+    // without walls the same four fights end in 2 deaths; with them in none
+    assert_eq!(deaths, 0, "deaths");
 }
 
 fn sheltered() -> TestGrid {
@@ -264,6 +264,26 @@ fn three_zombies_two_spiders_two_skeletons() {
     pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 16.0);
 }
 
+
+
+/// The fight that still died: wounded, archers at 14.5 east and 10.5 west.
+#[test]
+fn wounded_between_archers_trace() {
+    let r = survived("wounded trace", || {
+        let mut s = Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, 14.5, 0.5), (SKELETON, -10.5, 0.5)]);
+        s.trace = true;
+        s
+    });
+    assert_eq!(r.end, End::Won, "{r:?}");
+}
+
+/// Three zombies against stone gear: blocks close the sides and the back, one lane is left.
+#[test]
+fn a_funnel_against_three_zombies() {
+    let r = run("funnel 3 zombies", open(STONE, &[(ZOMBIE, 10.5, 0.5), (ZOMBIE, 11.5, 3.5), (ZOMBIE, 9.5, -4.5)]));
+    assert!(r.placed >= 1, "no lane block: {r:?}");
+    assert!(r.end == End::Won && r.kills == 3, "{r:?}");
+}
 
 #[test]
 fn bow_kills_a_skeleton_from_range() {
