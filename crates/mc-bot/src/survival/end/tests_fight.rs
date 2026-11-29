@@ -68,3 +68,20 @@ fn the_driver_runs_the_fight_to_a_dead_dragon() {
     assert_eq!(drive(&mut sim, Exit::Stay, MAX_TICKS), Outcome::Done);
     assert_eq!(sim.void_deaths, 0);
 }
+
+#[test]
+fn zz_trace() {
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Stay);
+    let mut log = String::new();
+    for t in 0..3000 {
+        let charged = sim.swing_cooldown == 0;
+        let act: EndAct = sim.observe_with(|o| fight.step(o, charged));
+        if t % 100 == 0 || t < 5 {
+            log += &format!("{t}: {:?} feet {:.1},{:.1},{:.1} blocks {} cr {}\n", act, sim.feet.x, sim.feet.y, sim.feet.z, sim.blocks, sim.crystals.len());
+        }
+        sim.apply(&act);
+        sim.advance();
+    }
+    panic!("{log}");
+}
