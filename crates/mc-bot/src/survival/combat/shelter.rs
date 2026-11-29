@@ -91,7 +91,7 @@ fn forget(mem: &mut Memory) {
 /// Breaking out: open the far side, then run along a way that leads away.
 fn escape(v: &View, mem: &mut Memory, near: &[&Hostile]) -> Option<Decision> {
     let c = feet_cell(v.feet);
-    if mem.gap.is_empty() {
+    if !mem.escaping {
         mem.gap = door_away(c, near).to_vec();
         mem.escaping = true;
         mem.shelter_ticks = 0;
@@ -180,7 +180,7 @@ pub fn step(v: &View, mem: &mut Memory) -> Option<Decision> {
         return escape(v, mem, &near);
     }
     // waited long enough with no fewer threats (a window that gets nowhere counts too): break out
-    if mem.shelter_ticks > MAX_WAIT && mem.gap.is_empty() {
+    if mem.shelter_ticks > MAX_WAIT {
         return escape(v, mem, &near);
     }
     let (ranged, health) = (ranged_danger(v), v.me.health);
