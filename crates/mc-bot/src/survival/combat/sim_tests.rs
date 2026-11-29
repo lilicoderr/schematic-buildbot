@@ -135,13 +135,13 @@ fn hit_and_run_against_zombies() {
     assert!(two.taken <= 6.0 && two.kills == 2, "{two:?}");
 }
 
-/// The shield goes up when the bow starts to be drawn, stays up while the arrow flies, and the
-/// bot closes in behind it.
+/// A lone skeleton: arrows are walked out of or blocked just before they land, never taken, and
+/// the shield is up only a small part of the time.
 #[test]
-fn shield_is_up_before_the_arrow() {
-    let r = run("shield early", open(IRON, &[(SKELETON, 12.5, 0.5)]));
-    assert!(r.block_at_draw.is_some_and(|t| t <= 2), "the shield went up late: {r:?}");
-    assert!(r.arrow_hits <= 1, "{r:?}");
+fn arrows_are_dodged_or_blocked_in_time() {
+    let r = run("lone skeleton", open(IRON, &[(SKELETON, 12.5, 0.5)]));
+    assert_eq!(r.arrow_hits, 0, "{r:?}");
+    assert!(r.shield_total * 4 <= r.ticks.max(1), "the shield was up too long: {r:?}");
 }
 
 /// A zombie already at arm's length gets a swing and the bot steps away in the same tick.

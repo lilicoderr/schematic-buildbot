@@ -60,6 +60,8 @@ pub struct Outcome {
     pub moving_swings: u32,
     /// Bow-draw ticks of the nearest drawing skeleton when the shield first went up for it.
     pub block_at_draw: Option<i32>,
+    /// Ticks the shield was up.
+    pub shield_total: u32,
 }
 
 pub struct Sim {
@@ -75,6 +77,8 @@ pub struct Sim {
     pub arrow_hits: u32,
     pub moving_swings: u32,
     pub block_at_draw: Option<i32>,
+    /// Ticks the shield was up.
+    pub shield_total: u32,
 }
 
 impl Sim {
@@ -86,7 +90,7 @@ impl Sim {
             .map(|(i, m)| Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap()))
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, shield_total: 0 }
     }
 
     pub fn run(mut self, limit: u32) -> Outcome {
@@ -164,6 +168,7 @@ impl Sim {
                 }
                 Decision::Eat | Decision::Done => {}
             }
+            self.shield_total += u32::from(blocking);
             self.shield_ticks = if blocking { self.shield_ticks + 1 } else { 0 };
             let (walk, jump) = self.body.follow(&mut path, stride);
             assert!(walk.0.hypot(walk.1) <= SPRINT_STEP + 1e-9, "faster than a sprint");
@@ -192,7 +197,7 @@ impl Sim {
         } else {
             End::TimeUp
         };
-        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet }
+        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, shield_total: self.shield_total, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet }
     }
 
     fn face(&mut self, point: Vec3) {

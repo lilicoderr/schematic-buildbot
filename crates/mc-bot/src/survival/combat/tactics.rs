@@ -1,6 +1,9 @@
 //! The decision, made afresh every tick from what the bot can see.
 
+use super::deadend::is_dead_end;
+use super::dodge::{arrival, dodge_or_block, flight_ticks, Arrow, Evade, HOLD_AFTER};
 use super::escape::{nearest, retreat_path};
+use super::field::standable;
 use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS, FUSE_TICKS};
 use super::position::{approach, break_out, cover_from_archers, take_spot};
@@ -21,10 +24,6 @@ const CREEPER_CLOSE: f64 = 6.0;
 const CROWD_CLOSE: f64 = 4.0;
 /// A melee mob this much nearer than its reach is stepped away from while the weapon recharges.
 const AWAY_MARGIN: f64 = 1.2;
-/// Ticks of margin on top of the shield's warm-up before an arrow is loosed.
-/// Blocks per tick an arrow flies.
-const ARROW_SPEED: f64 = 1.6;
-const ARROW_SLACK: i32 = 6;
 /// This many archers in sight is no fight: take cover behind the shield instead.
 const ARCHER_CROWD: usize = 5;
 /// Decisions of taking cover before the bot goes after the archers anyway.
@@ -107,67 +106,105 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
     Decision::Hold { face: c.center() }
 }
 
-/// Skeletons: one at a time, shield up while an arrow is coming, close in between shots.
+/// Skeletons: cover from a group of them; one archer is met by the arrow rules ([`evade`]) and
+/// closed in on between shots.
 fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     let archers = archers_on(v, v.feet);
     let first = archers.first()?;
-    let incoming = archers.iter().any(|a| a.drawing) || mem.arrow_hold > 0;
-    let pressed = v.mobs.iter().any(|m| m.in_melee_of(v.feet, 0.6));
-    if pressed {
+    if v.mobs.iter().any(|m| m.in_melee_of(v.feet, 0.6)) {
         return None;
     }
-    // ducking in and out forever never ends the fight: out of patience, close in behind the shield
+    // ducking in and out forever never ends the fight: out of patience, close in
     if archers.len() >= 2 && mem.cover_ticks < COVER_PATIENCE {
         if let Some(path) = cover_from_archers(v) {
             mem.spot = None;
             mem.cover_ticks += 1;
-            return Some(if v.me.shield && incoming {
+            return Some(if v.me.shield && mem.arrow_hold > 0 {
                 Decision::Block { face: first.center(), path }
             } else {
                 Decision::Move { path, face: Some(first.center()), sprint: false, why: Why::Cover }
             });
         }
     }
-    // the shield is lowered only to strike; a charged weapon may dash the last blocks unshielded
-    // while no arrow is flying and the next one is still far from loosed
-    let flying = !first.drawing && mem.arrow_hold > 0;
-    let dash = v.charged() && v.feet.dist(first.pos) < 4.5 && !flying && !(first.drawing && first.draw_ticks > BOW_DRAW_TICKS - 8);
-    if !v.me.shield || !incoming || dash {
-        return None;
-    }
-    Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
+    None
 }
 
-/// Keep the shield-hold timer: it is set while a bow is drawn and runs down after the loose, so
-/// the shield stays up through the arrow's flight and a little longer.
-fn track_arrows(v: &View, mem: &mut Memory) {
-    let archers = archers_on(v, v.feet);
-    match archers.iter().find(|a| a.drawing) {
-        Some(a) => mem.arrow_hold = (v.feet.dist(a.pos) / ARROW_SPEED).ceil() as u32 + ARROW_SLACK as u32,
-        None => mem.arrow_hold = mem.arrow_hold.saturating_sub(1),
+/// A free, safe cell beside the bot, across the line to `from`.
+fn side_step(v: &View, from: Vec3) -> Option<crate::nav::Cell> {
+    let (dx, dz) = (from.x - v.feet.x, from.z - v.feet.z);
+    let l = dx.hypot(dz).max(1e-9);
+    let (px, pz) = (-dz / l, dx / l);
+    let here = feet_cell(v.feet);
+    [1.0, -1.0]
+        .iter()
+        .map(|s| feet_cell(Vec3::new(v.feet.x + px * s, v.feet.y, v.feet.z + pz * s)))
+        .find(|c| *c != here && standable(v.grid, *c) && !is_dead_end(v.grid, *c))
+}
+
+/// Bring the arrow timers up to date and judge them: where the nearest arrow comes from, what to
+/// do about it, and the cell to sidestep into.
+fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>, Option<crate::nav::Cell>) {
+    mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
+    mem.arrow = mem.arrow.and_then(|(t, p)| (t > 1).then_some((t - 1, p)));
+    let mut list: Vec<(Arrow, Vec3)> = Vec::new();
+    for a in archers_on(v, v.feet).iter().filter(|a| a.drawing) {
+        let d = v.feet.dist(a.pos);
+        if a.draw_ticks >= BOW_DRAW_TICKS - 1 {
+            // about to loose: from here on the arrow is counted as flying
+            if mem.arrow.is_none() {
+                mem.arrow = Some((flight_ticks(d) + 1, a.pos));
+            }
+        } else {
+            list.push((Arrow { arrival: arrival(a.draw_ticks, d), flight: flight_ticks(d) }, a.pos));
+        }
+    }
+    if let Some((t, p)) = mem.arrow {
+        list.push((Arrow { arrival: t, flight: t }, p));
+    }
+    list.sort_by_key(|l| l.0.arrival);
+    let from = list.first().map(|l| l.1);
+    let side = from.and_then(|p| side_step(v, p));
+    let arrows: Vec<Arrow> = list.iter().map(|l| l.0).collect();
+    let verdict = dodge_or_block(&arrows, side.is_some(), v.me.shield);
+    if verdict == Evade::Block {
+        let hold = (arrows[0].arrival.max(0) + HOLD_AFTER) as u32;
+        mem.arrow_hold = mem.arrow_hold.max(hold);
+    }
+    (verdict, from, side)
+}
+
+/// Out of the arrow's line, or the shield up just before it lands and a little after.
+fn evade(v: &View, mem: &Memory, verdict: Evade, from: Option<Vec3>, side: Option<crate::nav::Cell>) -> Option<Decision> {
+    let from = from.or_else(|| archers_on(v, v.feet).first().map(|a| a.pos))?;
+    let face = Vec3::new(from.x, from.y + 1.0, from.z);
+    match verdict {
+        Evade::Dodge => Some(Decision::Move { path: vec![feet_cell(v.feet), side?], face: Some(face), sprint: false, why: Why::Cover }),
+        Evade::Block => Some(Decision::Block { face, path: Vec::new() }),
+        _ if mem.arrow_hold > 0 && v.me.shield => Some(Decision::Block { face, path: Vec::new() }),
+        _ => None,
     }
 }
 
-/// One raised shield against several threats at once: a crowd of archers is met by walking to
-/// cover behind it, and a creeper close in with an archer aiming is blocked with the shield
-/// turned so that both lie in front (it stops the blast as well as the arrow).
+/// One shield against several threats: a crowd of archers is met by walking to cover, and a
+/// creeper close in with an arrow about to land is blocked with the shield turned so that both
+/// lie in front (it stops the blast as well as the arrow).
 fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
-    if !v.me.shield {
-        return None;
-    }
     let archers = archers_on(v, v.feet);
-    let active = archers.iter().any(|a| a.drawing) || mem.arrow_hold > 0;
-    if archers.len() >= ARCHER_CROWD {
-        let path = cover_from_archers(v).or_else(|| retreat_path(v.grid, feet_cell(v.feet), v.mobs, 10)).unwrap_or_default();
+    let active = mem.arrow_hold > 0;
+    if v.me.shield && archers.len() >= ARCHER_CROWD {
+        let path = cover_from_archers(v).or_else(|| retreat_path(v.grid, feet_cell(v.feet), v.mobs, 10)).filter(|p| p.len() > 1)?;
         let face = archers[0].center();
-        return Some(if active || path.len() < 2 {
+        return Some(if active {
             Decision::Block { face, path }
         } else {
             Decision::Move { path, face: Some(face), sprint: false, why: Why::Cover }
         });
     }
+    if !v.me.shield || !active {
+        return None;
+    }
     let creeper = v.mobs.iter().filter(|m| m.kind() == MobKind::Creeper && v.feet.horiz_dist(m.pos) < CREEPER_CLOSE).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))?;
-    let archer = archers.first().filter(|_| active)?;
+    let archer = archers.first()?;
     // enough health and few melee mobs: stand behind the shield rather than run from the blast
     let melee = targets.iter().filter(|m| matches!(m.kind(), MobKind::Zombie | MobKind::Spider) && v.feet.dist(m.pos) < CROWD_CLOSE).count();
     if v.me.health < 6.0 || melee > 1 {
@@ -175,7 +212,7 @@ fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
     }
     if creeper.swelling {
         // hold on until just after the blast
-        mem.arrow_hold = mem.arrow_hold.max((FUSE_TICKS - creeper.swell_ticks).max(0) as u32 + ARROW_SLACK as u32);
+        mem.arrow_hold = mem.arrow_hold.max((FUSE_TICKS - creeper.swell_ticks).max(0) as u32 + HOLD_AFTER as u32);
     }
     let unit = |to: Vec3| {
         let (dx, dz) = (to.x - v.feet.x, to.z - v.feet.z);
@@ -195,7 +232,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         *mem = Memory::default();
         return Decision::Done;
     };
-    track_arrows(v, mem);
+    let (verdict, from, side) = track_arrows(v, mem);
     if let Some(d) = guard(v, mem, &targets) {
         mem.spot = None;
         return d;
@@ -209,6 +246,9 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         return d;
     }
     if let Some(d) = eat(v) {
+        return d;
+    }
+    if let Some(d) = evade(v, mem, verdict, from, side) {
         return d;
     }
     if let Some(d) = strike(v, &targets) {
