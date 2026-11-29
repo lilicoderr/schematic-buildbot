@@ -165,13 +165,28 @@ mod tests {
     }
 
     #[test]
+    fn nether_ready_plan_includes_flint_and_steel_when_fire_is_missing() {
+        use crate::survival::nether::obsidian::fire_needs;
+        assert_eq!(fire_needs(0, 0, 0).iron_ingots, 1);
+        let p = plan(&Goal::NetherReady.wanted(), &Inventory::default());
+        let text = format!("{:?}", p.tasks);
+        assert!(text.contains("flint_and_steel"), "{text}");
+        assert!(text.contains("flint"), "flint comes from gravel");
+        let mut kit = Inventory::default();
+        kit.add("flint_and_steel", 1, None);
+        assert!(!format!("{:?}", plan(&Goal::NetherReady.wanted(), &kit).tasks).contains("flint_and_steel"));
+    }
+
+    #[test]
     fn unfinished_stages_say_not_implemented() {
         use crate::survival::dragon;
         let mut run = Run::new(Mock::new(world), State::default());
-        for goal in [Goal::EnderPearls(12), Goal::EyesOfEnder(12), Goal::StrongholdPortal, Goal::KillDragon] {
+        for goal in [Goal::EyesOfEnder(12), Goal::StrongholdPortal, Goal::KillDragon] {
             let out = dragon::run_stage(&mut run, &goal);
             assert!(matches!(out, Outcome::NotImplemented(ref m) if !m.is_empty()), "{goal:?}: {out:?}");
         }
+        // pearls have a module now: with no gold and no endermen about there is no way to get them
+        assert!(matches!(dragon::run_stage(&mut run, &Goal::EnderPearls(12)), Outcome::Stuck(_)));
         // the portal stage needs hands that can work near lava, which the mock body lacks
         assert!(matches!(dragon::run_stage(&mut run, &Goal::NetherReady), Outcome::NeedsPerson(_)));
         assert_eq!(dragon::run_stage(&mut run, &Goal::IronGear), Outcome::Done);

@@ -3,6 +3,7 @@
 //! Server rules behind the constants: docs/RE/nether.md. **Not live-tested.**
 
 pub mod body;
+pub mod barter;
 pub mod blaze;
 pub mod blaze_run;
 pub mod bridge;
@@ -36,6 +37,8 @@ pub mod world;
 
 #[cfg(test)]
 mod obsidian_tests;
+#[cfg(test)]
+mod tests_barter;
 #[cfg(test)]
 mod tests_build;
 #[cfg(test)]

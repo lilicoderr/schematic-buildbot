@@ -91,6 +91,10 @@ pub trait Body {
     fn health(&self) -> f32 {
         20.0
     }
+    /// The stronghold actions (eyes of ender, digging in, the portal) when the body has them.
+    fn strong(&mut self) -> Option<&mut dyn crate::survival::stronghold::body::StrongBody> {
+        None
+    }
     /// Hostile mobs known within `radius` blocks of `at`.
     fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
         0
@@ -160,6 +164,26 @@ pub trait Body {
     }
     fn on_fire(&self) -> bool {
         false
+    }
+    /// Rain is falling (endermen teleport away in it).
+    fn raining(&self) -> bool {
+        false
+    }
+    /// Endermen in sight, nearest first.
+    fn endermen(&self) -> Vec<super::endermen::Ender> {
+        Vec::new()
+    }
+    /// Turn to look at the point (x, y, z).
+    fn look_at_point(&mut self, _p: (f64, f64, f64)) -> Res<()> {
+        soft("this body cannot turn its head")
+    }
+    /// Fight what comes for up to `millis`; true if a blow landed.
+    fn fight_around(&mut self, _millis: u64) -> Res<bool> {
+        soft("this body cannot fight")
+    }
+    /// Trade gold ingots with piglins until `want` more ender pearls are carried; the pearls gained.
+    fn barter_pearls(&mut self, _want: u32, _max_ingots: u32) -> Res<u32> {
+        soft("this body cannot barter")
     }
     /// Let time pass while answering the server.
     fn rest(&mut self, millis: u64) -> Res<()>;

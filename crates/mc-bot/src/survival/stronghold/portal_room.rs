@@ -1,0 +1,183 @@
+//! Inside the stronghold: walking the corridors to the portal room, then putting an eye into
+//! every empty frame. Frames are found in the loaded chunks, so a room seen from afar is
+//! walked to as soon as a safe route exists. Infested blocks are never broken here: routes use
+//! open cells only.
+
+use super::body::StrongBody;
+use super::eyes::EYE;
+use crate::nav::Cell;
+use crate::survival::act::error::{fail, Result};
+use crate::survival::nether::hazard::{pos, safe_stand};
+use crate::survival::nether::route::route;
+use crate::survival::nether::search::scan;
+use crate::survival::nether::world::View;
+
+/// Doors seen as open air, so routes plan through them; [`walk`] opens or breaks each one in
+/// turn. Stairs and slabs need no help: the Nether route accepts them as floor.
+pub struct Doors<'a>(pub &'a dyn View);
+
+pub fn is_door(name: &str) -> bool {
+    name.ends_with("_door")
+}
+
+impl View for Doors<'_> {
+    fn block(&self, p: BlockPos) -> Option<&'static str> {
+        self.0.block(p).map(|n| if is_door(n) { "air" } else { n })
+    }
+
+    fn fluid_level(&self, p: BlockPos) -> Option<u8> {
+        self.0.fluid_level(p)
+    }
+}
+
+/// Walk a route that may pass doors: wooden ones are opened by hand, iron ones are broken.
+pub fn walk(body: &mut dyn StrongBody, path: &[Cell]) -> Result<()> {
+    let mut start = 0;
+    for i in 1..path.len() {
+        let door = pos(path[i]);
+        let Some(name) = body.block(door).filter(|n| is_door(n)) else { continue };
+        if i - 1 > start {
+            body.walk(&path[start..i])?;
+        }
+        if name.starts_with("iron") {
+            body.dig(door)?;
+        } else {
+            body.open_door(door)?;
+        }
+        start = i - 1;
+    }
+    body.walk(&path[start..])
+}
+use crate::world::{BlockPos, Face, Vec3};
+use std::collections::HashSet;
+
+pub const FRAME: &str = "end_portal_frame";
+/// Frames of a complete portal, and portal blocks it makes (3 by 3).
+pub const FRAME_COUNT: usize = 12;
+pub const PORTAL_BLOCKS: usize = 9;
+/// Top of a frame above its base, in blocks (13 / 16).
+const FRAME_TOP: f64 = 0.8125;
+/// Longest reach to a frame centre from the eyes.
+const REACH: f64 = 4.0;
+const EYE_HEIGHT: f64 = 1.62;
+/// Tries per frame, and ticks to wait for the server's answer on each.
+const TRIES: u32 = 3;
+const SETTLE_TICKS: u32 = 10;
+/// Legs of one corridor search.
+pub const MAX_LEGS: u32 = 60;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frames {
+    pub all: Vec<BlockPos>,
+    pub empty: Vec<BlockPos>,
+}
+
+/// The frames within 48 blocks and 24 levels of `at`, and which of them lack an eye.
+pub fn survey(body: &dyn StrongBody, at: Cell) -> Frames {
+    let found = scan(body, at, 48, (at.1 - 24, at.1 + 24), &|_, n| n == FRAME);
+    let empty = found.iter().copied().filter(|&p| body.frame_eye(p) == Some(false)).collect();
+    Frames { all: found, empty }
+}
+
+/// A standable cell with unloaded blocks two cells away (a standable cell has all its
+/// neighbours loaded): where the known corridors end.
+pub fn is_frontier(v: &dyn View, c: Cell) -> bool {
+    let p = pos(c);
+    safe_stand(v, c)
+        && [0, 1].into_iter().any(|dy| {
+            [(2, 0), (-2, 0), (0, 2), (0, -2)].into_iter().any(|(dx, dz)| v.block(BlockPos::new(p.x + dx, p.y + dy, p.z + dz)).is_none())
+        })
+}
+
+/// The route to the nearest frontier cell that was not visited yet.
+pub fn next_frontier(v: &dyn View, from: Cell, seen: &HashSet<Cell>) -> Option<Vec<Cell>> {
+    let doors = Doors(v);
+    route(&doors, from, &|c| c != from && !seen.contains(&c) && is_frontier(&doors, c))
+}
+
+/// Walk corridors until frames are loaded and a route to one exists. Returns the frames.
+pub fn find_room(body: &mut dyn StrongBody) -> Result<Frames> {
+    let mut seen: HashSet<Cell> = HashSet::new();
+    for _ in 0..MAX_LEGS {
+        let here = body.cell();
+        let frames = survey(&*body, here);
+        if !frames.all.is_empty() {
+            return Ok(frames);
+        }
+        seen.insert(here);
+        let Some(leg) = next_frontier(&*body, here, &seen) else { return fail("no corridor left to explore") };
+        if let Some(&last) = leg.last() {
+            seen.insert(last);
+        }
+        walk(body, &leg)?;
+    }
+    fail("the portal room was not found in time")
+}
+
+fn centre_top(frame: BlockPos) -> Vec3 {
+    Vec3::new(f64::from(frame.x) + 0.5, f64::from(frame.y) + FRAME_TOP, f64::from(frame.z) + 0.5)
+}
+
+/// Whether eyes at a standing cell reach the top of `frame`.
+pub fn reaches(c: Cell, frame: BlockPos) -> bool {
+    let eye = Vec3::new(f64::from(c.0) + 0.5, f64::from(c.1) + EYE_HEIGHT, f64::from(c.2) + 0.5);
+    eye.dist(centre_top(frame)) <= REACH
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fill {
+    pub placed: u32,
+    pub still_empty: Vec<BlockPos>,
+    /// End portal blocks seen afterwards; [`PORTAL_BLOCKS`] means the portal is open.
+    pub portal_blocks: usize,
+}
+
+impl Fill {
+    pub fn open(&self) -> bool {
+        self.still_empty.is_empty() && self.portal_blocks >= PORTAL_BLOCKS
+    }
+}
+
+fn put_eye(body: &mut dyn StrongBody, frame: BlockPos) -> Result<bool> {
+    for _ in 0..TRIES {
+        let here = body.cell();
+        if !reaches(here, frame) {
+            let Some(path) = route(&Doors(&*body), here, &|c| reaches(c, frame)) else { return Ok(false) };
+            walk(body, &path)?;
+        }
+        body.use_on(EYE, frame, Face::Up, centre_top(frame))?;
+        for _ in 0..SETTLE_TICKS {
+            if body.frame_eye(frame) == Some(true) {
+                return Ok(true);
+            }
+            body.pass(1)?;
+        }
+    }
+    Ok(body.frame_eye(frame) == Some(true))
+}
+
+/// Put an eye into every empty frame near the bot and check that the portal came up.
+pub fn fill_frames(body: &mut dyn StrongBody) -> Result<Fill> {
+    let start = survey(&*body, body.cell());
+    if start.all.is_empty() {
+        return fail("no end portal frames in reach");
+    }
+    let mut empty = start.empty;
+    let need = empty.len() as i32;
+    if body.count(EYE) < need {
+        return fail(format!("{need} eyes are needed but only {} are carried", body.count(EYE)));
+    }
+    let mut fill = Fill::default();
+    let here = body.cell();
+    empty.sort_by_key(|p| (p.x - here.0).abs() + (p.z - here.2).abs());
+    for frame in empty {
+        if put_eye(body, frame)? {
+            fill.placed += 1;
+        }
+    }
+    body.pass(10)?;
+    let after = survey(&*body, body.cell());
+    fill.still_empty = after.empty;
+    fill.portal_blocks = body.find(&["end_portal"], 64).len();
+    Ok(fill)
+}

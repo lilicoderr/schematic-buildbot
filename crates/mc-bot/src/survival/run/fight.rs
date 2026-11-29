@@ -89,6 +89,7 @@ impl Guard<Fighter> for CombatGuard {
 
 #[rustfmt::skip]
 impl Body for Fighter {
+    fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> { Some(&mut self.hands) }
     fn feet(&self) -> Cell { Body::feet(&self.hands) }
     fn block(&self, p: BlockPos) -> Option<&'static str> { self.hands.block(p) }
     fn carried(&self) -> Inventory { self.hands.carried() }
@@ -107,6 +108,7 @@ impl Body for Fighter {
     fn deposit(&mut self, chest: BlockPos, items: &[(String, u32)]) -> Res<Vec<(String, u32)>> { self.hands.deposit(chest, items) }
     fn withdraw(&mut self, chest: BlockPos, item: &str, count: u32) -> Res<u32> { self.hands.withdraw(chest, item, count) }
     fn eat(&mut self) -> Res<()> { Body::eat(&mut self.hands) }
+    fn strong(&mut self) -> Option<&mut dyn crate::survival::stronghold::body::StrongBody> { Some(&mut self.hands) }
     fn respawn(&mut self) -> Res<()> {
         self.hands.respawn()?;
         self.tracker.forget_all();
@@ -226,6 +228,30 @@ impl Body for Fighter {
         if placed == 0 { super::body::soft("no block could be placed") } else { Ok(()) }
     }
     fn toss(&mut self, item: &str, count: u32) -> Res<u32> { Body::toss(&mut self.hands, item, count) }
+    fn raining(&self) -> bool { self.hands.raining }
+    fn endermen(&self) -> Vec<super::endermen::Ender> {
+        use crate::survival::combat::mobs::MobKind;
+        let feet = self.hands.client.feet;
+        let mut all: Vec<_> = self.tracker.mobs().into_iter().filter(|m| m.kind() == MobKind::Other(super::endermen::ENDERMAN)).collect();
+        all.sort_by(|a, b| a.pos.dist(feet).total_cmp(&b.pos.dist(feet)));
+        all.iter().map(|m| super::endermen::Ender { id: m.id(), pos: (m.pos.x, m.pos.y, m.pos.z), angry: m.aggressive }).collect()
+    }
+    fn look_at_point(&mut self, p: (f64, f64, f64)) -> Res<()> {
+        let r = self.hands.look(crate::world::Vec3::new(p.0, p.1, p.2));
+        sorted(&self.hands, r)
+    }
+    fn fight_around(&mut self, millis: u64) -> Res<bool> {
+        let swings = self.stats.swings;
+        let report = self.fight(Duration::from_millis(millis));
+        let report = sorted(&self.hands, report)?;
+        if report.outcome == Outcome::Died {
+            return Err(Fail::Died);
+        }
+        Ok(self.stats.swings > swings)
+    }
+    fn barter_pearls(&mut self, want: u32, max_ingots: u32) -> Res<u32> {
+        crate::survival::nether::barter::run(&mut super::barter_live::LiveBarter(self), want, max_ingots).map(|r| r.pearls_gained)
+    }
     fn animals(&self, radius: f64) -> Vec<super::body::Animal> { Body::animals(&self.hands, radius) }
     fn attack(&mut self, id: i32) -> Res<()> { Body::attack(&mut self.hands, id) }
     fn feed(&mut self, id: i32, item: &str) -> Res<()> { Body::feed(&mut self.hands, id, item) }
