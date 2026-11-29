@@ -107,9 +107,15 @@ impl Site {
         Site { terrain, scaffold: HashSet::new(), spent: None, removed: HashSet::new(), way: WayHome::default(), timing: Timing::default() }
     }
 
-    /// A temporary block placed by the caller that stays for cleanup.
-    pub fn keep_standing(&mut self, c: Cell) {
-        self.add_scaffold(c);
+    /// A temporary block placed by the caller that could not be taken down in sight where the
+    /// caller stands. It is taken down at once from another spot, while the view is still open
+    /// (a room may close over it); if there is none yet, it stays for cleanup.
+    pub fn take_down_soon(&mut self, bot: &mut impl Mover, cells: &[Cell]) -> io::Result<()> {
+        cells.iter().for_each(|&c| self.add_scaffold(c));
+        for &c in cells.iter().rev() {
+            self.clear_one(bot, c)?;
+        }
+        Ok(())
     }
 
     fn forget(&mut self, c: Cell) {

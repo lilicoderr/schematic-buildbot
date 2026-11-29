@@ -446,9 +446,7 @@ pub fn slice_setup(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, bu
             rec.alive.remove(&l.pos);
             rec.steps.push(Step::Break(l.pos));
         }
-        for l in chain.iter().filter(|l| standing.contains(&l.pos)) {
-            site.keep_standing((l.pos.x, l.pos.y, l.pos.z));
-        }
+        let left: Vec<Cell> = chain.iter().filter(|l| standing.contains(&l.pos)).map(|l| (l.pos.x, l.pos.y, l.pos.z)).collect();
         deviations += pl.unhonoured.len();
         if !pl.unhonoured.is_empty() {
             fallbacks.push(format!("{} {} {} {state} {}", world.x, world.y, world.z, pl.unhonoured.join(",")));
@@ -460,6 +458,10 @@ pub fn slice_setup(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, bu
         site.terrain.add_block((world.x, world.y, world.z), crate::nav::is_standable_surface(&b.name, b.prop("type")));
         if placement::is_usable(&b.name) {
             usable.insert(world);
+        }
+        if !left.is_empty() {
+            // the recorder has them as standing scaffold; the block just placed is in the world
+            site.take_down_soon(&mut rec, &left).map_err(|e| e.to_string())?;
         }
         count += 1;
         hash = hash.wrapping_add(block_hash(world, &state));
