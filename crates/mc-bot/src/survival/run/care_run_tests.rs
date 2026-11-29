@@ -158,7 +158,7 @@ fn a_spare_stone_pickaxe_is_planned_before_the_last_one_wears_out() {
     assert!(!has(&run(whole)), "one whole pickaxe and no spare materials: nothing extra is asked");
     let mut rich = Mock::new(flat);
     rich.inv.add("stone_pickaxe", 1, None);
-    rich.inv.add("cobblestone", 12, None);
+    rich.inv.add("cobblestone", 40, None);
     rich.inv.add("stick", 2, None);
     assert!(has(&run(rich)), "plenty of material: a spare is made");
 }

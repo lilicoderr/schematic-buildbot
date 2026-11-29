@@ -157,8 +157,8 @@ pub fn worn_out(item: &str, uses: u32) -> bool {
     u64::from(uses) * 10 <= u64::from(Data::get().durability(item).max(1))
 }
 
-/// Cobblestone for a spare on top of a furnace's eight, and the sticks.
-const SPARE_COBBLE: u32 = 11;
+/// Cobblestone that is plenty (a furnace and a spare are covered), and the sticks.
+const SPARE_COBBLE: u32 = 40;
 
 /// What to craft so that a pickaxe never breaks mid-work: a whole stone one at once when only
 /// worn-out ones are left (`1`), and a second whole one when the bag already holds plenty of the

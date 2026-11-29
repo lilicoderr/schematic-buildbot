@@ -85,7 +85,7 @@ fn a_spare_pickaxe_is_wanted_before_the_last_one_wears_out() {
     assert!(spare_pickaxe(&inv).is_none(), "no pickaxe: the plan makes one");
     inv.add("stone_pickaxe", 1, None);
     assert_eq!(spare_pickaxe(&inv), None, "no spare materials in the bag");
-    inv.add("cobblestone", 11, None);
+    inv.add("cobblestone", 40, None);
     inv.add("stick", 2, None);
     assert_eq!(spare_pickaxe(&inv), Some(("stone_pickaxe", 2)));
     inv.add("stone_pickaxe", 1, None);
