@@ -60,7 +60,7 @@ impl BarterBody for Mock {
 }
 
 fn mock(ingots: u32) -> Mock {
-    let mut m = Mock { gold: true, health: 20.0, ..Default::default() };
+    let mut m = Mock { gold: true, health: 20.0, feet: (0, 64, 0), ..Default::default() };
     m.inv.insert("gold_ingot".into(), ingots);
     m.scene.piglins.push(piglin(1, (6, 64, 0)));
     m
