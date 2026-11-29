@@ -356,3 +356,31 @@ Live test to run (vanilla 1.21.1 test server above, fresh flat world, op or crea
 6. Kill the process near 40%, run the same command: it resumes without a survey refusal and finishes exactly.
 7. A site far enough that planning or waiting takes over 30 s: no bot may time out while waiting for the others.
 8. `build-bot undo <state dir>/.../bots2/phase1-bot0.bbplan host:port`: refuses, removes nothing.
+
+## 2026-11-29: survival actions and survival building
+
+**Live-verified** (temporary vanilla 1.21.1 survival server on 127.0.0.1:25567, peaceful, flat test
+world; trees, stone and chest contents placed over RCON):
+* `survival::act` at d6c1741 (`examples/survival_hands.rs`, two runs from an empty inventory): wood,
+  planks, sticks, table, wooden pickaxe, stone, stone pickaxe, furnace, smelting; eating (bread and
+  hunger given over RCON).
+* `survival-build` at its first version (dc18049): missing-material report (nothing placed); cottage
+  25/25, stair-tower 51/51 and a 3x9 wall 27/27 (3 scaffold placed and removed) exact over RCON, no
+  extra block in the surrounding box.
+* factory-small did **not** finish: two attempts stopped cleanly at step 2329 (no restock before
+  leaving the ground; fixed in d75a85b) and 2611 (out of dirt; requirement raised in 25e3086).
+
+**Only tested without a server** (unit tests and mock servers; CI): everything changed by the
+safety review (25e3086): dig hazards and line of sight, gather's natural/protected filter, furnace
+recovery, own-scaffold-only removal, refusing a foreign resume file, one scaffold item per
+placement. The restock rule of d75a85b ran live only once, in the second factory attempt.
+
+**Live checks left for when the owner's server is empty** (one server, nothing else building):
+1. `examples/survival_hands.rs` again: gather now filters blocks and breaking needs sight.
+2. survival-build cottage, stair-tower and the 3x9 wall again; compare every block over RCON.
+3. factory-small to the end. Watch for "cannot see the scaffold ... way back": the new sight rule
+   may stop planned breaks that the plan allows by reach alone.
+4. Resume: kill survival-build mid-way, run again; then try another blueprint's resume file.
+5. Safety: gather beside a plank wall, under gravel, over water and lava; smelt with a furnace
+   that cannot finish; a full inventory.
+6. One tiny blueprint end to end (gather with `act`, then survival-build): never run.

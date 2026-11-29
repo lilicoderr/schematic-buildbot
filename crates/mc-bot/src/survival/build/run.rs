@@ -201,16 +201,16 @@ pub fn run(h: &mut Hands, plan: &Plan, ready: &Ready, config: &Config, say: &mut
     }
     let plan_id = state::fingerprint(plan);
     let mut level = Vec::new();
-    for i in from..plan.steps.len() {
+    for (i, step) in plan.steps.iter().enumerate().skip(from) {
         let before = b.world.feet;
-        let result = match sim::apply(&mut b.world, &plan.steps[i]) {
+        let result = match sim::apply(&mut b.world, step) {
             Err(m) => fail(m),
             Ok(()) => b.do_step(h, i, before, &mut level),
         };
         // between walks the bot must be exactly where the model has it
         let result = result.and_then(|()| if level.is_empty() { b.on_plan(h) } else { Ok(()) });
         if let Err(e) = result {
-            b.report.stopped = Some(format!("step {} ({}): {e}", i + 1, plan.steps[i]));
+            b.report.stopped = Some(format!("step {} ({step}): {e}", i + 1));
             break;
         }
         if level.is_empty() {
@@ -219,7 +219,7 @@ pub fn run(h: &mut Hands, plan: &Plan, ready: &Ready, config: &Config, say: &mut
                 state::save(path, plan_id, Saved { steps_done: i + 1, off })?;
             }
         }
-        if let Step::Checkpoint { n, count, .. } = &plan.steps[i] {
+        if let Step::Checkpoint { n, count, .. } = step {
             say(&format!("checkpoint {n}: {count} blocks planned so far, {} placed this run", b.report.placed));
         }
     }
