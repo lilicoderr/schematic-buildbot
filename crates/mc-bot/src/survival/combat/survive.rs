@@ -49,6 +49,13 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
     if !mem.fleeing {
         return None;
     }
+    // away from archers, the way that is shot at least: never across their lines of fire
+    let shot_at = archers_on(v, v.feet).len() as u32;
+    if shot_at > 0 {
+        if let Some((path, _)) = super::exposure::quiet_route(v, 9).filter(|r| r.1 < shot_at) {
+            return Some(run(path, Why::Flee));
+        }
+    }
     if let Some(path) = retreat_path(v.grid, from, v.mobs, 20).or_else(|| escape_path(v.grid, from, v.mobs)) {
         let gain = path.last().map_or(0.0, |c| nearest(*c, v.mobs));
         if gain > close + 1.0 {

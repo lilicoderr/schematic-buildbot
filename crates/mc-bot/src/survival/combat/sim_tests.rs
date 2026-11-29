@@ -18,13 +18,13 @@ const STONE: Strength = Strength { weapon_damage: 5.0, armor_points: 0, shield: 
 /// Run in its own thread so that a hang fails the test instead of stalling the suite.
 fn run(name: &str, make: impl FnOnce() -> Sim + Send + 'static) -> Outcome {
     let (send, receive) = mpsc::channel();
-    let worker = std::thread::spawn(move || send.send(make().run(1500)));
+    let worker = std::thread::spawn(move || send.send(Box::new(make().run(1500))));
     match receive.recv_timeout(Duration::from_secs(240)) {
         Ok(r) => {
             println!("SIM {name}: {r:?}");
             // the cost of the worst single decision is deterministic: catch a search that grows
             assert!(r.worst_lookups < 2_000_000, "{name}: {r:?}");
-            r
+            *r
         }
         Err(mpsc::RecvTimeoutError::Timeout) => panic!("{name}: the fight loop hung"),
         Err(_) => std::panic::resume_unwind(worker.join().expect_err("the worker panicked")),
@@ -159,9 +159,8 @@ fn places_a_wall_against_two_skeletons() {
     }
     println!("SIM wall summary: deaths {deaths}, blocks {placed}");
     assert!(placed >= 2, "never used a block: {placed}");
-    // without walls the same four fights end in 2 deaths; the arrow rules of tactics-c cost one
-    // fight (14.5/-10.5 variant: the flight is shot in the back), to be won back by routing
-    assert!(deaths <= 1, "deaths {deaths}");
+    // without walls the same four fights end in 2 deaths; with them in none
+    assert_eq!(deaths, 0, "deaths");
 }
 
 fn sheltered() -> TestGrid {
@@ -239,16 +238,12 @@ fn four_skeletons_around() {
 
 #[test]
 fn five_skeletons_around() {
-    // known open problem: a full ring of five or more archers still kills the bot (23 damage)
-    let (name, mobs): (&str, &'static [(i32, f64, f64)]) = ("ring 5 skeletons", &SKY[..5]);
-    println!("{name}: {:?}", run(name, open(IRON, mobs)));
+    pin("ring 5 skeletons", &SKY[..5], 10.0);
 }
 
 #[test]
 fn six_skeletons_around() {
-    // known open problem: a full ring of five or more archers still kills the bot (23 damage)
-    let (name, mobs): (&str, &'static [(i32, f64, f64)]) = ("ring 6 skeletons", SKY);
-    println!("{name}: {:?}", run(name, open(IRON, mobs)));
+    pin("ring 6 skeletons", SKY, 6.5);
 }
 
 #[test]
@@ -264,16 +259,6 @@ fn five_skeletons_and_two_zombies() {
 #[test]
 fn three_zombies_two_spiders_two_skeletons() {
     pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 16.0);
-}
-
-n/// The fight that still died: wounded, archers at 14.5 east and 10.5 west.
-#[test]
-fn wounded_between_archers_trace() {
-    let r = survived("wounded trace", || {
-        let s = Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, 14.5, 0.5), (SKELETON, -10.5, 0.5)]);
-        s
-    });
-    assert_eq!(r.end, End::Won, "{r:?}");
 }
 
 /// Three zombies against stone gear: blocks close the sides and the back, one lane is left.
@@ -339,3 +324,23 @@ fn a_creeper_fuse_interrupts_the_meal() {
 }
 
 const IRON_HURT: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 9.0, food: 12 };
+/// Eight archers ringed round the bot at 6 to 12 blocks: the aim is to win without a hit.
+const EIGHT: &[(i32, f64, f64)] = &[
+    (SKELETON, 6.5, 0.5), (SKELETON, 8.5, 7.5), (SKELETON, 0.5, 11.5), (SKELETON, -7.5, 6.5),
+    (SKELETON, -11.5, 0.5), (SKELETON, -6.5, -8.5), (SKELETON, 1.5, -10.5), (SKELETON, 9.5, -6.5),
+];
+
+#[test]
+fn eight_skeletons_around() {
+    // today's damage as a ceiling that must only come down
+    pin("ring 8 skeletons", EIGHT, 17.5);
+}
+
+/// The goal: all eight dead without a single hit. Not reached yet (17 damage, the bot runs
+/// instead of finishing them); run with `--ignored` to see how far it is.
+#[test]
+#[ignore]
+fn eight_skeletons_around_without_a_hit() {
+    let r = run("ring 8 zero", open(IRON, EIGHT));
+    assert!(r.end == End::Won && r.arrow_hits == 0, "{r:?}");
+}

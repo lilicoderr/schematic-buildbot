@@ -44,7 +44,7 @@ impl Fighter {
             }
         }
         self.stats.walled_in |= missing == 0;
-        if let Some(weapon) = super::gear::best_weapon(&kit::carried(&self.hands), true) {
+        if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
             self.hands.equip(weapon)?;
         }
         self.since_swing = 0;

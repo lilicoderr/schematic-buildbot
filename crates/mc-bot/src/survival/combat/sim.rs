@@ -11,6 +11,7 @@ use super::sim_mobs::{act, Actor};
 use super::tactics::{decide, ENGAGE};
 use super::threat::Strength;
 use super::view::{Decision, Memory, View};
+use super::supply::{adjust, Dur, Wear};
 use super::wallin::shell;
 use crate::motion::{SPRINT_STEP, WALK_STEP};
 use crate::nav::{cell_feet, feet_cell};
@@ -71,6 +72,7 @@ pub struct Outcome {
     pub shield_total: u32,
     /// Arrows loosed.
     pub loosed: u32,
+    pub wear: Box<Wear>,
 }
 
 pub struct Sim {
@@ -95,6 +97,8 @@ pub struct Sim {
     pub shield_total: u32,
     pub has_bow: bool,
     pub arrows: i32,
+    /// Gear wear: used up by swings, blocked and taken hits (supply.rs).
+    pub wear: Wear,
 }
 
 impl Sim {
@@ -106,13 +110,32 @@ impl Sim {
             .map(|(i, m)| Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap()))
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0, trace: false, shield_total: 0 }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0, trace: false, shield_total: 0, wear: Wear::default() }
     }
 
     /// Give the bot a bow and arrows.
     pub fn with_bow(mut self, arrows: i32) -> Sim {
         (self.has_bow, self.arrows) = (true, arrows);
         self
+    }
+
+    /// Give the bot worn gear (and the food items it carries).
+    pub fn with_wear(mut self, wear: Wear) -> Sim {
+        self.wear = wear;
+        self
+    }
+
+    /// A swing wears the weapon by one; on its last uses a spare takes over (kit's choice).
+    fn wear_weapon(&mut self) {
+        let Some(w) = self.wear.weapon.as_mut() else { return };
+        w.left -= 1;
+        if w.left <= super::supply::SWAP_AT && self.wear.spare_weapon {
+            self.wear = Wear { weapon: Some(Dur { left: w.max, max: w.max }), spare_weapon: false, ..self.wear };
+            self.me.weapon_damage -= 1.0;
+        } else if w.left <= 0 {
+            self.wear.weapon = None;
+            self.me.weapon_damage = 1.0;
+        }
     }
 
     /// The bot has food and the given strength.
@@ -174,9 +197,9 @@ impl Sim {
             }
             let bow_view = super::view::Bow { have: self.has_bow, arrows: self.arrows, drawn, in_hand };
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
-            let me = Strength { health: self.health as f32, ..self.me };
+            let me = adjust(Strength { health: self.health as f32, ..self.me }, &self.wear);
             let counted = Counted(&self.grid, Default::default());
-            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: self.food, blocks: self.blocks, bow: bow_view, eating: ticks_eating as i32 };
+            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: self.food, blocks: self.blocks, bow: bow_view, wear: self.wear, eating: ticks_eating as i32 };
             let f = self.body.feet;
             let decision = if busy > 0 {
                 busy -= 1;
@@ -214,6 +237,7 @@ impl Sim {
                     // the shield comes down and the swing lands in the same tick
                     self.face(aim);
                     (since_swing, swings) = (0, swings + 1);
+                    self.wear_weapon();
                     if p.len() > 1 {
                         self.moving_swings += 1;
                         (path, stride) = (p, WALK_STEP);
@@ -253,6 +277,9 @@ impl Sim {
                         assert!(drawn >= super::ranged::FULL_DRAW, "loosed a weak arrow");
                         assert!(self.arrows > 0, "no arrows left");
                         (drawn, self.arrows, loosed) = (0, self.arrows - 1, loosed + 1);
+                        if let Some(b) = self.wear.bow.as_mut() {
+                            b.left -= 1;
+                        }
                         if let Some(i) = super::sim_bow::loose(&self, yaw, pitch) {
                             if self.mobs[i].shot(6.0) {
                                 self.mobs.remove(i);
@@ -329,7 +356,7 @@ impl Sim {
         } else {
             End::TimeUp
         };
-        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, loosed, shield_total: self.shield_total, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed, aborted }
+        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, loosed, shield_total: self.shield_total, wear: Box::new(self.wear), dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed, aborted }
     }
 
     fn face(&mut self, point: Vec3) {

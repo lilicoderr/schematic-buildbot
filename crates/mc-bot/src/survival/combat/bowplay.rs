@@ -42,7 +42,7 @@ pub fn nearest_melee(v: &View) -> Option<f64> {
 
 pub fn wants_bow(v: &View) -> bool {
     let hand = if v.bow.in_hand { Hand::Bow } else { Hand::Sword };
-    ranged::choose_hand(hand, nearest_melee(v), v.bow.have, v.bow.arrows) == Hand::Bow
+    super::supply::bow_wanted(v) && ranged::choose_hand(hand, nearest_melee(v), v.bow.have, v.bow.arrows) == Hand::Bow
 }
 
 /// Shoot the most urgent target that is in the open, or kite away from melee mobs first.
@@ -66,7 +66,7 @@ pub fn shoot(v: &View, targets: &[&Hostile]) -> Option<Decision> {
     for m in targets {
         let d = v.feet.dist(m.pos);
         // creatures that are not provoked are left alone, and so is anything too near or far
-        if !(MIN_RANGE..=SHOT_RANGE).contains(&d) || !fair_game(m) {
+        if !(MIN_RANGE..=SHOT_RANGE).contains(&d) || !fair_game(m) || !super::supply::worth_arrow(v.bow.arrows, m) {
             continue;
         }
         let Some(point) = visible_point(v.grid, v.feet, m) else { continue };

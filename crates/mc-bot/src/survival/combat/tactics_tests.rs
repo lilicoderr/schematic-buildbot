@@ -14,7 +14,7 @@ fn mob(id: i32, type_id: i32, x: f64, z: f64) -> Hostile {
 fn view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile], charged: bool) -> View<'a> {
     let feet = Vec3::new(0.5, 64.0, 0.5);
     let since_swing = if charged { 20 } else { 0 };
-    View { grid, feet, mobs, bystanders: &[], me: IRON, since_swing, charge: 13, sweeping: true, has_food: true, blocks: 32, bow: Default::default(), eating: 0 }
+    View { grid, feet, mobs, bystanders: &[], me: IRON, since_swing, charge: 13, sweeping: true, has_food: true, blocks: 32, bow: Default::default(), wear: Default::default(), eating: 0 }
 }
 
 #[test]

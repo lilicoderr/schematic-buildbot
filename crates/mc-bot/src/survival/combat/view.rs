@@ -24,6 +24,8 @@ pub struct View<'a> {
     pub bow: Bow,
     /// Ticks since the meal in progress began (0: not eating).
     pub eating: i32,
+    /// Gear wear and carried food (supply.rs).
+    pub wear: super::supply::Wear,
 }
 
 /// The bow side of the inventory and the draw in progress.
