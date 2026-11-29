@@ -23,11 +23,20 @@ fn walls() -> Vec<u8> {
     format!("palette S stone\nlayer 0\n{layer}layer 1\n{layer}layer 2\n{layer}").into_bytes()
 }
 
-/// A status ping, then one session that confirms every click with stone, `delay` apiece.
-/// Sends the number of placements once the bot disconnects.
-fn server(delay: Duration, mode: u8) -> (String, mpsc::Receiver<usize>) {
+/// What a mock session hands back once the bot disconnects: the number of placements, and the
+/// listener, so that a second session can use the same address without ever releasing the
+/// port (binding it again fails with "address in use" now and then).
+type Session = mpsc::Receiver<(usize, TcpListener)>;
+
+/// A status ping, then one session that confirms every click with stone, `delay` apiece, on a
+/// port the system picks.
+fn server(delay: Duration, mode: u8) -> (String, Session) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap().to_string();
+    (addr, session(l, delay, mode))
+}
+
+fn session(l: TcpListener, delay: Duration, mode: u8) -> Session {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut p = Peer::raw(&l);
@@ -40,9 +49,10 @@ fn server(delay: Duration, mode: u8) -> (String, mpsc::Receiver<usize>) {
         login(&mut p, mode);
         p.teleport(SPAWN, 1);
         p.flat_world(SPAWN.1 - 1, &[]);
-        let _ = tx.send(serve(p, delay));
+        let placed = serve(p, delay);
+        let _ = tx.send((placed, l));
     });
-    (addr, rx)
+    rx
 }
 
 /// Play Login of protocol 767 up to the game mode.
@@ -120,39 +130,20 @@ fn build_stop_and_resume_through_the_page() {
     assert_eq!((status, text(&reply, "stopping")), (200, "true"));
     let s = ui.wait("the stop", |s| text(s, "phase") == "stopped");
     let stopped_at = number(&s, "placed");
-    let sent = first.recv_timeout(Duration::from_secs(10)).expect("the bot disconnected");
+    let (sent, listener) = first.recv_timeout(Duration::from_secs(10)).expect("the bot disconnected");
     assert!((5..BLOCKS).contains(&stopped_at) && sent < BLOCKS, "{stopped_at} {sent} {s:?}");
     assert!(format!("{s:?}").contains("stopped early"), "{s:?}");
 
     // the same server address: the saved job continues where it stopped
     let (status, reply) = ui.api("POST", "/api/stop", b"{}");
     assert_eq!((status, text(&reply, "stopping")), (200, "false"));
-    let l = TcpListener::bind(&addr).expect("the port is free again");
-    let second = resume_server(l);
+    let second = session(listener, Duration::ZERO, 1);
     assert_eq!(start(&ui, &id, &addr), 200);
     let s = ui.wait("the end", |s| matches!(text(s, "phase"), "done" | "failed"));
     assert_eq!(text(&s, "phase"), "done", "{s:?}");
     assert_eq!((text(&s, "percent"), number(&s, "placed")), ("100.0", BLOCKS));
-    let again = second.recv_timeout(Duration::from_secs(10)).unwrap();
+    let again = second.recv_timeout(Duration::from_secs(10)).unwrap().0;
     assert!(again <= BLOCKS - stopped_at + 2, "a resume does not start over: {again} after {stopped_at}");
-}
-
-fn resume_server(l: TcpListener) -> mpsc::Receiver<usize> {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut p = Peer::raw(&l);
-        p.recv().expect("handshake");
-        p.recv().expect("status request");
-        let mut b = PacketBuf::new();
-        b.write_string("{\"version\":{\"name\":\"Mock\",\"protocol\":767}}");
-        p.send(ids().cb_status_status_response, &b);
-        let mut p = Peer::in_play(&l);
-        login(&mut p, 1);
-        p.teleport(SPAWN, 1);
-        p.flat_world(SPAWN.1 - 1, &[]);
-        let _ = tx.send(serve(p, Duration::ZERO));
-    });
-    rx
 }
 
 #[test]
@@ -160,24 +151,24 @@ fn stop_before_the_first_step_ends_the_wait_at_once() {
     let ui = Ui::start("early");
     let id = upload(&ui);
     // survival mode: the build waits (up to 120 s) for the operator to switch it
-    let (addr, session) = server(Duration::ZERO, 0);
+    let (addr, ended) = server(Duration::ZERO, 0);
     assert_eq!(start(&ui, &id, &addr), 200);
     ui.wait("the creative-mode hint", |s| format!("{s:?}").contains("gamemode creative UiBot"));
     assert_eq!(ui.api("POST", "/api/stop", b"{}").0, 200);
     let s = ui.wait("the stop", |s| text(s, "phase") == "stopped");
     assert_eq!(number(&s, "placed"), 0);
-    assert_eq!(session.recv_timeout(Duration::from_secs(10)).unwrap(), 0);
+    assert_eq!(ended.recv_timeout(Duration::from_secs(10)).unwrap().0, 0);
 }
 
 #[test]
 fn closing_the_ui_stops_its_build() {
     let mut ui = Ui::start("closed");
     let id = upload(&ui);
-    let (addr, session) = server(Duration::from_millis(150), 1);
+    let (addr, ended) = server(Duration::from_millis(150), 1);
     assert_eq!(start(&ui, &id, &addr), 200);
     ui.wait("some blocks", |s| number(s, "placed") >= 3);
     ui.kill();
     // the whole build would take 9 s more
-    let placed = session.recv_timeout(Duration::from_secs(5)).expect("no build left running");
+    let placed = ended.recv_timeout(Duration::from_secs(5)).expect("no build left running").0;
     assert!(placed < BLOCKS / 2, "{placed}");
 }
