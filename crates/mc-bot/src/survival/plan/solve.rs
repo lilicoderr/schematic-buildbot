@@ -34,6 +34,8 @@ pub struct Solver {
     pub busy: Vec<String>,
     pub tasks: Vec<Task>,
     pub from_inventory: BTreeMap<String, u32>,
+    /// Avoid mining coal (see `Options::no_coal`).
+    pub no_coal: bool,
 }
 
 impl Solver {
@@ -144,8 +146,11 @@ impl Solver {
     fn pick(&self, recipe: &Recipe, times: u32) -> (Vec<(String, u32)>, u32) {
         let catalog = Catalog::get();
         let mut batch = times;
-        let making: Vec<String> =
+        let mut making: Vec<String> =
             self.busy.iter().filter(|b| !matches!(catalog.method(b), Some(Method::Gather(_)))).cloned().collect();
+        if self.no_coal {
+            making.push("coal".into());
+        }
         let picks = recipe
             .ingredients
             .iter()

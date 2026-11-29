@@ -95,7 +95,7 @@ impl Hands {
         if self.inv.open.is_some() {
             self.close_container()?;
         }
-        let result = self.craft_here(pattern, 2, output, times);
+        let result = self.retry_window(output, |h| h.craft_here(pattern, 2, output, times));
         // closing returns whatever is left on the grid or the cursor
         self.close_container()?;
         result.and_then(|n| if n > 0 { Ok(n) } else { fail(format!("crafted no {output}")) })
@@ -103,8 +103,12 @@ impl Hands {
 
     /// Craft `times` times at the crafting table standing at `table`.
     pub fn craft_table(&mut self, table: BlockPos, pattern: Pattern, output: &str, times: i32) -> Result<i32> {
-        self.open_container(table, MENU_CRAFTING)?;
-        let result = self.craft_here(pattern, 3, output, times);
+        let result = self.retry_window(output, |h| {
+            if h.inv.open.is_none() {
+                h.open_container(table, MENU_CRAFTING)?;
+            }
+            h.craft_here(pattern, 3, output, times)
+        });
         self.close_container()?;
         result.and_then(|n| if n > 0 { Ok(n) } else { fail(format!("crafted no {output}")) })
     }
