@@ -80,19 +80,25 @@ fn the_drop_cloud_is_swept_from_the_death_spot_outward() {
 }
 
 #[test]
-fn a_spare_pickaxe_is_wanted_before_the_last_one_breaks() {
+fn a_spare_pickaxe_is_wanted_before_the_last_one_wears_out() {
     let mut inv = Inventory::default();
     assert!(spare_pickaxe(&inv).is_none(), "no pickaxe: the plan makes one");
     inv.add("stone_pickaxe", 1, None);
+    assert_eq!(spare_pickaxe(&inv), None, "no spare materials in the bag");
+    inv.add("cobblestone", 11, None);
+    inv.add("stick", 2, None);
     assert_eq!(spare_pickaxe(&inv), Some(("stone_pickaxe", 2)));
     inv.add("stone_pickaxe", 1, None);
     assert_eq!(spare_pickaxe(&inv), None);
     let mut worn = Inventory::default();
     worn.add("stone_pickaxe", 1, Some(10));
+    assert_eq!(spare_pickaxe(&worn), Some(("stone_pickaxe", 1)), "the only one is nearly gone");
     worn.add("stone_pickaxe", 1, None);
-    assert_eq!(spare_pickaxe(&worn), Some(("stone_pickaxe", 2)), "one is nearly gone");
+    assert_eq!(spare_pickaxe(&worn), None, "a whole one is there");
     assert!(worn_out("stone_pickaxe", 13) && !worn_out("stone_pickaxe", 14), "131 uses");
     let mut iron = Inventory::default();
     iron.add("iron_pickaxe", 1, None);
+    iron.add("cobblestone", 40, None);
+    iron.add("stick", 4, None);
     assert_eq!(spare_pickaxe(&iron), None, "iron is not cheap");
 }

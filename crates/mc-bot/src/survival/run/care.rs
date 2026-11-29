@@ -157,15 +157,24 @@ pub fn worn_out(item: &str, uses: u32) -> bool {
     u64::from(uses) * 10 <= u64::from(Data::get().durability(item).max(1))
 }
 
-/// With a stone pickaxe in hand (or a nearly spent wooden one) two whole stone ones are wanted: `Some(("stone_pickaxe", 2))` while fewer are.
+/// Cobblestone for a spare on top of a furnace's eight, and the sticks.
+const SPARE_COBBLE: u32 = 11;
+
+/// What to craft so that a pickaxe never breaks mid-work: a whole stone one at once when only
+/// worn-out ones are left (`1`), and a second whole one when the bag already holds plenty of the
+/// cheap materials (`2`).
 pub fn spare_pickaxe(inv: &Inventory) -> Option<(&'static str, u32)> {
     let picks: Vec<(u8, bool)> = inv.tools.iter()
         .filter_map(|t| tool_of(&t.0).filter(|k| k.0.name() == "pickaxe").map(|k| (k.1, worn_out(&t.0, t.1))))
         .collect();
     let tier = picks.iter().map(|p| p.0).max()?;
     let whole = picks.iter().filter(|p| p.0 >= 1 && !p.1).count();
-    let spare_due = tier == 1 || (tier == 0 && picks.iter().any(|p| p.1));
-    (spare_due && whole < 2).then_some(("stone_pickaxe", 2))
+    if whole == 0 && picks.iter().any(|p| p.1) {
+        return Some(("stone_pickaxe", 1));
+    }
+    let item = |n: &str| inv.items.get(n).copied().unwrap_or(0);
+    let rich = item("cobblestone") >= SPARE_COBBLE && item("stick") >= 2;
+    (tier == 1 && whole < 2 && rich).then_some(("stone_pickaxe", 2))
 }
 
 #[cfg(test)]

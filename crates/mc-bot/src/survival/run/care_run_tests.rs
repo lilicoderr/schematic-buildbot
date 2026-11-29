@@ -150,14 +150,15 @@ fn a_recovery_counts_only_when_items_are_in_the_bag() {
 #[test]
 fn a_spare_stone_pickaxe_is_planned_before_the_last_one_wears_out() {
     let has = |r: &Run<Mock>| r.current_plan(&want("stick", 1)).tasks.iter().any(|t| t.action.output().0 == "stone_pickaxe");
-    let mut one = Mock::new(flat);
-    one.inv.add("stone_pickaxe", 1, None);
-    assert!(has(&run(one)), "only one pickaxe");
-    let mut two = Mock::new(flat);
-    two.inv.add("stone_pickaxe", 2, None);
-    assert!(!has(&run(two)));
     let mut worn = Mock::new(flat);
     worn.inv.add("stone_pickaxe", 1, Some(10));
-    worn.inv.add("stone_pickaxe", 1, None);
-    assert!(has(&run(worn)), "one of the two is nearly spent");
+    assert!(has(&run(worn)), "the only pickaxe is nearly spent");
+    let mut whole = Mock::new(flat);
+    whole.inv.add("stone_pickaxe", 1, None);
+    assert!(!has(&run(whole)), "one whole pickaxe and no spare materials: nothing extra is asked");
+    let mut rich = Mock::new(flat);
+    rich.inv.add("stone_pickaxe", 1, None);
+    rich.inv.add("cobblestone", 12, None);
+    rich.inv.add("stick", 2, None);
+    assert!(has(&run(rich)), "plenty of material: a spare is made");
 }
