@@ -181,7 +181,7 @@ const FUNNEL_BLOCKS: u32 = 3;
 /// height (zombies cannot climb a block), which leaves one lane to the front.
 pub fn funnel(v: &View, mem: &mut Memory) -> Option<Decision> {
     let from = feet_cell(v.feet);
-    if v.blocks < 3 || v.me.health < 10.0 || estimate(v.me, v.mobs, v.feet) != Verdict::Careful || mem.funnel.is_some_and(|c| c != from) || mem.placed_count >= FUNNEL_BLOCKS + 1 {
+    if v.blocks < 3 || v.me.health < 10.0 || estimate(v.me, v.mobs, v.feet) != Verdict::Careful || mem.funnel.is_some_and(|c| c != from) || mem.placed_count > FUNNEL_BLOCKS {
         return None;
     }
     let zombies: Vec<&Hostile> = v.mobs.iter().filter(|m| m.kind() == MobKind::Zombie && v.feet.dist(m.pos) < 14.0).collect();
