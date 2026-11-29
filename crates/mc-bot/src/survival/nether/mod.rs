@@ -3,6 +3,7 @@
 //! Server rules behind the constants: docs/RE/nether.md. **Not live-tested.**
 
 pub mod body;
+pub mod barter;
 pub mod bridge;
 pub mod cast_frame;
 pub mod crossing;
@@ -29,6 +30,8 @@ pub mod search;
 pub mod travel;
 pub mod world;
 
+#[cfg(test)]
+mod tests_barter;
 #[cfg(test)]
 mod tests_build;
 #[cfg(test)]
