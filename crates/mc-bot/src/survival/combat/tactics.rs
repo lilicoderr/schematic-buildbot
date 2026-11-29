@@ -255,13 +255,13 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         *mem = Memory::default();
         return super::special::decide_special(v).unwrap_or(Decision::Done);
     };
+    if let Some(d) = super::ring::step(v, mem, &targets) {
+        mem.spot = None;
+        return d;
+    }
     if let Some(d) = super::planb::step(v, &mut mem.planb) {
         mem.spot = None;
         mem.phase = "planb";
-        return d;
-    }
-    if let Some(d) = super::ring::step(v, mem, &targets) {
-        mem.spot = None;
         return d;
     }
     if let Some(d) = super::ring::cover(v, mem) {

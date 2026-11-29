@@ -260,7 +260,7 @@ fn five_skeletons_and_two_zombies() {
 
 #[test]
 fn three_zombies_two_spiders_two_skeletons() {
-    pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 22.0);
+    pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 25.0);
 }
 
 /// Three zombies against stone gear: blocks close the sides and the back, one lane is left.
