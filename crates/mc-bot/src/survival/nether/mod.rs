@@ -17,6 +17,7 @@ pub mod live;
 pub mod live_guard;
 pub mod materials;
 pub mod memory;
+pub mod obsidian;
 pub mod overlay;
 pub mod policy;
 pub mod portal_build;
@@ -29,6 +30,8 @@ pub mod search;
 pub mod travel;
 pub mod world;
 
+#[cfg(test)]
+mod obsidian_tests;
 #[cfg(test)]
 mod tests_build;
 #[cfg(test)]
