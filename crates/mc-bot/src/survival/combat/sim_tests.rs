@@ -266,10 +266,7 @@ fn three_zombies_two_spiders_two_skeletons() {
     pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 16.0);
 }
 
-
-
-/// The fight that still died: wounded, archers at 14.5 east and 10.5 west.
-#[test]
+    let r = run("siege 3 skeletons bow", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40));
 fn wounded_between_archers_trace() {
     let r = survived("wounded trace", || {
         let mut s = Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, 14.5, 0.5), (SKELETON, -10.5, 0.5)]);
