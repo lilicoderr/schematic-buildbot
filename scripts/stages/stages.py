@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Per-stage live tests for the Ender Dragon roadmap (disposable server only).
+
+RCON password is read at runtime from the server.properties given on the command
+line; it is never printed or stored. Ports 25565/25575 are refused.
+"""
+import argparse
+import json
+import pathlib
+import re
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+FORBIDDEN = {25565, 25575}
+DEATH_RE = re.compile(r"\b(died|you died|death)\b|사망", re.I)
+DONE_RE = re.compile(r"^\s*(done:|완료:)", re.I | re.M)
+STUCK_RE = re.compile(r"^\s*(stuck:|막힘:|a person is needed|사람이 필요)", re.I | re.M)
+STOP_RE = re.compile(r"^\s*(stopped \(|중단\()", re.I | re.M)
+
+
+def parse_log(text, exit_code=None):
+    """Classify a bot log: returns dict(done, died, stuck, stopped, passed)."""
+    died = bool(DEATH_RE.search(text))
+    done = bool(DONE_RE.search(text))
+    stuck = bool(STUCK_RE.search(text))
+    stopped = bool(STOP_RE.search(text))
+    ok_exit = exit_code in (None, 0)
+    return {"done": done, "died": died, "stuck": stuck, "stopped": stopped,
+            "passed": done and ok_exit and not died and not stuck}
+
+
+def streak_ok(passes, need=3):
+    """True if `need` consecutive passes occurred; also returns best streak."""
+    best = cur = 0
+    for p in passes:
+        cur = cur + 1 if p else 0
+        best = max(best, cur)
+    return best >= need, best
+
+
+def parse_locate(reply):
+    m = re.search(r"\[(-?\d+), (~|-?\d+), (-?\d+)\]", reply)
+    return (int(m.group(1)), int(m.group(3))) if m else None
+
+
+class Rcon:
+    def __init__(self, props_path):
+        props = dict(l.split("=", 1) for l in
+                     pathlib.Path(props_path).read_text(encoding="utf-8").splitlines() if "=" in l)
+        port = int(props["rcon.port"])
+        if port in FORBIDDEN or int(props.get("server-port", 0)) in FORBIDDEN:
+            raise SystemExit("refusing protected port 25565/25575")
+        self.s = socket.create_connection(("127.0.0.1", port), timeout=15)
+        self._send(1, 3, props["rcon.password"])
+        self._read()
+
+    def _send(self, i, t, body):
+        d = struct.pack("<ii", i, t) + body.encode() + b"\0\0"
+        self.s.sendall(struct.pack("<i", len(d)) + d)
+
+    def _exact(self, n):
+        out = b""
+        while len(out) < n:
+            c = self.s.recv(n - len(out))
+            if not c:
+                raise OSError("rcon closed")
+            out += c
+        return out
+
+    def _read(self):
+        return self._exact(struct.unpack("<i", self._exact(4))[0])[8:-2].decode("utf-8", "replace")
+
+    def cmd(self, c):
+        self._send(2, 2, c)
+        return self._read()
+
+
+def count_item(r, p, item):
+    m = re.search(r"(\d+)", r.cmd(f"clear {p} minecraft:{item} 0"))
+    return int(m.group(1)) if m else 0
+
+
+def has_adv(r, p, adv):
+    out = r.cmd(f"advancement test {p} {adv}").lower()
+    return "has all" in out or "has the" in out and "does not" not in out
+
+
+GEAR = ["diamond_sword", "diamond_pickaxe", "diamond_helmet", "diamond_chestplate",
+        "diamond_leggings", "diamond_boots", "shield", "bow", "water_bucket", "lava_bucket",
+        "flint_and_steel", "cooked_beef 32", "cobblestone 64", "oak_planks 64", "arrow 64"]
+
+
+def give(r, p, items):
+    for it in items:
+        name, _, n = it.partition(" ")
+        r.cmd(f"give {p} minecraft:{name} {n or 1}")
+
+
+def reset(r, p, x, z, dim="overworld", y=100):
+    r.cmd(f"gamerule keepInventory false")
+    r.cmd("gamerule doImmediateRespawn true")
+    r.cmd("difficulty normal")
+    r.cmd("scoreboard objectives add deaths deathCount")
+    r.cmd(f"scoreboard players set {p} deaths 0")
+    r.cmd(f"clear {p}")
+    r.cmd(f"effect clear {p}")
+    r.cmd(f"advancement revoke {p} everything")
+    r.cmd(f"gamemode survival {p}")
+    r.cmd(f"execute in minecraft:{dim} run forceload add {x-32} {z-32} {x+32} {z+32}")
+    r.cmd(f"execute in minecraft:{dim} run tp {p} {x} {y} {z}")
+    r.cmd(f"effect give {p} minecraft:slow_falling 15 0 true")
+
+
+# ---- stage setups: each takes (rcon, player, ctx) and leaves the player ready.
+# Each check takes (rcon, player) and returns True when the stage goal is met in-world.
+
+def platform(r, dim, x, y, z, half, block="stone"):
+    r.cmd(f"execute in minecraft:{dim} run fill {x-half} {y-1} {z-half} {x+half} {y-1} {z+half} minecraft:{block}")
+    r.cmd(f"execute in minecraft:{dim} run fill {x-half} {y} {z-half} {x+half} {y+6} {z+half} minecraft:air")
+
+
+def setup0(r, p, c):
+    reset(r, p, c["x"], c["z"], y=c.get("y", 100))
+    platform(r, "overworld", c["x"], c.get("y", 100), c["z"], 6, "grass_block")
+
+
+def setup1(r, p, c):
+    setup0(r, p, c)
+    give(r, p, GEAR[:2] + ["iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots"])
+
+
+def setup2(r, p, c):
+    x, z, y = c["x"], c["z"], 100
+    reset(r, p, x, z, y=y)
+    platform(r, "overworld", x, y, z, 10)
+    r.cmd(f"execute in minecraft:overworld run fill {x+3} {y-1} {z-2} {x+7} {y-1} {z+2} minecraft:lava")
+    give(r, p, GEAR[:12] + ["cobblestone 64"])
+    give(r, p, ["bucket 2", "diamond_pickaxe", "obsidian 0"])
+
+
+def setup3a(r, p, c):
+    reset(r, p, c["x"], c["z"], y=100)  # replaced below by the fortress tp
+    loc = parse_locate(r.cmd("execute in minecraft:the_nether run locate structure minecraft:fortress"))
+    if not loc:
+        raise RuntimeError("no fortress located")
+    fx, fz = loc
+    r.cmd(f"execute in minecraft:the_nether run forceload add {fx-32} {fz-32} {fx+32} {fz+32}")
+    r.cmd(f"execute in minecraft:the_nether run tp {p} {fx} 70 {fz}")
+    r.cmd(f"effect give {p} minecraft:slow_falling 20 0 true")
+    r.cmd(f"effect give {p} minecraft:fire_resistance 120 0 true")
+    give(r, p, GEAR[:10] + ["cobblestone 64"])
+
+
+def setup3b(r, p, c):
+    x, z, y = c["x"], c["z"], 100
+    reset(r, p, x, z, dim="the_nether", y=y)
+    platform(r, "the_nether", x, y, z, 12, "netherrack")
+    for dx in (-6, 6):
+        for dz in (-6, 6):
+            r.cmd(f"execute in minecraft:the_nether run summon minecraft:piglin {x+dx} {y} {z+dz} {{PersistenceRequired:1b}}")
+    give(r, p, GEAR[:6] + ["gold_ingot 32", "golden_helmet", "cobblestone 64", "bow", "arrow 64"])
+
+
+def setup4(r, p, c):
+    x, z, y = c["x"], c["z"], 100
+    reset(r, p, x, z, y=y)
+    platform(r, "overworld", x, y, z, 8, "stone_bricks")
+    ring = [(dx, -2, "south") for dx in (-1, 0, 1)] + [(dx, 2, "north") for dx in (-1, 0, 1)] \
+         + [(-2, dz, "east") for dz in (-1, 0, 1)] + [(2, dz, "west") for dz in (-1, 0, 1)]
+    for dx, dz, f in ring:
+        r.cmd(f"execute in minecraft:overworld run setblock {x+dx} {y} {z+dz} "
+              f"minecraft:end_portal_frame[eye=true,facing={f}]")
+    r.cmd(f"execute in minecraft:overworld run fill {x-1} {y} {z-1} {x+1} {y} {z+1} minecraft:end_portal")
+    give(r, p, ["ender_eye 14"] + GEAR[:12] + ["cobblestone 64"])
+    r.cmd(f"tp {p} {x+4} {y} {z}")
+
+
+def setup5(r, p, c):
+    reset(r, p, 100, 0, dim="the_end", y=50)
+    give(r, p, GEAR[:6] + ["bow", "arrow 128", "cobblestone 128", "water_bucket", "cooked_beef 32", "shield"])
+
+
+def check_dragon(r, p):
+    if has_adv(r, p, "minecraft:end/kill_dragon"):
+        return True
+    out = r.cmd("execute in minecraft:the_end if entity @e[type=minecraft:ender_dragon]")
+    return "Test failed" in out  # no dragon left
+
+
+STAGES = {
+    "0": dict(setup=setup0, goal="stage0", minutes=20, check=lambda r, p: True),
+    "1": dict(setup=setup1, goal="gear", minutes=20, check=lambda r, p: count_item(r, p, "diamond_pickaxe") > 0),
+    "2": dict(setup=setup2, goal="nether-portal", minutes=15,
+              check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_nether")),
+    "3a": dict(setup=setup3a, goal="blaze-rods", minutes=25, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7),
+    "3b": dict(setup=setup3b, goal="ender-pearls", minutes=20, check=lambda r, p: count_item(r, p, "ender_pearl") >= 12),
+    "4": dict(setup=setup4, goal="enter-end", minutes=10, check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_end")),
+    "5": dict(setup=setup5, goal="kill-dragon", minutes=30, check=check_dragon),
+    "6": dict(setup=setup0, goal="ender-dragon", minutes=120, check=check_dragon),
+}
+
+
+def run_bot(a, goal, minutes, log_path):
+    cmd = [a.bot, "survival", "--goal", goal, f"127.0.0.1:{a.port}", "--name", a.player,
+           "--minutes", str(minutes), "--allow-gather-anywhere"] + a.bot_arg
+    with open(log_path, "w", encoding="utf-8") as lf:
+        try:
+            p = subprocess.run(cmd, stdout=lf, stderr=subprocess.STDOUT, timeout=minutes * 60 + 60)
+            return p.returncode, False
+        except subprocess.TimeoutExpired:
+            return None, True
+
+
+def run_stage(a, rc, name, spec):
+    ctx = {"x": a.origin_x, "z": a.origin_z}
+    out = pathlib.Path(a.out)
+    runs, passes = [], []
+    for i in range(1, a.repeat + 1):
+        log = out / f"stage{name}_run{i}.log"
+        t0 = time.time()
+        try:
+            spec["setup"](rc, a.player, ctx)
+            code, timed_out = run_bot(a, a.goal or spec["goal"], a.minutes or spec["minutes"], log)
+            text = log.read_text(encoding="utf-8", errors="replace")
+            info = parse_log(text, code)
+            m = re.search(r"(\d+)", rc.cmd(f"scoreboard players get {a.player} deaths"))
+            deaths = int(m.group(1)) if m else 0
+            ok = info["passed"] and not timed_out and deaths == 0 and bool(spec["check"](rc, a.player))
+            err = None
+        except Exception as e:  # setup/RCON failure counts as a failed run
+            info, code, timed_out, deaths, ok, err = {}, None, False, 0, False, str(e)
+        passes.append(ok)
+        runs.append({"run": i, "pass": ok, "exit": code, "timeout": timed_out, "deaths": deaths,
+                     "log": str(log), "secs": round(time.time() - t0), "error": err, **info})
+        print(f"stage {name} run {i}/{a.repeat}: {'PASS' if ok else 'FAIL'}", flush=True)
+        if a.stop_on_streak and streak_ok(passes)[0]:
+            break
+    good, best = streak_ok(passes)
+    return {"stage": name, "goal": a.goal or spec["goal"], "runs": runs,
+            "best_streak": best, "stage_passed": good}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--stage", required=True, help="0,1,2,3a,3b,4,5,6 or comma list or 'all'")
+    ap.add_argument("--props", required=True, help="path to the disposable server's server.properties")
+    ap.add_argument("--port", type=int, required=True, help="game port of that server")
+    ap.add_argument("--bot", required=True, help="path to build-bot executable")
+    ap.add_argument("--bot-arg", action="append", default=[], help="extra bot CLI arg (repeatable)")
+    ap.add_argument("--player", default="StageBot")
+    ap.add_argument("--goal", help="override the bot --goal value")
+    ap.add_argument("--minutes", type=int, help="override per-run timeout")
+    ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--stop-on-streak", action="store_true", help="stop once 3 passes in a row")
+    ap.add_argument("--origin-x", dest="origin_x", type=int, default=6000)
+    ap.add_argument("--origin-z", dest="origin_z", type=int, default=6000)
+    ap.add_argument("--out", default="stage-results")
+    a = ap.parse_args(argv)
+    if a.port in FORBIDDEN:
+        print("refusing protected port", a.port, file=sys.stderr)
+        return 2
+    names = list(STAGES) if a.stage == "all" else a.stage.split(",")
+    bad = [n for n in names if n not in STAGES]
+    if bad:
+        print("unknown stage:", bad, file=sys.stderr)
+        return 2
+    pathlib.Path(a.out).mkdir(parents=True, exist_ok=True)
+    rc = Rcon(a.props)
+    results = [run_stage(a, rc, n, STAGES[n]) for n in names]
+    pathlib.Path(a.out, "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+    return 0 if all(r["stage_passed"] for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
