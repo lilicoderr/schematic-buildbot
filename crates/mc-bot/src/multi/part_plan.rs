@@ -63,7 +63,7 @@ impl Job<'_> {
                 return Err("a strip has nothing it can build".into());
             }
             let part = Schematic { name: self.schem.name.clone(), blocks: blocks.clone() };
-            let plan = self.slice(&part, &Setup { start: Some(start), fence, prebuilt: Vec::new(), sighted: false })?;
+            let plan = self.slice(&part, &Setup { start: Some(start), fence, prebuilt: Vec::new() })?;
             let mut out = bad(&plan);
             if out.is_empty() {
                 return Ok((plan, left));
@@ -140,7 +140,7 @@ impl Job<'_> {
         }
         let count = left.len();
         let part = Schematic { name: self.schem.name.clone(), blocks: left };
-        let plan = self.slice(&part, &Setup { start: Some(w.feet), fence: Fence::OPEN, prebuilt, sighted: false })?;
+        let plan = self.slice(&part, &Setup { start: Some(w.feet), fence: Fence::OPEN, prebuilt })?;
         match bad(&plan).len() {
             0 => Ok(Part { bot: 0, fence: Fence::OPEN, plan }),
             n => Err(format!("later phase ({count} blocks): {n} cannot be built exactly")),

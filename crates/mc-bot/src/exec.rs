@@ -214,6 +214,10 @@ pub fn run(
             }
             Step::Auto { .. } => {}
             Step::Break(p) => {
+                if !bot.sees(off.pos(*p)) {
+                    rep.aborted = Some(format!("step {}: {st}: not in sight from here (a plan from before the sight rule must be sliced again)", i + 1));
+                    break;
+                }
                 bot.break_block(off.pos(*p))?;
                 if world.feet.1 < before.1 {
                     bot.fall_to(cell_feet(off.cell(world.feet)).y)?;

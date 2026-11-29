@@ -1,9 +1,10 @@
-//! Survival plans never break a block they cannot see: planned that way, and held to it by the
-//! strict simulator. Creative plans are measured against the same rule, for the record.
+//! No plan breaks a block it cannot see, in either mode: planned that way, and held to it by the
+//! strict simulator.
 
 use mc_bot::plan::{Plan, Step};
 use mc_bot::schematic::Schematic;
-use mc_bot::sim::{self, World, SIGHT_STAT};
+use mc_bot::sim::{self, World};
+use mc_bot::world::BlockPos;
 use mc_bot::{sight, slice, watchdog::watchdog};
 
 const NAMES: [&str; 3] = ["cottage.txt", "stair-tower.txt", "factory-small.schem"];
@@ -28,43 +29,32 @@ fn unseen(plan: &Plan) -> (usize, usize) {
     (breaks, hidden)
 }
 
-fn seconds(plan: &Plan) -> f64 {
-    mc_bot::multi::est_seconds(plan)
-}
-
 #[test]
-fn survival_plans_are_complete_and_pass_the_strict_simulator() {
+fn the_shipped_plans_are_complete_and_break_nothing_unseen() {
     let _bound = watchdog(600);
     for name in NAMES {
         let schem = shipped(name);
-        let plan = slice::slice_survival(&schem, ORIGIN, 767).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let plan = slice::slice(&schem, ORIGIN, 767).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(plan.header.unreachable.is_empty(), "{name}: left out {:?}", plan.header.unreachable);
-        assert!(plan.header.stats.iter().any(|(k, _)| k == SIGHT_STAT), "{name}");
         sim::simulate(&plan, &schem).unwrap_or_else(|e| panic!("{name}: step {}: {}", e.step + 1, e.msg));
         let (breaks, hidden) = unseen(&plan);
         assert_eq!(hidden, 0, "{name}: {hidden} of {breaks}");
-        // the mark survives the text form, so a saved plan is held to the rule as well
-        let again = mc_bot::plan_parse::parse(&plan.to_text()).unwrap();
-        assert!(again.header.stats.iter().any(|(k, _)| k == SIGHT_STAT), "{name}");
-        let creative = slice::slice(&schem, ORIGIN, 767).unwrap();
-        let (old_breaks, old_hidden) = unseen(&creative);
-        println!(
-            "{name}: survival {breaks} breaks, 0 unseen, {:.0} s; creative {old_breaks} breaks, {old_hidden} unseen, {:.0} s",
-            seconds(&plan),
-            seconds(&creative)
-        );
     }
 }
 
-/// The strict simulator really rejects: a creative plan with a hidden break fails once marked.
+/// The strict simulator really rejects: a block in reach behind a wall.
 #[test]
-fn a_marked_plan_with_a_hidden_break_is_rejected() {
-    let _bound = watchdog(300);
-    let schem = shipped("factory-small.schem");
-    let mut plan = slice::slice(&schem, ORIGIN, 767).unwrap();
-    assert!(unseen(&plan).1 > 0, "the creative plan was expected to have unseen breaks");
-    sim::simulate(&plan, &schem).unwrap();
-    plan.header.stats.push((SIGHT_STAT.into(), "every_break".into()));
-    let error = sim::simulate(&plan, &schem).unwrap_err();
-    assert!(error.msg.contains("out of sight"), "{}", error.msg);
+fn a_break_behind_a_wall_is_refused() {
+    let mut world = World::new(64, (0, 64, 0));
+    let target = BlockPos::new(3, 65, 0);
+    world.blocks.insert((3, 65, 0), "cobblestone".into());
+    world.scaffold.insert((3, 65, 0));
+    for y in 64..68 {
+        for z in -2..=2 {
+            world.blocks.insert((2, y, z), "stone".into());
+        }
+    }
+    world.sighted = true;
+    let error = sim::apply(&mut world, &Step::Break(target)).unwrap_err();
+    assert!(error.contains("out of sight"), "{error}");
 }

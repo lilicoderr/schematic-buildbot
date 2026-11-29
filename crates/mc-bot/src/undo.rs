@@ -16,7 +16,7 @@ use crate::scaffold::Site;
 use crate::sim::{self, World};
 use crate::slice::Recorder;
 use crate::sim_rules::{needs_support, second_half};
-use crate::world::{eye_to_box, within_reach, BlockPos, CLICK_REACH};
+use crate::world::{eye_to_box, BlockPos, CLICK_REACH};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Blocks ahead the navigator may pick a standing place for.
@@ -146,23 +146,46 @@ pub fn plan(header: &Header, targets: &HashMap<Cell, String>, foreign: &HashMap<
     let mut rec = Recorder::new(header.start);
     let list = order(targets);
     let at = |c: Cell| BlockPos::new(c.0, c.1, c.2);
-    let mut unreachable = Vec::new();
-    for (i, &c) in list.iter().enumerate() {
-        let p = at(c);
-        let ahead: Vec<BlockPos> = list[i..].iter().take(LOOKAHEAD).map(|&c| at(c)).collect();
-        // never stand on the block about to go
-        site.terrain.avoid.insert((c.0, c.1 + 1, c.2));
-        site.approach(&mut rec, &ahead).map_err(|e| e.to_string())?;
-        site.terrain.avoid.clear();
-        let here = feet_cell(rec.feet);
-        let over = here.0 == c.0 && here.2 == c.2 && here.1 > c.1;
-        if !within_reach(rec.feet, p) || blocks_cell(here, p) || over || eye_to_box(rec.feet, p) > CLICK_REACH {
-            unreachable.push(c);
-            continue;
+    // what each block holds up: those go first
+    let mut holds: HashMap<Cell, Vec<Cell>> = HashMap::new();
+    for &c in &list {
+        let (name, props) = split_state(&targets[&c]);
+        if let Some(s) = needs_support(&name, &props, at(c)) {
+            holds.entry((s.x, s.y, s.z)).or_default().push(c);
         }
-        rec.steps.push(Step::Break(p));
-        site.terrain.remove_block(c);
     }
+    // A block that cannot be seen yet (inside a room still closed) waits, with all it hangs on,
+    // until other removals have opened a view; passes go on while they take something.
+    let mut pending = list;
+    loop {
+        let mut waiting: HashSet<Cell> = pending.iter().copied().collect();
+        for (i, &c) in pending.iter().enumerate() {
+            if holds.get(&c).is_some_and(|d| d.iter().any(|d| waiting.contains(d))) {
+                continue;
+            }
+            let p = at(c);
+            let ahead: Vec<BlockPos> = pending[i..].iter().take(LOOKAHEAD).map(|&c| at(c)).collect();
+            // never stand on the block about to go
+            site.terrain.avoid.insert((c.0, c.1 + 1, c.2));
+            site.approach(&mut rec, &ahead).map_err(|e| e.to_string())?;
+            let seen = site.approach_sight(&mut rec, p).map_err(|e| e.to_string())?;
+            site.terrain.avoid.clear();
+            let here = feet_cell(rec.feet);
+            let over = here.0 == c.0 && here.2 == c.2 && here.1 > c.1;
+            if !seen || blocks_cell(here, p) || over || eye_to_box(rec.feet, p) > CLICK_REACH {
+                continue;
+            }
+            rec.steps.push(Step::Break(p));
+            site.terrain.remove_block(c);
+            waiting.remove(&c);
+        }
+        let before = pending.len();
+        pending.retain(|c| waiting.contains(c));
+        if pending.is_empty() || pending.len() == before {
+            break;
+        }
+    }
+    let unreachable = pending;
     let left = site.finish(&mut rec).map_err(|e| e.to_string())?;
     if left > 0 {
         return Err(format!("{left} scaffold block(s) could not be removed"));
@@ -181,6 +204,7 @@ pub fn check(plan: &Plan, d: &Demolition) -> Result<(), String> {
     let mut w = World::new(plan.header.origin.1, plan.header.start);
     w.blocks = d.blocks.clone();
     w.demolish = d.targets.clone();
+    w.sighted = true;
     for (i, st) in plan.steps.iter().enumerate() {
         sim::apply(&mut w, st).map_err(|m| format!("the undo plan is illegal at step {}: {st}: {m}", i + 1))?;
     }
