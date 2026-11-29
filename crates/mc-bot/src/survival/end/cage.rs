@@ -50,7 +50,7 @@ pub fn hole(o: &Obs, s: &Spike, from: Vec3) -> Vec<BlockPos> {
         let f = f64::from(i) / 80.0;
         let p = Vec3::new(from.x + (target.x - from.x) * f, from.y + (target.y - from.y) * f, from.z + (target.z - from.z) * f);
         let b = BlockPos::new(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-        if s.cage().contains(&b) && o.grid.kind(b).is_solid() && !v.contains(&b) {
+        if s.in_cage(b) && o.grid.kind(b).is_solid() && !v.contains(&b) {
             v.push(b);
         }
     }

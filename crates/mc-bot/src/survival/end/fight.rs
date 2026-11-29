@@ -17,11 +17,13 @@ pub enum Exit {
 pub struct Fight {
     pub exit: Exit,
     cage: Option<CageJob>,
+    /// The firing spot being walked to, per crystal id (searching it every tick is slow).
+    spot: Option<(i32, Vec3)>,
 }
 
 impl Fight {
     pub fn new(exit: Exit) -> Fight {
-        Fight { exit, cage: None }
+        Fight { exit, cage: None, spot: None }
     }
 
     /// Open crystals first (nearest to the bot), then caged ones.
@@ -31,7 +33,12 @@ impl Fight {
         }
         self.cage = None;
         if let Some(c) = o.crystals.iter().filter(|c| !c.caged).min_by(|a, b| o.feet.dist(a.pos).total_cmp(&o.feet.dist(b.pos))) {
-            return Some(shoot_open(o, c));
+            if let Some((_, to)) = self.spot.filter(|(id, to)| *id == c.id && o.feet.horiz_dist(*to) > 0.4) {
+                return Some(EndAct::Walk { to });
+            }
+            let act = shoot_open(o, c);
+            self.spot = if let EndAct::Walk { to } = act { Some((c.id, to)) } else { None };
+            return Some(act);
         }
         let c = o.crystals.iter().find(|c| c.caged)?;
         let spike = Spike::of(c.pos)?;

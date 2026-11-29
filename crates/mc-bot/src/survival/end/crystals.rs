@@ -117,3 +117,14 @@ pub fn shoot_open(o: &Obs, c: &Crystal) -> EndAct {
         None => EndAct::Idle,
     }
 }
+
+impl Spike {
+    /// `p` is a bar of this spike's cage (the same set as [`Spike::cage`], without allocating).
+    pub fn in_cage(&self, p: BlockPos) -> bool {
+        let (dx, dz, dy) = (p.x - self.cx, p.z - self.cz, p.y - self.top);
+        if dx.abs() > 2 || dz.abs() > 2 {
+            return false;
+        }
+        dy == 3 || ((dy == 1 || dy == 2) && (dx.abs() == 2 || dz.abs() == 2))
+    }
+}

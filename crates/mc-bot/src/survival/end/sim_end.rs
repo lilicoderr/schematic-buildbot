@@ -35,7 +35,7 @@ impl EndGrid {
             if p.y >= GROUND - 4 && p.y <= s.top && r <= f64::from(s.radius) + 0.5 {
                 return Kind::Solid;
             }
-            if s.caged && s.cage().contains(&p) {
+            if s.caged && s.in_cage(p) {
                 return Kind::Solid;
             }
         }
@@ -194,10 +194,17 @@ impl Sim {
                 self.look = ((-dx).atan2(dz).to_degrees() as f32, 0.0);
                 if d > 0.05 {
                     let s = d.min(0.2) / d;
+                    let free = |s: &Sim, n: Vec3| {
+                        let c = cell(n);
+                        !s.solid(c) && !s.solid(BlockPos::new(c.x, c.y + 1, c.z))
+                    };
                     let n = Vec3::new(self.feet.x + dx * s, self.feet.y, self.feet.z + dz * s);
-                    let c = cell(n);
-                    if !self.solid(c) && !self.solid(BlockPos::new(c.x, c.y + 1, c.z)) {
-                        self.feet = n;
+                    // slide along an obstacle when the straight step is blocked
+                    for cand in [n, Vec3::new(n.x, n.y, self.feet.z), Vec3::new(self.feet.x, n.y, n.z)] {
+                        if free(self, cand) {
+                            self.feet = cand;
+                            break;
+                        }
                     }
                 }
             }
