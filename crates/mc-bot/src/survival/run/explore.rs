@@ -85,7 +85,12 @@ impl<B: Body> Run<B> {
             let done = match way {
                 Some(step) if seen.insert(step.to) => match self.do_move(&step) {
                     Ok(()) => true,
-                    Err(Fail::Soft(_)) => false,
+                    Err(Fail::Soft(why)) => {
+                        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                            self.say(format!("DIAG move to {:?} failed: {why}", step.to));
+                        }
+                        false
+                    }
                     Err(e) => return Err(e),
                 },
                 _ => false,
@@ -103,7 +108,10 @@ impl<B: Body> Run<B> {
                         let q = crate::world::BlockPos::new(ahead.x + dx, ahead.y + dy, ahead.z + dz);
                         if let Some(n) = body.block(q).filter(|n| super::structure::sign_of_people(n)) { signs.push((q.x, q.y, q.z, n)); }
                     } } }
-                    let note = format!("DIAG why {why:?} own {} signs {:?}", rules.own.len(), &signs[..signs.len().min(3)]);
+                    let listed: Vec<_> = moves(&|p| body.block(p), &self.gear(), (x, y, z)).iter().map(|m| (m.to, format!("{:?}", m.kind), m.digs.len())).collect();
+                    let head = body.block(crate::world::BlockPos::new(to.0, to.1 + 1, to.2));
+                    let head_safe = super::safety::safe_to_dig(&|p| body.block(p), &rules, crate::world::BlockPos::new(to.0, to.1 + 1, to.2));
+                    let note = format!("DIAG moves {listed:?} head {head:?} {head_safe} tools {:?}; why {why:?} own {} signs {:?}", self.gear().tools, rules.own.len(), &signs[..signs.len().min(3)]);
                     let name = body.block(ahead);
                     self.say(note);
                     self.say(format!("DIAG explore: no step from {:?} to {to:?}; block {name:?} safe_to_dig {safe}", (x, y, z)));

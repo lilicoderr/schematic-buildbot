@@ -68,10 +68,21 @@ impl<B: Body> Run<B> {
         if !torch_due(self.dark, self.body.count("torch")) {
             return;
         }
+        let before = self.body.count("torch");
+        // one try per stretch: a torch that cannot be placed must not stall every step
+        self.dark = 0;
         if let Ok(p) = self.body.place_nearby("torch") {
             // on record as its own, so it does not shield the rock around it from digging
             self.state.placed.insert((p.x, p.y, p.z));
-            self.dark = 0;
+        } else if self.body.count("torch") < before {
+            // placed, but the answer was lost: whatever torches are near are the bot's
+            let (x, y, z) = self.body.feet();
+            for (dx, dy, dz) in (-3..=3).flat_map(|a| (-1..=2).flat_map(move |b| (-3..=3).map(move |c| (a, b, c)))) {
+                let p = BlockPos::new(x + dx, y + dy, z + dz);
+                if self.body.block(p).is_some_and(|n| n.ends_with("torch")) {
+                    self.state.placed.insert((p.x, p.y, p.z));
+                }
+            }
         }
     }
 
