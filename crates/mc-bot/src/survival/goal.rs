@@ -16,6 +16,8 @@ pub enum Goal {
     DiamondGear,
     /// Everything for a portal and a safe visit: obsidian, fire, a pickaxe and an iron kit.
     NetherVisit,
+    /// A portal built by the cheapest obsidian route (`nether::obsidian::choose_route`).
+    NetherReady(crate::survival::nether::obsidian::Route),
     /// The materials of a blueprint.
     Build(BTreeMap<String, u32>),
 }
@@ -34,6 +36,7 @@ impl Goal {
             Goal::DiamondGear => kit("diamond"),
             Goal::NetherVisit => ["iron_helmet", "iron_chestplate", "iron_sword", "diamond_pickaxe", "flint_and_steel", "bucket"]
                 .iter().map(|n| (n.to_string(), 1)).chain([("obsidian".to_string(), 10), ("golden_helmet".to_string(), 1)]).collect(),
+            Goal::NetherReady(route) => return crate::survival::nether::obsidian::wanted_for(*route),
             Goal::Build(map) => return map.clone(),
         };
         list.into_iter().collect()
