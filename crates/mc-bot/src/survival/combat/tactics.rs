@@ -1,7 +1,9 @@
 //! The decision, made afresh every tick from what the bot can see.
 
+use super::deadend::is_dead_end;
 use super::dodge::{arrival, dodge_or_block, flight_ticks, Arrow, Evade, HOLD_AFTER};
 use super::escape::{nearest, retreat_path};
+use super::field::standable;
 use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS, FUSE_TICKS};
 use super::position::{approach, break_out, cover_from_archers, take_spot};
@@ -135,9 +137,21 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
 }
 
+/// A free, safe cell beside the bot, across the line to `from`.
+fn side_step(v: &View, from: Vec3) -> Option<crate::nav::Cell> {
+    let (dx, dz) = (from.x - v.feet.x, from.z - v.feet.z);
+    let l = dx.hypot(dz).max(1e-9);
+    let (px, pz) = (-dz / l, dx / l);
+    let here = feet_cell(v.feet);
+    [1.0, -1.0]
+        .iter()
+        .map(|s| feet_cell(Vec3::new(v.feet.x + px * s, v.feet.y, v.feet.z + pz * s)))
+        .find(|c| *c != here && standable(v.grid, *c) && !is_dead_end(v.grid, *c))
+}
+
 /// Bring the arrow timers up to date and judge them: where the nearest arrow comes from, what to
-/// do about it (the shield only: arrows are blocked, never walked out of).
-fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>) {
+/// do about it, and the cell to sidestep into.
+fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>, Option<crate::nav::Cell>) {
     mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
     mem.arrow = mem.arrow.and_then(|(t, p)| (t > 1).then_some((t - 1, p)));
     let mut list: Vec<(Arrow, Vec3)> = Vec::new();
@@ -155,8 +169,9 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>) {
     }
     list.sort_by_key(|l| l.0.arrival);
     let from = list.first().map(|l| l.1);
+    let side = from.and_then(|p| side_step(v, p));
     let arrows: Vec<Arrow> = list.iter().map(|l| l.0).collect();
-    let mut verdict = dodge_or_block(&arrows, v.me.shield);
+    let mut verdict = dodge_or_block(&arrows, side.is_some(), v.me.shield);
     // several archers cannot be timed one by one: the shield is up from the first draw, and
     // `archery` closes in behind it
     let archers = archers_on(v, v.feet);
@@ -170,17 +185,18 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>) {
         let hold = (arrows[0].arrival.max(0) + HOLD_AFTER) as u32;
         mem.arrow_hold = mem.arrow_hold.max(hold);
     }
-    (verdict, from)
+    (verdict, from, side)
 }
 
 /// Out of the arrow's line, or the shield up just before it lands and a little after.
-fn evade(v: &View, mem: &Memory, verdict: Evade, from: Option<Vec3>) -> Option<Decision> {
+fn evade(v: &View, mem: &Memory, verdict: Evade, from: Option<Vec3>, side: Option<crate::nav::Cell>) -> Option<Decision> {
     if archers_on(v, v.feet).len() >= 2 {
         return None;
     }
     let from = from.or_else(|| archers_on(v, v.feet).first().map(|a| a.pos))?;
     let face = Vec3::new(from.x, from.y + 1.0, from.z);
     match verdict {
+        Evade::Dodge => Some(Decision::Move { path: vec![feet_cell(v.feet), side?], face: Some(face), sprint: false, why: Why::Cover }),
         Evade::Block => Some(Decision::Block { face, path: Vec::new() }),
         _ if mem.arrow_hold > 0 && v.me.shield => Some(Decision::Block { face, path: Vec::new() }),
         _ => None,
@@ -241,7 +257,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         *mem = Memory::default();
         return super::special::decide_special(v).unwrap_or(Decision::Done);
     };
-    let (verdict, from) = track_arrows(v, mem);
+    let (verdict, from, side) = track_arrows(v, mem);
     if let Some(d) = guard(v, mem, &targets) {
         mem.spot = None;
         return d;
@@ -250,7 +266,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         mem.spot = None;
         return d;
     }
-    if let Some(d) = evade(v, mem, verdict, from) {
+    if let Some(d) = evade(v, mem, verdict, from, side) {
         return d;
     }
     if let Some(d) = super::shelter::step(v, mem) {
