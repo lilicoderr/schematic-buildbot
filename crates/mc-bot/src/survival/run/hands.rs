@@ -24,6 +24,9 @@ pub(super) fn sorted<T>(h: &Hands, result: io::Result<T>) -> Res<T> {
 }
 
 impl Body for Hands {
+    fn strong(&mut self) -> Option<&mut dyn crate::survival::stronghold::body::StrongBody> {
+        Some(self)
+    }
     fn feet(&self) -> Cell {
         self.cell()
     }

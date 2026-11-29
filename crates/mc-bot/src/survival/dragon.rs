@@ -42,14 +42,20 @@ pub fn ender_pearls<B: Body>(_run: &mut Run<B>, _n: u32) -> Outcome {
 }
 
 /// Stage 4: craft `n` eyes of ender from rods and pearls. Owner: `survival/stronghold/*`.
-pub fn eyes_of_ender<B: Body>(_run: &mut Run<B>, _n: u32) -> Outcome {
-    pending("EyesOfEnder", "survival/stronghold")
+pub fn eyes_of_ender<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
+    match run.body.strong() {
+        Some(body) => crate::survival::stronghold::run::eyes_outcome(body, n),
+        None => Outcome::NotImplemented("EyesOfEnder (this body has no stronghold actions)".into()),
+    }
 }
 
 /// Stage 4: triangulate, travel, dig down and stand in the portal room.
 /// Owner: `survival/stronghold/*`.
-pub fn stronghold_portal<B: Body>(_run: &mut Run<B>) -> Outcome {
-    pending("StrongholdPortal", "survival/stronghold")
+pub fn stronghold_portal<B: Body>(run: &mut Run<B>) -> Outcome {
+    match run.body.strong() {
+        Some(body) => crate::survival::stronghold::run::portal_outcome(body, &Default::default()),
+        None => Outcome::NotImplemented("StrongholdPortal (this body has no stronghold actions)".into()),
+    }
 }
 
 /// Stages 5-6: fill the frame, enter the End, kill the dragon. Owner: `survival/end/*`.
