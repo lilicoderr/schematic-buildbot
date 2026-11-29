@@ -99,12 +99,3 @@ fn a_mob_in_the_wall_cell_is_knocked_back_then_the_block_goes_in() {
     let crowd: Vec<Hostile> = (0..4).map(|i| Hostile::new(i, ZOMBIE, Vec3::new(1.5 + 0.3 * f64::from(i), 64.0, 0.5)).unwrap()).collect();
     assert_eq!(place_or_push(&view(&g, &crowd, true), at), None, "too many mobs: pushing is pointless");
 }
-
-#[test]
-fn debug_trace_five_skeletons_two_zombies() {
-    let mobs = [(ZOMBIE, 7.5, 1.5), (ZOMBIE, -6.5, -2.5), (SKELETON, 11.5, 0.5), (SKELETON, -9.5, 2.5), (SKELETON, 1.5, 13.5), (SKELETON, 0.5, -10.5), (SKELETON, 8.5, 9.5)];
-    let mut sim = Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), &mobs);
-    sim.trace = true;
-    let r = sim.run(300);
-    panic!("TRACEEND {r:?}");
-}

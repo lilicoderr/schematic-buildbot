@@ -39,7 +39,7 @@ pub fn surrounded(v: &View) -> bool {
             v.grid.kind(p).is_solid() || v.mobs.iter().any(|m| melee(m) && m.pos.horiz_dist(cell_feet((p.x, p.y, p.z))) < 1.0)
         })
         .count();
-    shut >= 3 && near(CLOSE + 0.5) >= 2
+    shut >= 3 && near(CLOSE + 1.0) >= RING
 }
 
 /// A walk of up to `LEN` cells along `d` (a staircase for the diagonals).
