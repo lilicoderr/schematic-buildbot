@@ -17,7 +17,7 @@ pub fn rebuild_secs(name: &str) -> f64 {
 
 /// Is walking `distance` blocks back and picking the station up cheaper than making another?
 pub fn worth_reclaiming(name: &str, distance: i32) -> bool {
-    f64::from(distance.max(0)) / WALK * 2.0 + BREAK_AND_PICK_UP < rebuild_secs(name)
+    rebuild_secs(name).is_finite() && f64::from(distance.max(0)) / WALK * 2.0 + BREAK_AND_PICK_UP < rebuild_secs(name)
 }
 
 #[cfg(test)]
