@@ -1,0 +1,89 @@
+//! What the loop needs from a player: the world it sees and the actions it can take. The real
+//! implementation wraps the action layer (`survival::act`); tests use a synthetic world.
+
+use crate::nav::Cell;
+use crate::survival::plan::Inventory;
+use crate::world::BlockPos;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fail {
+    /// This attempt failed; another target or a retry may work.
+    Soft(String),
+    /// The bot died.
+    Died,
+    /// The connection is gone or the user stopped the run: save and leave.
+    Lost(String),
+}
+
+impl std::fmt::Display for Fail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Fail::Soft(s) | Fail::Lost(s) => f.write_str(s),
+            Fail::Died => f.write_str("died"),
+        }
+    }
+}
+
+pub type Res<T> = Result<T, Fail>;
+
+pub fn soft<T>(why: impl Into<String>) -> Res<T> {
+    Err(Fail::Soft(why.into()))
+}
+
+/// One crafting job: grid rows of item names ("" is a hole).
+#[derive(Debug, Clone)]
+pub struct CraftJob {
+    pub rows: Vec<Vec<String>>,
+    pub output: String,
+    pub times: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct SmeltJob {
+    pub input: String,
+    pub output: String,
+    pub count: u32,
+    pub fuel: String,
+    pub fuel_count: u32,
+}
+
+pub trait Body {
+    fn feet(&self) -> Cell;
+    /// Block name at `p`; `None` while the chunk is not loaded.
+    fn block(&self, p: BlockPos) -> Option<&'static str>;
+    /// The carried items, tools with their remaining durability.
+    fn carried(&self) -> Inventory;
+    fn free_slots(&self) -> usize;
+    fn food(&self) -> i32;
+
+    /// Move to a neighbouring cell whose way is already clear (walk, jump one up, drop <= 3).
+    fn step(&mut self, to: Cell) -> Res<()>;
+    /// Break a block in reach with the best tool held.
+    fn dig(&mut self, p: BlockPos) -> Res<()>;
+    /// Whether `p` can be clicked from where the bot stands.
+    fn can_reach(&self, p: BlockPos) -> bool;
+    /// Put `item` under the cell next to the bot and keep standing (bridging).
+    fn bridge(&mut self, item: &str, floor: BlockPos) -> Res<()>;
+    /// Jump and put `item` under the own feet: the bot ends one block higher.
+    fn pillar(&mut self, item: &str) -> Res<()>;
+    /// Place `item` somewhere next to the bot.
+    fn place_nearby(&mut self, item: &str) -> Res<BlockPos>;
+    /// Walk to drops of `items` (all if empty) within `radius` and pick them up.
+    fn collect(&mut self, items: &[&str], radius: f64) -> Res<()>;
+    fn craft(&mut self, job: &CraftJob, table: Option<BlockPos>) -> Res<()>;
+    fn smelt(&mut self, furnace: BlockPos, job: &SmeltJob) -> Res<()>;
+    /// Move up to `count` of each item into the chest; returns what was moved.
+    fn deposit(&mut self, chest: BlockPos, items: &[(String, u32)]) -> Res<Vec<(String, u32)>>;
+    fn withdraw(&mut self, chest: BlockPos, item: &str, count: u32) -> Res<u32>;
+    fn eat(&mut self) -> Res<()>;
+    /// Come back after [`Fail::Died`].
+    fn respawn(&mut self) -> Res<()>;
+    /// Let time pass while answering the server.
+    fn rest(&mut self, millis: u64) -> Res<()>;
+
+    fn count(&self, item: &str) -> u32 {
+        let inv = self.carried();
+        let tools = inv.tools.iter().filter(|t| t.0 == item).count() as u32;
+        inv.items.get(item).copied().unwrap_or(0) + tools
+    }
+}

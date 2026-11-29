@@ -1,0 +1,98 @@
+//! The loop: plan from what is carried and stored, do the first task, plan again. Planning
+//! anew each time is what handles broken tools, lost items, lucky finds and restarts.
+
+use super::body::{Body, Fail, Res};
+use super::ctx::Run;
+use super::explore::Explorer;
+use super::replan::{kind, leftover};
+use super::task::{needed, next_task};
+use super::wood::Woods;
+use std::collections::BTreeMap;
+
+/// Failures of the same task before the bot moves elsewhere, and before it gives up.
+const MOVE_ON: u32 = 3;
+const GIVE_UP: u32 = 8;
+const MAX_ROUNDS: u32 = 5000;
+
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    /// Every material is carried or in the bot's chests.
+    Done,
+    /// What is left needs a person (or another dimension).
+    NeedsPerson(Vec<String>),
+    Stuck(String),
+    /// Stopped with the state saved: connection lost, time limit or stop request.
+    Interrupted(String),
+}
+
+impl<B: Body> Run<B> {
+    pub fn run(&mut self, wanted: &BTreeMap<String, u32>) -> Outcome {
+        self.woods = Woods::for_wanted(wanted);
+        match self.rounds(wanted) {
+            Ok(outcome) => outcome,
+            Err(e) => {
+                self.state.save();
+                Outcome::Interrupted(e.to_string())
+            }
+        }
+    }
+
+    fn rounds(&mut self, wanted: &BTreeMap<String, u32>) -> Res<Outcome> {
+        let mut explorer = Explorer::default();
+        let mut failures: BTreeMap<String, u32> = BTreeMap::new();
+        self.recover_drops()?;
+        let mut last = String::new();
+        for _ in 0..MAX_ROUNDS {
+            self.state.save();
+            let todo = self.current_plan(wanted);
+            let Some(task) = next_task(&todo) else { return Ok(leftover(&todo)) };
+            let (item, count) = task.action.output();
+            let key = format!("{}:{item}", kind(&task.action));
+            let label = format!("{} {count} x {item}", kind(&task.action));
+            if label != last {
+                self.say(format!("[{} tasks left] {label}", todo.tasks.len()));
+                last = label;
+            }
+            let done = self.upkeep().and_then(|_| self.execute(task, &mut explorer));
+            let why = match done {
+                Ok(()) => {
+                    failures.remove(&key);
+                    continue;
+                }
+                Err(Fail::Died) => {
+                    self.recover()?;
+                    continue;
+                }
+                Err(Fail::Soft(why)) => why,
+                Err(lost) => return Err(lost),
+            };
+            self.say(format!("{key}: {why}"));
+            if why == "inventory full" {
+                match self.make_room(&needed(&todo)) {
+                    Ok(()) => continue,
+                    Err(Fail::Soft(w)) => self.say(w),
+                    Err(Fail::Died) => self.recover()?,
+                    Err(e) => return Err(e),
+                }
+            }
+            if why == "the tool is gone" {
+                continue;
+            }
+            let n = failures.entry(key.clone()).or_default();
+            *n += 1;
+            if *n >= GIVE_UP {
+                return Ok(Outcome::Stuck(format!("{key}: {why}")));
+            }
+            if *n >= MOVE_ON {
+                match self.explore_surface(&mut explorer) {
+                    Ok(()) | Err(Fail::Soft(_)) => {}
+                    Err(Fail::Died) => self.recover()?,
+                    Err(e) => return Err(e),
+                }
+            } else {
+                self.body.rest(1000)?;
+            }
+        }
+        Ok(Outcome::Stuck("too many rounds".into()))
+    }
+}

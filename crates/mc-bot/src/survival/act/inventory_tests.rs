@@ -63,3 +63,10 @@ fn furnace_data() {
     inv.on_data(&mut b).unwrap();
     assert_eq!(inv.window().data[2], 150);
 }
+
+#[test]
+fn a_short_player_window_is_refused() {
+    let mut inv = Inventory::default();
+    assert!(inv.on_content(&mut content_packet(0, 3, 0, (7, 5))).is_none());
+    assert_eq!((inv.player.slots.len(), inv.count(7)), (PLAYER_SLOTS, 0));
+}

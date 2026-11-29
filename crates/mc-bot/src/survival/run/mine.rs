@@ -1,0 +1,54 @@
+//! Breaking one source block: pick the cheapest to get at, go there, dig, pick up.
+
+use super::body::{soft, Body, Fail, Res};
+use super::ctx::Run;
+use super::find::{targets, work_cells};
+use super::gather::{Quarry, DROPS};
+use super::path::NEAR;
+use std::collections::HashSet;
+
+impl<B: Body> Run<B> {
+    /// Break one source block and pick up what it drops; `false` when none is in sight.
+    pub(super) fn mine_one(&mut self, quarry: &Quarry, banned: &mut HashSet<crate::world::BlockPos>) -> Res<bool> {
+        let rules = self.rules();
+        let (found, cells) = {
+            let body = &self.body;
+            let view = |p| body.block(p);
+            let found = targets(&view, &rules, body.feet(), &quarry.blocks, banned);
+            let cells = work_cells(&view, &found);
+            (found, cells)
+        };
+        if found.is_empty() {
+            return Ok(false);
+        }
+        let goal = |c| cells.contains_key(&c);
+        let near = |c: (i32, i32, i32)| {
+            let d = found.iter().map(|t| (t.x - c.0).abs() + (t.y - c.1).abs() + (t.z - c.2).abs()).min();
+            d.map_or(0, |d| (d - 4).max(0) as u32 * 8)
+        };
+        let Some(way) = self.plan_way(&goal, &near, &HashSet::new(), NEAR) else {
+            banned.extend(found);
+            return soft("no safe way to any of those in sight");
+        };
+        let end = way.last().map_or_else(|| self.body.feet(), |m| m.to);
+        let target = cells[&end];
+        if let Err(e) = self.go(&|_, c| c == end, &near) {
+            banned.insert(target);
+            return Err(e);
+        }
+        // the way itself may have taken the target
+        if !self.body.block(target).is_some_and(|n| quarry.blocks.contains(&n)) {
+            return Ok(true);
+        }
+        let dug = if self.body.can_reach(target) { self.body.dig(target) } else { soft("it cannot be seen from here") };
+        if dug.is_err() {
+            banned.insert(target);
+        }
+        dug?;
+        self.forget_placed(target);
+        match self.body.collect(&quarry.items, DROPS) {
+            Ok(()) | Err(Fail::Soft(_)) => Ok(true),
+            Err(e) => Err(e),
+        }
+    }
+}
