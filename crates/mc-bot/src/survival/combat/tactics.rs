@@ -3,8 +3,9 @@
 use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind};
-use super::position::{approach, cover_from_archers, take_spot};
+use super::position::{approach, break_out, cover_from_archers, take_spot};
 use super::sight::{hit_point, mob_sees};
+use super::spot::{backed, choose};
 use super::survive::{archers_on, blast, eat, flee};
 use super::threat::{estimate, priority, Verdict};
 use super::view::{Decision, Memory, View, Why};
@@ -14,6 +15,13 @@ use crate::nav::feet_cell;
 pub const ENGAGE: f64 = 24.0;
 /// A creeper starts to swell inside 3 blocks; the bot stays outside this.
 const CREEPER_STANDOFF: f64 = 3.15;
+/// A creeper this close gets the whole attention.
+const CREEPER_CLOSE: f64 = 6.0;
+const CROWD_CLOSE: f64 = 4.0;
+/// Decisions of taking cover before the bot goes after the archers anyway.
+const COVER_PATIENCE: u32 = 80;
+/// The same for running out of a ring: after this, they are fought where they are.
+const RING_PATIENCE: u32 = 100;
 
 /// The mobs of the fight, most urgent first.
 pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
@@ -27,19 +35,21 @@ pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
     out.into_iter().map(|p| p.1).collect()
 }
 
-/// The most urgent mob that may legally and safely be hit right now.
+/// The most urgent kind of mob that may legally and safely be hit right now; of that kind, the
+/// most wounded one in reach, because only a kill thins a crowd.
 fn strike(v: &View, targets: &[&Hostile]) -> Option<Decision> {
     if !v.charged() {
         return None;
     }
-    targets.iter().find_map(|m| {
-        if v.sweeping && !sweep_safe(m.pos, v.bystanders) {
-            return None;
-        }
-        let aim = hit_point(v.grid, v.feet, m)?;
-        // a sprinting hit throws a creeper back out of its swelling range
-        Some(Decision::Strike { id: m.id(), aim, sprint: m.kind() == MobKind::Creeper })
-    })
+    let hittable: Vec<(&Hostile, crate::world::Vec3)> = targets
+        .iter()
+        .filter(|m| !v.sweeping || sweep_safe(m.pos, v.bystanders))
+        .filter_map(|m| hit_point(v.grid, v.feet, m).map(|aim| (*m, aim)))
+        .collect();
+    let kind = hittable.first()?.0.kind();
+    let (m, aim) = hittable.into_iter().filter(|h| h.0.kind() == kind).min_by(|a, b| a.0.health.total_cmp(&b.0.health))?;
+    // a sprinting hit throws a creeper back out of its swelling range
+    Some(Decision::Strike { id: m.id(), aim, sprint: kind == MobKind::Creeper })
 }
 
 fn back_off(v: &View, face: &Hostile, steps: u32) -> Option<Decision> {
@@ -59,6 +69,12 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
             return Decision::Block { face: c.center(), path: Vec::new() };
         }
     }
+    // waiting with a wall behind leaves no room to back away
+    if d < 9.0 && backed(v.grid, feet_cell(v.feet), std::slice::from_ref(c)) {
+        if let Some(path) = choose(v.grid, feet_cell(v.feet), v.mobs, 10).filter(|p| p.len() > 1) {
+            return Decision::Move { path, face: Some(c.center()), sprint: false, why: Why::Kite };
+        }
+    }
     if v.charged() && d > 4.2 {
         if let Some(path) = approach(v, c) {
             return Decision::Move { path, face: None, sprint: false, why: Why::Approach };
@@ -75,9 +91,11 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     if pressed {
         return None;
     }
-    if archers.len() >= 2 {
+    // ducking in and out forever never ends the fight: out of patience, close in behind the shield
+    if archers.len() >= 2 && mem.cover_ticks < COVER_PATIENCE {
         if let Some(path) = cover_from_archers(v) {
             mem.spot = None;
+            mem.cover_ticks += 1;
             return Some(if v.me.shield && first.drawing {
                 Decision::Block { face: first.center(), path }
             } else {
@@ -110,18 +128,28 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         return d;
     }
     if let Some(d) = strike(v, &targets) {
+        (mem.cover_ticks, mem.ring_ticks) = (0, 0);
         return d;
     }
     if let Some(d) = archery(v, mem) {
         return d;
     }
-    if top.kind() == MobKind::Creeper {
+    // a creeper still some way off must not make the bot ignore the mobs already on it
+    let others_close = targets.iter().any(|m| m.kind() != MobKind::Creeper && v.feet.dist(m.pos) < CROWD_CLOSE);
+    if top.kind() == MobKind::Creeper && (v.feet.horiz_dist(top.pos) < CREEPER_CLOSE || !others_close) {
         return creeper(v, top);
     }
     let from = feet_cell(v.feet);
     let crowd = targets.iter().filter(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 12.0).count();
     let careful = estimate(v.me, v.mobs, v.feet) == Verdict::Careful;
     let defend = crowd >= 2 || (careful && crowd >= 1);
+    if defend && mem.ring_ticks < RING_PATIENCE {
+        if let Some(path) = break_out(v) {
+            mem.spot = None;
+            mem.ring_ticks += 1;
+            return Decision::Move { path, face: None, sprint: true, why: Why::Kite };
+        }
+    }
     // too close with the weapon still charging: shield up, or step back without one
     if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, 0.9)) {
         if v.me.shield {
