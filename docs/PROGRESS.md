@@ -366,3 +366,23 @@ Live test (disposable 1.21.1 server only: never the owner's server with players,
 4. Still without a live harness: bridging, lava scooping, Nether gathering and pickup. Test them on a creative-built
    lava ravine before any use; for the bridge confirm the sneaking edge position (0.75 from the block centre) does
    not fall off and that the server accepts the side-face clicks.
+
+## Multi-bot (`--bots 2..4`): survey and `--origin` checks added, NOT verified live
+
+The final multi-bot code has only been tested by CI (unit tests, joint simulator, mock servers in
+`tests/multi_mock.rs`). It has not been run against a real server. Code: `crates/mc-bot/src/multi/`.
+`undo` refuses `--bots` plans (nothing removed). The unfinished-sibling refusal (other transform or origin) does not
+see `--bots` builds.
+
+Live test to run (vanilla 1.21.1 test server above, fresh flat world, op or creative for BuildBot1..4):
+
+1. `build-bot build <cottage or factory-small> 127.0.0.1:25566 --bots 2 --state-dir <empty dir>` without `--force`.
+   Expect "site survey: clear", both bots finish; compare with `tools/verify_rcon.py`; surroundings all air.
+2. Repeat on a fresh world with `--bots 4`. Watch the server log for kicks, "moved too quickly", "moved wrongly".
+3. Run again with `--fresh` over the finished build: it must refuse, place nothing, keep the saved progress files.
+4. Put one foreign block in each strip: all must be listed and nothing placed. With `--force` it builds.
+5. `--origin x,y,z` with a wrong y, then more than 128 blocks away: both refused. Then a valid one, also with
+   `--rotate 90` and `--mirror x`.
+6. Kill the process near 40%, run the same command: it resumes without a survey refusal and finishes exactly.
+7. A site far enough that planning or waiting takes over 30 s: no bot may time out while waiting for the others.
+8. `build-bot undo <state dir>/.../bots2/phase1-bot0.bbplan host:port`: refuses, removes nothing.

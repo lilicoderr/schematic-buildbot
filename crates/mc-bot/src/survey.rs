@@ -82,8 +82,14 @@ fn passed(from: Cell, to: Cell) -> Vec<Cell> {
 /// The cells of `plan` moved by `off`. On a resume, `saved` is the last saved step of the earlier
 /// run and `extras` the scaffold it left outside the plan.
 pub fn area(plan: &Plan, off: Offset, saved: Option<usize>, extras: &[Cell]) -> Result<Area, String> {
+    area_after(plan, off, saved, extras, &[])
+}
+
+/// [`area`] of a plan that starts with `prebuilt` standing (a later phase of a cooperative build).
+pub fn area_after(plan: &Plan, off: Offset, saved: Option<usize>, extras: &[Cell], prebuilt: &[(BlockPos, String)]) -> Result<Area, String> {
     let ground = plan.header.origin.1;
     let mut world = World::new(ground, plan.header.start);
+    world.preload(prebuilt);
     let mut used: HashSet<BlockPos> = HashSet::new();
     let mut ours: HashMap<BlockPos, HashSet<String>> = HashMap::new();
     let at = |c: Cell| {
@@ -127,6 +133,19 @@ pub fn area(plan: &Plan, off: Offset, saved: Option<usize>, extras: &[Cell]) -> 
 }
 
 impl Area {
+    /// Add what `other` needs (another part of a cooperative build, at the same offset).
+    pub fn merge(&mut self, other: Area) {
+        self.used.extend(other.used);
+        let (a, b) = (self.lo, other.lo);
+        self.lo = BlockPos::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
+        let (a, b) = (self.hi, other.hi);
+        self.hi = BlockPos::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z));
+        self.ground_y = self.ground_y.min(other.ground_y);
+        for (cell, names) in other.ours {
+            self.ours.entry(cell).or_default().extend(names);
+        }
+    }
+
     /// Every chunk column the survey reads.
     pub fn chunks(&self) -> BTreeSet<(i32, i32)> {
         let mut out = BTreeSet::new();
@@ -161,10 +180,18 @@ pub struct Survey {
 
 /// Survey `area`; `block_at` gives name and properties, `None` for an unloaded chunk.
 pub fn survey(area: &Area, block_at: &dyn Fn(BlockPos) -> Option<(String, Props)>) -> Survey {
+    survey_where(area, block_at, &|_, _| true)
+}
+
+/// [`survey`] of the columns (x, z) `mine` accepts only.
+pub fn survey_where(area: &Area, block_at: &dyn Fn(BlockPos) -> Option<(String, Props)>, mine: &dyn Fn(i32, i32) -> bool) -> Survey {
     let mut out = Survey::default();
     for y in area.ground_y..=area.hi.y + MARGIN {
         for z in area.lo.z - MARGIN..=area.hi.z + MARGIN {
             for x in area.lo.x - MARGIN..=area.hi.x + MARGIN {
+                if !mine(x, z) {
+                    continue;
+                }
                 let pos = BlockPos::new(x, y, z);
                 let Some((name, props)) = block_at(pos) else {
                     out.unknown += 1;
@@ -188,7 +215,7 @@ pub fn survey(area: &Area, block_at: &dyn Fn(BlockPos) -> Option<(String, Props)
         }
     }
     for z in area.lo.z..=area.hi.z {
-        for x in area.lo.x..=area.hi.x {
+        for x in (area.lo.x..=area.hi.x).filter(|&x| mine(x, z)) {
             let pos = BlockPos::new(x, area.ground_y - 1, z);
             match block_at(pos) {
                 Some((name, props)) if !crate::sim_rules::full_top(&name, &props) => out.no_ground.push(Found { pos, block: name }),
@@ -220,6 +247,15 @@ fn section(out: &mut Vec<String>, title: String, list: &[Found]) {
 }
 
 impl Survey {
+    /// Add the findings about other columns.
+    pub fn merge(&mut self, other: Survey) {
+        self.collisions.extend(other.collisions);
+        self.nearby.extend(other.nearby);
+        self.no_ground.extend(other.no_ground);
+        self.unknown += other.unknown;
+        self.keep.extend(other.keep);
+    }
+
     pub fn is_clear(&self) -> bool {
         self.collisions.is_empty() && self.nearby.is_empty() && self.no_ground.is_empty() && self.unknown == 0
     }

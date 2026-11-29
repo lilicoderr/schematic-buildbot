@@ -112,11 +112,6 @@ fn bots_refuse_what_they_cannot_check() {
     let dir = Dir::new("bots");
     let (ok, out) = dir.build("127.0.0.1:1", &["--bots", "9"]);
     assert!(!ok && out.contains("--bots must be 1 to 4"), "{out}");
-    let (l, addr) = listen();
-    let server = thread::spawn(move || status(&l));
-    let (ok, out) = dir.build(&addr, &["--bots", "2"]);
-    server.join().unwrap();
-    assert!(!ok && out.contains("does not run the site survey"), "{out}");
     // undo says it cannot take a part plan down, before connecting
     std::fs::write(dir.0.join("multi.txt"), "").unwrap();
     assert!(dir.run(&["slice", "shape.txt", "-o", "part.bbplan"]).0);

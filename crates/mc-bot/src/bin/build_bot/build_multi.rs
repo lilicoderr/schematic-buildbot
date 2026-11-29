@@ -11,12 +11,13 @@ use mc_bot::{guard, tr};
 const PLAN_ORIGIN: (i32, i32, i32) = (2, 64, 2);
 
 fn plan(args: &Args, schem: &Schematic, version: &Version, dir: &std::path::Path) -> Result<MultiPlan, String> {
-    if dir.join("multi.txt").exists() {
+    if !args.fresh && dir.join("multi.txt").exists() {
         return files::load(dir);
     }
     println!("{}", tr!("planning {} blocks for {} bots...", "{}블록을 봇 {}대용으로 계획 중...", schem.blocks.len(), args.bots));
     let multi = partition::partition(schem, PLAN_ORIGIN, version.protocol, args.bots, &mut |m| eprintln!("{m}"))?;
-    if !args.dry_run {
+    // with --fresh the runner saves it, once the site survey has let the build start
+    if !args.dry_run && !args.fresh {
         files::save(&multi, dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     Ok(multi)
@@ -25,31 +26,17 @@ fn plan(args: &Args, schem: &Schematic, version: &Version, dir: &std::path::Path
 pub fn build_multi(args: &Args, schem: &Schematic, version: &'static Version, job: &Job) -> Result<(), String> {
     let dir = job.dir.join(format!("bots{}", args.bots));
     let done = dir.join("done");
-    if args.fresh && !args.dry_run {
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-    if done.exists() && !args.dry_run {
+    if done.exists() && !args.dry_run && !args.fresh {
         println!("{}", tr!("this build already finished ({}). Add --fresh to build it again.", "이미 완료한 건축입니다 ({}). 다시 지으려면 --fresh 를 붙이세요.", dir.display()));
         return Ok(());
     }
-    if !args.dry_run {
-        // the cooperative runner reads no chunk data, so it cannot see what is in the way
-        if !args.force {
-            return Err(tr!(
-                "--bots does not run the site survey, so nothing was built.
-  -> Run without --bots (the survey runs), or check the site yourself and add --force.",
-                "--bots 는 부지 조사를 하지 않으므로 건축하지 않았습니다.
-  -> --bots 없이 실행하거나(부지 조사 실행), 부지를 직접 확인한 뒤 --force 를 붙이세요."
-            ));
-        }
-        if job.progress().exists() && !args.fresh {
-            return Err(tr!(
-                "a one-bot build of this schematic is unfinished here.
+    if !args.dry_run && !args.fresh && job.progress().exists() {
+        return Err(tr!(
+            "a one-bot build of this schematic is unfinished here.
   -> Run the same command without --bots to resume it (or undo it first).",
-                "이 설계도의 봇 1대 건축이 끝나지 않았습니다.
+            "이 설계도의 봇 1대 건축이 끝나지 않았습니다.
   -> --bots 없이 같은 명령으로 이어서 짓거나 먼저 undo 하세요."
-            ));
-        }
+        ));
     }
     guard::lower_priority();
     let multi = plan(args, schem, version, &dir)?;
@@ -81,8 +68,13 @@ pub fn build_multi(args: &Args, schem: &Schematic, version: &'static Version, jo
         wait_creative: args.wait_creative,
         state_dir: dir.clone(),
         origin: args.origin,
+        fresh: args.fresh,
+        force: args.force,
     };
     let out = runner::run(&multi, &cfg)?;
+    if let Some(why) = out.refused {
+        return Err(why);
+    }
     for (phase, bot, r) in &out.reports {
         println!("  phase {} bot {}: {} placed, {} repaired, {} missing, {} differing, {:.0} s", phase + 1, bot + 1, r.placed, r.repaired, r.missing.len(), r.differs.len(), r.elapsed.as_secs_f64());
     }
