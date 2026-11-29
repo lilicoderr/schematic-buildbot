@@ -37,8 +37,8 @@ pub fn blaze_rods<B: Body>(_run: &mut Run<B>, _n: u32) -> Outcome {
 
 /// Stage 3: `n` ender pearls (piglin bartering first, endermen as backup).
 /// Owner: `nether/barter.rs`.
-pub fn ender_pearls<B: Body>(_run: &mut Run<B>, _n: u32) -> Outcome {
-    pending("EnderPearls", "nether/barter.rs")
+pub fn ender_pearls<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
+    crate::survival::run::endermen_live::get_pearls(run, n)
 }
 
 /// Stage 4: craft `n` eyes of ender from rods and pearls. Owner: `survival/stronghold/*`.

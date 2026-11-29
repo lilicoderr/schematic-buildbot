@@ -151,3 +151,27 @@ fn refuses_weak_rainy_coverless_and_empty_nights() {
     let mut m = Mock { seen: vec![], ..mock() };
     assert!(hunt(&mut m, 1).is_err() && m.explored > 5);
 }
+
+#[test]
+fn a_tunnel_into_a_hillside_ends_in_cover() {
+    // solid hill: everything at x >= 1, floor everywhere at y 63, roof of rock above
+    let solid = |c: (i32, i32, i32)| c.1 <= 63 || c.0 >= 1;
+    let dry = |_| false;
+    let ok = |_| true;
+    let plan = tunnel_plan(&solid, &dry, &ok, (0, 64, 0)).unwrap();
+    assert_eq!(plan.stand, (2, 64, 0));
+    assert_eq!(plan.dig.len(), 4);
+    assert_eq!(plan.steps, vec![(1, 64, 0), (2, 64, 0)]);
+    // gravel will not do
+    assert!(tunnel_plan(&solid, &dry, &|c| c.0 != 1, (0, 64, 0)).is_none());
+    // open ground: nothing to dig into
+    assert!(tunnel_plan(&|c: (i32, i32, i32)| c.1 <= 63, &dry, &ok, (0, 64, 0)).is_none());
+}
+
+#[test]
+fn a_warped_forest_is_found_by_its_nylium() {
+    let block = |c: (i32, i32, i32)| if c == (16, 40, 8) { Some("warped_nylium") } else { Some("netherrack") };
+    assert_eq!(warped_clue(&block, (0, 40, 0), 24, 48, 30), Some((16, 40, 8)));
+    assert_eq!(warped_clue(&block, (0, 40, 0), 8, 48, 30), None);
+    assert!(is_warped("warped_stem") && !is_warped("crimson_stem"));
+}

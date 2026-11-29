@@ -209,3 +209,57 @@ pub fn choose_source(pearls: u32, o: &Options) -> Option<Source> {
         (None, None) => None,
     }
 }
+
+/// A tunnel dug into a hillside that ends in cover: the cells to break in the order they are
+/// broken (foot and head of each step) and the cell to stand in at the end.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tunnel {
+    pub dig: Vec<Cell>,
+    pub stand: Cell,
+    pub steps: Vec<Cell>,
+}
+
+/// A two-deep, two-high tunnel from `at` in some horizontal direction through ground that is
+/// `diggable` (solid, not falling, nothing liquid behind) and ends in [`is_cover`].
+pub fn tunnel_plan(solid: &dyn Fn(Cell) -> bool, water: &dyn Fn(Cell) -> bool, diggable: &dyn Fn(Cell) -> bool, at: Cell) -> Option<Tunnel> {
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let cell = |d: i32, dy: i32| (at.0 + dx * d, at.1 + dy, at.2 + dz * d);
+        let dig: Vec<Cell> = (1..=2).flat_map(|d| [cell(d, 0), cell(d, 1)]).collect();
+        if !dig.iter().all(|c| solid(*c) && diggable(*c)) || !solid(cell(3, 0)) || !solid(cell(3, 1)) {
+            continue;
+        }
+        let dug = |c: Cell| solid(c) && !dig.contains(&c);
+        if is_cover(&dug, water, cell(2, 0)) {
+            return Some(Tunnel { stand: cell(2, 0), steps: vec![cell(1, 0), cell(2, 0)], dig });
+        }
+    }
+    None
+}
+
+/// Blocks whose presence says "warped forest" (a Nether biome with the densest endermen).
+pub const WARPED: [&str; 4] = ["warped_nylium", "warped_wart_block", "warped_stem", "warped_fungus"];
+
+pub fn is_warped(name: &str) -> bool {
+    WARPED.contains(&name)
+}
+
+/// The nearest warped-forest block in a coarse sample (every fourth column, `radius` out, from
+/// `top` down to `bottom`), or `None`. Unloaded chunks read as `None` and are skipped.
+pub fn warped_clue(block: &dyn Fn(Cell) -> Option<&'static str>, from: Cell, radius: i32, top: i32, bottom: i32) -> Option<Cell> {
+    let mut best: Option<(i32, Cell)> = None;
+    for dx in (-radius..=radius).step_by(4) {
+        for dz in (-radius..=radius).step_by(4) {
+            for y in (bottom..=top).rev() {
+                let c = (from.0 + dx, y, from.2 + dz);
+                if block(c).is_some_and(is_warped) {
+                    let d = dx.abs() + dz.abs();
+                    if best.is_none_or(|b| d < b.0) {
+                        best = Some((d, c));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    best.map(|b| b.1)
+}

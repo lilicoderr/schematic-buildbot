@@ -8,6 +8,7 @@ pub mod care;
 mod care_run;
 pub mod creeper;
 pub mod endermen;
+pub mod endermen_live;
 pub mod ctx;
 mod explore;
 mod explore_land;
