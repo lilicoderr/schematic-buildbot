@@ -21,6 +21,18 @@ pub struct View<'a> {
     pub has_food: bool,
     /// Blocks in the inventory that can be placed.
     pub blocks: i32,
+    pub bow: Bow,
+}
+
+/// The bow side of the inventory and the draw in progress.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Bow {
+    pub have: bool,
+    pub arrows: i32,
+    /// Ticks the bow has been drawn (0: not drawing).
+    pub drawn: i32,
+    /// The bow is the item in hand.
+    pub in_hand: bool,
 }
 
 impl View<'_> {
@@ -38,6 +50,8 @@ pub enum Decision {
     Block { face: Vec3, path: Vec<Cell> },
     /// Walk along `path`, looking at `face` if given.
     Move { path: Vec<Cell>, face: Option<Vec3>, sprint: bool, why: Why },
+    /// Aim `yaw`/`pitch` (degrees) with the bow; keep drawing, or let go when `release`.
+    Shoot { yaw: f32, pitch: f32, release: bool },
     /// Stand and watch `face`.
     Hold { face: Vec3 },
     Eat,

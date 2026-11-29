@@ -230,4 +230,31 @@ fn a_funnel_against_three_zombies() {
     let r = run("funnel 3 zombies", open(STONE, &[(ZOMBIE, 10.5, 0.5), (ZOMBIE, 11.5, 3.5), (ZOMBIE, 9.5, -4.5)]));
     assert!(r.placed >= 1, "no lane block: {r:?}");
     assert!(r.end == End::Won && r.kills == 3, "{r:?}");
+#[test]
+fn bow_kills_a_skeleton_from_range() {
+    let r = won("bow vs skeleton", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), &[(SKELETON, 16.5, 0.5)]).with_bow(30));
+    assert!(r.loosed >= 3, "{r:?}");
+}
+
+#[test]
+fn bow_kills_a_creeper_before_it_arrives() {
+    let r = won("bow vs creeper", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), &[(CREEPER, 20.5, 0.5)]).with_bow(30));
+    assert!(r.loosed >= 3 && r.blasts == 0 && r.health >= 18.0, "{r:?}");
+}
+
+#[test]
+fn kiting_with_the_bow_kills_a_zombie_pair_unhurt() {
+    let r = won("bow then sword", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), &[(ZOMBIE, 22.5, 0.5), (ZOMBIE, 22.5, 3.5)]).with_bow(30));
+    assert!(r.loosed >= 2 && r.health >= 18.0, "{r:?}");
+}
+
+#[test]
+fn without_arrows_the_bow_stays_in_the_pack() {
+    let r = won("no arrows", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), &[(ZOMBIE, 10.5, 0.5)]).with_bow(0));
+    assert_eq!(r.loosed, 0, "{r:?}");
+}
+
+#[test]
+fn husks_and_silverfish_are_fought_like_melee_mobs() {
+    won("husk and silverfish", open(IRON, &[(54, 10.5, 0.5), (90, 9.5, 3.5)]));
 }

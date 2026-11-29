@@ -40,9 +40,8 @@ fn main() -> Result<()> {
             Ok(line) => line,
             Err(TryRecvError::Disconnected) => break,
             Err(TryRecvError::Empty) => {
-                f.sense();
-                // a death while waiting is handled by the next command
-                let _ = f.hands.pump();
+                // a death while waiting is handled by the next command; a waiting bot still falls
+                let _ = f.hold();
                 continue;
             }
         };
@@ -51,6 +50,10 @@ fn main() -> Result<()> {
             Some("equip") => {
                 f.hands.idle(std::time::Duration::from_millis(500))?;
                 kit::equip_all(&mut f.hands)?;
+                match mc_bot::survival::combat::ready::stock_bow(&mut f.hands) {
+                    Ok(made) => say(format!("bow stock made={made:?} bow={} arrows={}", f.hands.count_of("bow"), kit::arrows(&f.hands))),
+                    Err(e) => say(format!("bow stock failed: {e}")),
+                }
                 f.since_swing = 0;
                 f.stats = Default::default();
                 say(format!("ready armor={} shield={} held={:?}", kit::armor_points(&f.hands), kit::has_shield(&f.hands), kit::held(&f.hands)));

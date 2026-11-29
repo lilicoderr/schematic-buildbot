@@ -13,6 +13,8 @@ pub enum MobKind {
     Skeleton,
     Creeper,
     Spider,
+    /// Any other hostile of `mobdata` (type id inside), fought by its profile.
+    Other(i32),
 }
 
 impl MobKind {
@@ -23,7 +25,7 @@ impl MobKind {
             91 => Some(MobKind::Skeleton),
             23 => Some(MobKind::Creeper),
             100 => Some(MobKind::Spider),
-            _ => None,
+            t => super::mobdata::profile(t).map(|_| MobKind::Other(t)),
         }
     }
     /// (width, height) of the collision box.
@@ -33,10 +35,15 @@ impl MobKind {
             MobKind::Skeleton => (0.6, 1.99),
             MobKind::Creeper => (0.6, 1.7),
             MobKind::Spider => (1.4, 0.9),
+            MobKind::Other(t) => super::mobdata::body(t).0,
         }
     }
     pub fn max_health(self) -> f32 {
-        if self == MobKind::Spider { 16.0 } else { 20.0 }
+        match self {
+            MobKind::Spider => 16.0,
+            MobKind::Other(t) => super::mobdata::body(t).1,
+            _ => 20.0,
+        }
     }
     /// Ground speed in blocks per second.
     pub fn speed(self) -> f64 {
@@ -44,6 +51,7 @@ impl MobKind {
             MobKind::Zombie => 2.3,
             MobKind::Skeleton | MobKind::Creeper => 2.75,
             MobKind::Spider => 4.0,
+            MobKind::Other(t) => super::mobdata::body(t).2,
         }
     }
 }
@@ -73,13 +81,17 @@ pub struct Hostile {
     pub draw_ticks: i32,
     pub aggressive: bool,
     pub baby: bool,
+    /// Estimated velocity in blocks per tick (for leading shots).
+    pub vel: Vec3,
+    /// Slime and magma cube: 1 small, 2 medium, 4 big.
+    pub size: i32,
 }
 
 impl Hostile {
     pub fn new(id: i32, type_id: i32, pos: Vec3) -> Option<Hostile> {
         let kind = MobKind::from_type(type_id)?;
         let health = kind.max_health();
-        Some(Hostile { id, kind, pos, health, swelling: false, swell_ticks: 0, drawing: false, draw_ticks: 0, aggressive: false, baby: false })
+        Some(Hostile { id, kind, pos, health, swelling: false, swell_ticks: 0, drawing: false, draw_ticks: 0, aggressive: false, baby: false, vel: Vec3::new(0.0, 0.0, 0.0), size: 1 })
     }
     pub fn id(&self) -> i32 {
         self.id
@@ -87,11 +99,15 @@ impl Hostile {
     pub fn kind(&self) -> MobKind {
         self.kind
     }
+    fn scale(&self) -> f64 {
+        let slime = matches!(self.kind, MobKind::Other(93 | 67));
+        (if self.baby { 0.5 } else { 1.0 }) * if slime { f64::from(self.size) } else { 1.0 }
+    }
     pub fn height(&self) -> f64 {
-        self.kind.size().1 * if self.baby { 0.5 } else { 1.0 }
+        self.kind.size().1 * self.scale()
     }
     pub fn half_width(&self) -> f64 {
-        self.kind.size().0 / 2.0 * if self.baby { 0.5 } else { 1.0 }
+        self.kind.size().0 / 2.0 * self.scale()
     }
     /// The middle of the upper body.
     pub fn center(&self) -> Vec3 {
@@ -99,10 +115,15 @@ impl Hostile {
     }
     /// Whether it could hit a player standing at `feet` (melee mobs only).
     pub fn in_melee_of(&self, feet: Vec3, margin: f64) -> bool {
-        if !matches!(self.kind, MobKind::Zombie | MobKind::Spider) {
-            return false;
-        }
-        let r = self.half_width() + MELEE_GROW + 0.3 + margin;
+        let reach = match self.kind {
+            MobKind::Zombie | MobKind::Spider => MELEE_GROW,
+            MobKind::Other(t) => match super::mobdata::profile(t) {
+                Some(p) if p.reach > 0.0 => MELEE_GROW + (p.reach - 1.0).max(0.0),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let r = self.half_width() + reach + 0.3 + margin;
         (self.pos.x - feet.x).abs() < r && (self.pos.z - feet.z).abs() < r && self.pos.y < feet.y + 1.8 && self.pos.y + self.height() > feet.y
     }
 }
@@ -116,7 +137,7 @@ mod tests {
         let at = Vec3::new(0.0, 0.0, 0.0);
         assert!(Hostile::new(1, PLAYER_TYPE, at).is_none());
         let allowed: Vec<i32> = (0..200).filter(|t| Hostile::new(1, *t, at).is_some()).collect();
-        assert_eq!(allowed, vec![23, 91, 100, 124]);
+        assert!(allowed.contains(&124) && !allowed.contains(&128) && !allowed.contains(&21));
     }
 
     #[test]

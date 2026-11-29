@@ -16,6 +16,7 @@ pub fn priority(mob: &Hostile, feet: Vec3, sees_me: bool) -> f64 {
         MobKind::Skeleton if mob.drawing && sees_me && d < BOW_RANGE + 2.0 => 500.0,
         MobKind::Spider if d < 10.0 => 400.0,
         MobKind::Zombie if d < 10.0 => 300.0,
+        MobKind::Other(118) => 450.0,
         MobKind::Skeleton => 200.0,
         _ => 100.0,
     };
@@ -47,6 +48,7 @@ pub fn estimate(me: Strength, mobs: &[Hostile], feet: Vec3) -> Verdict {
         MobKind::Zombie | MobKind::Spider => 1.0,
         MobKind::Skeleton => 1.4,
         MobKind::Creeper => 1.4,
+        MobKind::Other(t) => super::mobdata::profile(t).map_or(1.0, |p| f64::from(p.danger) / 4.0),
     };
     let near: f64 = mobs.iter().filter(|m| feet.dist(m.pos) < 20.0).map(weight).sum();
     let weapon = f64::from(me.weapon_damage.max(1.0)) / 5.0;
