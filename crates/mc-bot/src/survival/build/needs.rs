@@ -10,8 +10,6 @@ pub type Stock = BTreeMap<String, u32>;
 
 /// Cheap full blocks usable as scaffold, preferred first. Dirt drops by hand.
 pub const SCAFFOLD_ITEMS: [&str; 2] = ["dirt", "cobblestone"];
-/// Spare scaffold for drops that cannot be fetched back at once: at least this many.
-const SPARE: u32 = 8;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Needs {
@@ -26,13 +24,11 @@ pub struct Needs {
 }
 
 impl Needs {
-    /// Scaffold items the bot insists on carrying or having in a chest.
+    /// Scaffold items the bot insists on carrying or having in a chest: one per placement. Drops
+    /// are picked up and used again where they can be reached, but many fall where they cannot,
+    /// and running out half way up is worse than bringing some dirt back.
     pub fn scaffold_required(&self) -> u32 {
-        if self.scaffold_total == 0 {
-            0
-        } else {
-            self.scaffold_peak + SPARE.max(self.scaffold_peak / 10)
-        }
+        self.scaffold_total
     }
 }
 
@@ -126,20 +122,21 @@ pub fn check(needs: &Needs, stock: &Stock, forced: Option<&str>) -> Result<Strin
     }
 }
 
-/// What to carry from step `from` on: items in the order the plan first needs them, as many as
-/// fit in `slots` inventory slots (the scaffold reserve comes first). Counts are totals to hold.
-pub fn carry_list(plan: &Plan, from: usize, scaffold: &str, scaffold_reserve: u32, slots: u32) -> Vec<(String, u32)> {
+/// What to carry from step `from` on: the items (scaffold too) in the order the plan needs them,
+/// as many as fit in `slots` inventory slots. Counts are totals to hold.
+pub fn carry_list(plan: &Plan, from: usize, scaffold: &str, slots: u32) -> Vec<(String, u32)> {
     let used = |list: &[(String, u32)]| list.iter().map(|(i, n)| n.div_ceil(u32::from(max_stack(i)))).sum::<u32>();
     let mut list: Vec<(String, u32)> = Vec::new();
     let add = |list: &mut Vec<(String, u32)>, item: &str, n: u32| match list.iter_mut().find(|l| l.0 == item) {
         Some(l) => l.1 += n,
         None => list.push((item.to_string(), n)),
     };
-    if scaffold_reserve > 0 {
-        add(&mut list, scaffold, scaffold_reserve);
-    }
     for st in &plan.steps[from.min(plan.steps.len())..] {
-        for (item, n) in step_items(st) {
+        let mut items = step_items(st);
+        if matches!(st, Step::Support { .. } | Step::Pillar(_)) {
+            items.push((scaffold.to_string(), 1));
+        }
+        for (item, n) in items {
             let mut next = list.clone();
             add(&mut next, &item, n);
             if used(&next) > slots {

@@ -50,6 +50,8 @@ struct Builder<'a> {
     supply: Supply<'a>,
     /// World cells scaffold was ever put into.
     scaffold_cells: HashSet<BlockPos>,
+    /// Scaffold of this build standing now: the only blocks it may break.
+    ours: HashSet<BlockPos>,
     report: Report,
 }
 
@@ -108,12 +110,14 @@ impl Builder<'_> {
                 let cell = off.cell(*c);
                 steps::pillar(h, cell, &self.scaffold)?;
                 self.scaffold_cells.insert(BlockPos::new(cell.0, cell.1, cell.2));
+                self.ours.insert(BlockPos::new(cell.0, cell.1, cell.2));
                 self.report.scaffold_placed += 1;
             }
             Step::Support { pos, clicks } => {
                 let at = off.pos(*pos);
                 steps::place(h, &self.scaffold, at, &self.scaffold, clicks, None, off)?;
                 self.scaffold_cells.insert(at);
+                self.ours.insert(at);
                 self.report.scaffold_placed += 1;
             }
             Step::Place { pos, state, yaw, clicks } => {
@@ -129,9 +133,12 @@ impl Builder<'_> {
             }
             Step::Break(p) => {
                 self.flush(h, level)?;
-                if steps::remove(h, off.pos(*p))? {
+                let at = off.pos(*p);
+                let ours = self.ours.contains(&at);
+                if steps::remove(h, at, ours)? {
                     self.report.scaffold_broken += 1;
                 }
+                self.ours.remove(&at);
                 if !matches!(plan.steps.get(i + 1), Some(Step::Break(_))) {
                     self.on_plan(h)?;
                     let ids = [h.item_id(&self.scaffold)?];
@@ -169,11 +176,10 @@ impl Builder<'_> {
 
 pub fn run(h: &mut Hands, plan: &Plan, ready: &Ready, config: &Config, say: &mut dyn FnMut(&str)) -> Result<Report> {
     let (from, off) = (ready.from, ready.off);
-    let reserve = ready.needs.scaffold_required();
     let safe = safe_steps(plan);
-    let supply = Supply { plan, chests: &config.chests, scaffold: &ready.scaffold, reserve, trips: 0, quiet_until: 0, safe };
+    let supply = Supply { plan, chests: &config.chests, scaffold: &ready.scaffold, trips: 0, quiet_until: 0, safe };
     let world = World::new(plan.header.origin.1, plan.header.start);
-    let mut b = Builder { plan, off, scaffold: ready.scaffold.clone(), world, supply, scaffold_cells: HashSet::new(), report: Report::default() };
+    let mut b = Builder { plan, off, scaffold: ready.scaffold.clone(), world, supply, scaffold_cells: HashSet::new(), ours: HashSet::new(), report: Report::default() };
     // replay what an earlier run did
     for (i, st) in plan.steps[..from].iter().enumerate() {
         sim::apply(&mut b.world, st).or_else(|m| fail(format!("step {}: {m}", i + 1)))?;
@@ -183,6 +189,8 @@ pub fn run(h: &mut Hands, plan: &Plan, ready: &Ready, config: &Config, say: &mut
             b.scaffold_cells.insert(off.pos(BlockPos::new(*x, *y, *z)));
         }
     }
+    // what an earlier run of this very plan left standing is ours too
+    b.ours = b.world.scaffold.iter().map(|c| off.pos(BlockPos::new(c.0, c.1, c.2))).collect();
     b.report.steps_done = from;
     if from > 0 {
         go_to(h, off.cell(b.world.feet))?;

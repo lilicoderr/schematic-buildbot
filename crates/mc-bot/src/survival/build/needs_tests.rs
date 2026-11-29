@@ -26,16 +26,16 @@ fn the_blueprint_items_are_exact() {
 #[test]
 fn missing_lists_everything_including_scaffold() {
     let n = Needs { blocks: [("glass".into(), 4), ("dirt".into(), 2)].into(), scaffold_total: 20, scaffold_peak: 5, ..Default::default() };
-    assert_eq!(n.scaffold_required(), 13);
+    assert_eq!(n.scaffold_required(), 20);
     let short = check(&n, &[("glass".to_string(), 1)].into(), None).unwrap_err();
     assert_eq!(short, [
-        Shortfall { item: "dirt".into(), need: 15, have: 0 },
+        Shortfall { item: "dirt".into(), need: 22, have: 0 },
         Shortfall { item: "glass".into(), need: 4, have: 1 },
     ]);
     // dirt for the blueprint is not counted twice as scaffold
-    let stock: Stock = [("glass".into(), 4), ("dirt".into(), 14)].into();
+    let stock: Stock = [("glass".into(), 4), ("dirt".into(), 21)].into();
     assert!(check(&n, &stock, None).is_err());
-    let stock: Stock = [("glass".into(), 4), ("dirt".into(), 15)].into();
+    let stock: Stock = [("glass".into(), 4), ("dirt".into(), 22)].into();
     assert_eq!(check(&n, &stock, None).unwrap(), "dirt");
 }
 
@@ -52,7 +52,7 @@ fn cobblestone_scaffold_needs_a_pickaxe() {
 #[test]
 fn the_carry_list_follows_plan_order_and_fits() {
     let plan = plan_of("palette S stone\npalette G glass\nlayer 0\nSSS\nlayer 1\nGGG\n");
-    let all = carry_list(&plan, 0, "dirt", 0, 36);
+    let all = carry_list(&plan, 0, "dirt", 36);
     assert_eq!(all, [("stone".to_string(), 3), ("glass".to_string(), 3)]);
-    assert_eq!(carry_list(&plan, 0, "dirt", 8, 2), [("dirt".to_string(), 8), ("stone".to_string(), 3)]);
+    assert_eq!(carry_list(&plan, 0, "dirt", 1), [("stone".to_string(), 3)]);
 }

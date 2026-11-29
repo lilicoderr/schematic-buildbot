@@ -17,7 +17,6 @@ pub struct Supply<'a> {
     pub plan: &'a Plan,
     pub chests: &'a [BlockPos],
     pub scaffold: &'a str,
-    pub reserve: u32,
     /// Trips to the chests so far.
     pub trips: u32,
     /// No early trip before this step: the last one brought nothing.
@@ -56,13 +55,13 @@ impl Supply<'_> {
         }
         let home = h.cell();
         // tools and anything else not being restocked keep their slots; two stay free for drops
-        let wanted = carry_list(self.plan, from, self.scaffold, self.reserve.min(64), SLOTS);
+        let wanted = carry_list(self.plan, from, self.scaffold, SLOTS);
         let others = carried(h)
             .into_iter()
             .filter(|(i, _)| !wanted.iter().any(|w| &w.0 == i))
             .map(|(i, n)| n.div_ceil(u32::from(max_stack(&i))))
             .sum::<u32>();
-        let list = carry_list(self.plan, from, self.scaffold, self.reserve.min(64), SLOTS.saturating_sub(others + 2));
+        let list = carry_list(self.plan, from, self.scaffold, SLOTS.saturating_sub(others + 2));
         let taken = withdraw(h, self.chests, &list)?;
         self.trips += 1;
         go_to(h, home)?;

@@ -3,14 +3,16 @@
 
 use crate::exec::to_placement;
 use crate::exec_repair::Offset;
+use super::needs::SCAFFOLD_ITEMS;
+use super::supply::{go_to, round_trip};
 use crate::motion::JUMP_ARC;
-use crate::nav::Cell;
+use crate::nav::{cell_feet, Cell};
 use crate::plan::ClickStep;
 use crate::schematic::split_state;
 use crate::survival::act::error::{fail, Result};
 use crate::survival::act::walk::eye_of;
 use crate::survival::act::Hands;
-use crate::world::{look_at, BlockPos, Face};
+use crate::world::{look_at, BlockPos, Face, CLICK_REACH};
 use std::time::Duration;
 
 const CONFIRM: Duration = Duration::from_secs(4);
@@ -51,6 +53,7 @@ pub fn place(h: &mut Hands, item: &str, at: BlockPos, state: &str, clicks: &[Cli
     if !h.wait(CONFIRM, |h| h.block_name(at) == Some(name.as_str()))? {
         return fail(format!("the server did not place {state} at {at:?} (now {:?})", h.block_name(at)));
     }
+    h.placed.insert(at);
     Ok(())
 }
 
@@ -75,20 +78,58 @@ pub fn pillar(h: &mut Hands, base: Cell, item: &str) -> Result<()> {
         h.apply();
         return fail(format!("the pillar block at {cell:?} was refused"));
     }
+    h.placed.insert(cell);
     h.client.feet.y = f64::from(y + 1);
     h.client.send_pos_look(true)?;
     h.tick()
 }
 
-/// Break a scaffold block of the plan. Returns false if it was gone already.
-pub fn remove(h: &mut Hands, at: BlockPos) -> Result<bool> {
+/// Whether the builder may break what it found in a cell: only a scaffold block this build put
+/// there itself (dirt may have grown grass since).
+pub fn may_remove(placed_by_us: bool, found: &str) -> std::result::Result<(), String> {
+    if !placed_by_us {
+        return Err(format!("{found} there was not placed by this build"));
+    }
+    let scaffold = SCAFFOLD_ITEMS.contains(&found) || found == "grass_block";
+    scaffold.then_some(()).ok_or_else(|| format!("{found} is not the scaffold this build put there"))
+}
+
+/// Break a scaffold block of the plan, which this build must have placed (`ours`). The block has
+/// to be in sight: if it is not from here, from a nearby spot with a way back. Returns false if
+/// it was gone already.
+pub fn remove(h: &mut Hands, at: BlockPos, ours: bool) -> Result<bool> {
     h.idle(Duration::from_millis(50))?;
     if !h.is_solid(at) {
         return Ok(false);
+    }
+    may_remove(ours, h.block_name(at).unwrap_or("an unloaded block")).or_else(|why| fail(format!("not breaking {at:?}: {why}")))?;
+    let home = h.cell();
+    if h.sight_within(h.client.feet, at, CLICK_REACH).is_none() {
+        let visible = |c: Cell| (c.0, c.2) != (at.x, at.z) && h.sight_from(cell_feet(c), at).is_some();
+        let Some(spot) = round_trip(h, &visible) else {
+            return fail(format!("cannot see the scaffold at {at:?} from any place with a way back"));
+        };
+        go_to(h, spot)?;
     }
     let dug = h.dig_support(at)?;
     if !dug.harvested {
         return fail(format!("{} at {at:?} gave no drop with {}", dug.block, dug.tool));
     }
+    if h.cell() != home && (home.0, home.2) != (at.x, at.z) {
+        go_to(h, home)?;
+    }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_our_own_scaffold_is_removed() {
+        assert!(may_remove(true, "dirt").is_ok() && may_remove(true, "grass_block").is_ok());
+        assert!(may_remove(true, "cobblestone").is_ok());
+        assert!(may_remove(false, "dirt").unwrap_err().contains("not placed by this build"));
+        assert!(may_remove(true, "oak_planks").is_err() && may_remove(true, "chest").is_err());
+    }
 }

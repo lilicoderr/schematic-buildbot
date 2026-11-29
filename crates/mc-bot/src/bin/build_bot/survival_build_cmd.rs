@@ -104,7 +104,18 @@ pub fn survival_build_cmd(args: &[String]) {
     let file = flag(args, "--state").unwrap_or_else(|| format!("{}.survival-state", schem.name.replace(|c: char| !c.is_alphanumeric(), "_")));
     let file = std::path::PathBuf::from(file);
     let plan_id = state::fingerprint(&plan);
-    let saved = std::fs::read_to_string(&file).ok().and_then(|t| state::parse(&t, plan_id));
+    let text = match std::fs::read_to_string(&file) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => fail(format!("{}: {e}", file.display())),
+    };
+    let saved = state::resume(text.as_deref(), plan_id).unwrap_or_else(|why| {
+        fail(tr!(
+            "not touching the resume file {}: {}. Delete it to start over, or pass another with --state",
+            "이어짓기 파일 {} 을(를) 건드리지 않습니다: {}. 처음부터 지으려면 지우거나 --state 로 다른 파일을 지정하세요",
+            file.display(), why
+        ))
+    });
     let config = Config { chests: chests(args), state_file: Some(file.clone()) };
     let forced = flag(args, "--scaffold");
     let error = |e: std::io::Error| -> ! { fail(e.to_string()) };

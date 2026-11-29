@@ -68,7 +68,19 @@ pub fn visible_face(solid: &dyn Fn(BlockPos) -> bool, eye: Vec3, target: BlockPo
         let point = Vec3::new(c.x + 0.5 * f64::from(dx), c.y + 0.5 * f64::from(dy), c.z + 0.5 * f64::from(dz));
         // the face must be turned toward the eye and not be covered
         let toward = (eye.x - point.x) * f64::from(dx) + (eye.y - point.y) * f64::from(dy) + (eye.z - point.z) * f64::from(dz);
-        (toward > 0.0 && !solid(target.offset(face)) && clear_ray(solid, eye, point, target)).then_some((face, point))
+        if toward <= 0.0 || solid(target.offset(face)) {
+            return None;
+        }
+        // the middle of the face, else a spot nearer one of its corners
+        const SPOTS: [(f64, f64); 5] = [(0.0, 0.0), (0.35, 0.35), (-0.35, 0.35), (0.35, -0.35), (-0.35, -0.35)];
+        SPOTS.iter().find_map(|&(a, b)| {
+            let spot = match (dx, dy) {
+                (0, 0) => Vec3::new(point.x + a, point.y + b, point.z),
+                (0, _) => Vec3::new(point.x + a, point.y, point.z + b),
+                _ => Vec3::new(point.x, point.y + a, point.z + b),
+            };
+            clear_ray(solid, eye, spot, target).then_some((face, spot))
+        })
     })
 }
 

@@ -35,6 +35,15 @@ pub fn parse(text: &str, plan_id: u64) -> Option<Saved> {
     Some(Saved { steps_done, off: Offset { dx: n()?, dy: n()?, dz: n()? } })
 }
 
+/// The resume position from the file's text (`None`: no file). A file that does not belong to
+/// this plan is an error, so it is neither ignored nor overwritten.
+pub fn resume(text: Option<&str>, plan_id: u64) -> Result<Option<Saved>, &'static str> {
+    match text {
+        None => Ok(None),
+        Some(t) => parse(t, plan_id).map(Some).ok_or("it is damaged or belongs to another blueprint or version"),
+    }
+}
+
 /// Written through a temporary file, so a crash never leaves half a line.
 pub fn save(path: &Path, plan_id: u64, s: Saved) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
@@ -52,5 +61,8 @@ mod tests {
         assert_eq!(parse(&render(42, s), 42), Some(s));
         assert_eq!(parse(&render(42, s), 43), None);
         assert_eq!(parse("bbsurvival 1\n", 42), None);
+        assert_eq!(resume(None, 42), Ok(None));
+        assert_eq!(resume(Some(&render(42, s)), 42), Ok(Some(s)));
+        assert!(resume(Some(&render(42, s)), 43).is_err() && resume(Some(""), 42).is_err());
     }
 }

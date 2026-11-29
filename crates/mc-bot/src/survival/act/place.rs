@@ -69,6 +69,7 @@ impl Hands {
         if !done {
             return fail(format!("the server did not place {item} at {at:?} (now {:?})", self.block_name(at)));
         }
+        self.placed.insert(at);
         Ok(())
     }
 
