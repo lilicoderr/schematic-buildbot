@@ -1,0 +1,61 @@
+//! Things the bot should still hold when a goal is done: food, building blocks, torches and
+//! (with a bow) arrows. The reserve is added to the wanted list, so the plan makes what is
+//! missing and keeps what is held.
+
+use super::Inventory;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reserve {
+    pub food: u32,
+    pub blocks: u32,
+    pub torches: u32,
+    pub arrows: u32,
+}
+
+impl Default for Reserve {
+    fn default() -> Self {
+        Reserve { food: 12, blocks: 64, torches: 16, arrows: 16 }
+    }
+}
+
+/// `wanted` plus the reserve. Arrows only count when a bow is held or wanted.
+pub fn with_reserve(wanted: &BTreeMap<String, u32>, have: &Inventory, r: Reserve) -> BTreeMap<String, u32> {
+    let mut out = wanted.clone();
+    let bow = wanted.contains_key("bow") || have.tools.iter().any(|t| t.0 == "bow") || have.items.contains_key("bow");
+    let list = [("cooked_beef", r.food), ("cobblestone", r.blocks), ("torch", r.torches), ("arrow", if bow { r.arrows } else { 0 })];
+    for (item, n) in list.into_iter().filter(|l| l.1 > 0) {
+        *out.entry(item.to_string()).or_default() += n;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::replay::replay;
+    use super::super::{plan_with, Options};
+    use super::*;
+
+    fn goal(item: &str, n: u32) -> BTreeMap<String, u32> {
+        BTreeMap::from([(item.to_string(), n)])
+    }
+
+    #[test]
+    fn arrows_need_a_bow() {
+        let none = with_reserve(&goal("iron_pickaxe", 1), &Inventory::default(), Reserve::default());
+        assert!(!none.contains_key("arrow") && none["torch"] == 16 && none["cobblestone"] == 64 && none["cooked_beef"] == 12);
+        let bow = with_reserve(&goal("iron_pickaxe", 1), &Inventory::parse("bow 1").unwrap(), Reserve::default());
+        assert_eq!(bow["arrow"], 16);
+    }
+
+    #[test]
+    fn the_plan_ends_with_the_reserve_in_the_inventory() {
+        let have = Inventory::parse("torch 16\ncobblestone 64").unwrap();
+        let wanted = with_reserve(&goal("stone_pickaxe", 1), &have, Reserve { food: 0, ..Reserve::default() });
+        let p = plan_with(&wanted, &have, Options::default());
+        let w = replay(&p, &have).unwrap();
+        assert!(w.count("torch") >= 16 && w.count("cobblestone") >= 64 && w.count("stone_pickaxe") >= 1);
+        // the reserve was already held: no torch is crafted, and the pickaxe stones are extra
+        assert!(!p.tasks.iter().any(|t| t.action.output().0 == "torch"));
+    }
+}

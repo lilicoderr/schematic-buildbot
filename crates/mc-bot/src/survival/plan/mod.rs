@@ -4,6 +4,7 @@
 
 pub mod catalog;
 pub mod data;
+pub mod fuel_trim;
 pub mod gear;
 pub mod graph;
 pub mod inventory;
@@ -15,7 +16,10 @@ mod replay;
 pub mod report;
 pub mod solve;
 pub mod sources;
+pub mod reserve;
 pub mod time;
+pub mod upgrade;
+pub mod stations;
 pub mod tools;
 pub mod wanted;
 
@@ -35,11 +39,15 @@ pub fn plan(wanted: &BTreeMap<String, u32>, have: &Inventory) -> SurvivalPlan {
 /// What the planner may assume about the world.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Options {
+    /// Hold food, blocks, torches and arrows at the end too.
+    pub reserve: Option<reserve::Reserve>,
     /// No coal ore is known nearby: furnaces burn logs and torches use charcoal.
     pub no_coal: bool,
 }
 
 pub fn plan_with(wanted: &BTreeMap<String, u32>, have: &Inventory, options: Options) -> SurvivalPlan {
+    let with_reserve = options.reserve.map(|r| reserve::with_reserve(wanted, have, r));
+    let wanted = with_reserve.as_ref().unwrap_or(wanted);
     let mut solver = Solver { no_coal: options.no_coal, ..Solver::default() };
     for (item, &count) in &have.items {
         solver.add_lot(item, count, None);
@@ -78,6 +86,12 @@ pub fn plan_with(wanted: &BTreeMap<String, u32>, have: &Inventory, options: Opti
     }
     out.from_inventory = solver.from_inventory;
     out.tasks = merge::merge(solver.tasks);
+    for (item, n) in fuel_trim::trim(&mut out.tasks, &out.from_inventory, wanted) {
+        if let Some(left) = out.leftovers.get_mut(&item) {
+            *left = left.saturating_sub(n);
+        }
+    }
+    out.leftovers.retain(|_, n| *n > 0);
     out
 }
 

@@ -137,6 +137,13 @@ fn empty_inventory_reaches_full_iron_gear() {
     // 5 coal burn 8000 ticks for the 7400 needed
     assert_eq!(smelts(&p), vec![("iron_ingot".to_string(), 37, 5)]);
     assert_eq!((crafts(&p, "stick"), crafts(&p, "crafting_table"), crafts(&p, "furnace")), (1, 1, 1));
+    // coal is gathered for the merged batch only, not once per unmerged smelt
+    let coal: u32 = p.tasks.iter().filter_map(|t| match &t.action {
+        Action::Gather { item, count, .. } if item == "coal" => Some(*count),
+        _ => None,
+    }).sum();
+    assert_eq!(coal, 5, "{}", report::render(&p));
+    assert!(p.leftovers.get("coal").is_none(), "{:?}", p.leftovers);
     let e = estimate(&p);
     assert!(e.smelt >= 37.0 * SMELT_SECS && e.total < 1800.0, "{e:?}");
 }
@@ -184,7 +191,7 @@ fn bow_arrows_torches_and_bed() {
 
 #[test]
 fn without_coal_logs_are_the_fuel_and_torches_use_charcoal() {
-    let o = Options { no_coal: true };
+    let o = Options { no_coal: true, ..Options::default() };
     let p = run(&[("iron_ingot", 8), ("torch", 8)], &Inventory::default(), o);
     let coal = |t: &Task| matches!(&t.action, Action::Gather { item, .. } if item == "coal");
     assert!(!p.tasks.iter().any(coal), "{}", report::render(&p));

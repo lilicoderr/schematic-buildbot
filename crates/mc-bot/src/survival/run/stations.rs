@@ -10,8 +10,6 @@ use crate::world::BlockPos;
 
 /// A remembered station this close is walked to; farther ones are left behind.
 const USABLE: i32 = 48;
-/// Stations this close are picked up before gathering.
-const RECLAIM: i32 = 8;
 /// The only stations the bot ever breaks again.
 const TAKEN_ALONG: [&str; 2] = ["crafting_table", "furnace"];
 
@@ -97,7 +95,7 @@ impl<B: Body> Run<B> {
     pub fn reclaim_stations(&mut self) -> Res<()> {
         let here = self.body.feet();
         let near: Vec<(String, Cell)> = self.state.stations.iter()
-            .filter(|s| TAKEN_ALONG.contains(&s.0.as_str()) && distance(*s.1, here) <= RECLAIM)
+            .filter(|s| TAKEN_ALONG.contains(&s.0.as_str()) && crate::survival::plan::stations::worth_reclaiming(s.0, distance(*s.1, here)))
             .map(|s| (s.0.clone(), *s.1))
             .collect();
         for (name, c) in near {
