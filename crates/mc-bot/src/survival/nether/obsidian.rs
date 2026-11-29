@@ -114,10 +114,12 @@ pub enum Lit {
 pub fn lit_state(v: &dyn View, f: &Frame) -> Lit {
     let inside = f.interior();
     let portal = inside.iter().filter(|&&b| is(v, b, "nether_portal")).count();
-    if inspect(v, f).lit {
+    let st = inspect(v, f);
+    let holes = inside.len() - portal + st.missing.len();
+    if st.lit && st.missing.is_empty() {
         Lit::Lit
     } else if portal > 0 {
-        Lit::Broken(inside.len() - portal)
+        Lit::Broken(holes)
     } else {
         Lit::Unlit
     }
