@@ -3,6 +3,7 @@
 
 pub mod deadend;
 pub mod dodge;
+pub mod exposure;
 pub mod escape;
 pub mod field;
 pub mod grid;

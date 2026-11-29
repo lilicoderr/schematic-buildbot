@@ -159,9 +159,8 @@ fn places_a_wall_against_two_skeletons() {
     }
     println!("SIM wall summary: deaths {deaths}, blocks {placed}");
     assert!(placed >= 2, "never used a block: {placed}");
-    // without walls the same four fights end in 2 deaths; the arrow rules of tactics-c cost one
-    // fight (14.5/-10.5 variant: the flight is shot in the back), to be won back by routing
-    assert!(deaths <= 1, "deaths {deaths}");
+    // without walls the same four fights end in 2 deaths; with them in none
+    assert_eq!(deaths, 0, "deaths");
 }
 
 fn sheltered() -> TestGrid {
@@ -238,16 +237,12 @@ fn four_skeletons_around() {
 
 #[test]
 fn five_skeletons_around() {
-    // known open problem: a full ring of five or more archers still kills the bot (23 damage)
-    let (name, mobs): (&str, &'static [(i32, f64, f64)]) = ("ring 5 skeletons", &SKY[..5]);
-    println!("{name}: {:?}", run(name, open(IRON, mobs)));
+    pin("ring 5 skeletons", &SKY[..5], 10.0);
 }
 
 #[test]
 fn six_skeletons_around() {
-    // known open problem: a full ring of five or more archers still kills the bot (23 damage)
-    let (name, mobs): (&str, &'static [(i32, f64, f64)]) = ("ring 6 skeletons", SKY);
-    println!("{name}: {:?}", run(name, open(IRON, mobs)));
+    pin("ring 6 skeletons", SKY, 6.5);
 }
 
 #[test]
@@ -313,4 +308,25 @@ fn without_arrows_the_bow_stays_in_the_pack() {
 #[test]
 fn husks_and_silverfish_are_fought_like_melee_mobs() {
     won("husk and silverfish", open(IRON, &[(54, 10.5, 0.5), (90, 9.5, 3.5)]));
+}
+
+/// Eight archers ringed round the bot at 6 to 12 blocks: the aim is to win without a hit.
+const EIGHT: &[(i32, f64, f64)] = &[
+    (SKELETON, 6.5, 0.5), (SKELETON, 8.5, 7.5), (SKELETON, 0.5, 11.5), (SKELETON, -7.5, 6.5),
+    (SKELETON, -11.5, 0.5), (SKELETON, -6.5, -8.5), (SKELETON, 1.5, -10.5), (SKELETON, 9.5, -6.5),
+];
+
+#[test]
+fn eight_skeletons_around() {
+    // today's damage as a ceiling that must only come down
+    pin("ring 8 skeletons", EIGHT, 17.5);
+}
+
+/// The goal: all eight dead without a single hit. Not reached yet (17 damage, the bot runs
+/// instead of finishing them); run with `--ignored` to see how far it is.
+#[test]
+#[ignore]
+fn eight_skeletons_around_without_a_hit() {
+    let r = run("ring 8 zero", open(IRON, EIGHT));
+    assert!(r.end == End::Won && r.arrow_hits == 0, "{r:?}");
 }
