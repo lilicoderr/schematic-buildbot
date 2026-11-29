@@ -19,6 +19,10 @@ impl<B: Body> Run<B> {
             // starving with game in sight: that meal before anything else
             wanted = meal;
         }
+        if let Some(meal) = self.stock_first(&wanted) {
+            // going underground with too little food: stock up first
+            wanted = meal;
+        }
         if let Some((cooked, n)) = self.food_wants() {
             // raw meat in the bag: have it cooked rather than carry it. Cooking what is held is
             // not a reason to hunt for more, so this only raises the wish up to what is held.

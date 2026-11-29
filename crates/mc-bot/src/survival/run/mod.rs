@@ -9,6 +9,9 @@ pub mod ctx;
 mod explore;
 mod explore_land;
 pub mod fight;
+pub mod foodplan;
+mod gates;
+pub mod readiness;
 mod find;
 mod gather;
 mod hands;
@@ -68,3 +71,5 @@ mod structure_tests;
 mod hunt_tests;
 #[cfg(test)]
 mod care_run_tests;
+#[cfg(test)]
+mod gates_tests;

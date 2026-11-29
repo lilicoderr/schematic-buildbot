@@ -104,6 +104,20 @@ fn a_spare_pickaxe_is_wanted_before_the_last_one_wears_out() {
 }
 
 #[test]
+fn vulnerable_depends_on_armor_and_health() {
+    // (armor, health, vulnerable)
+    for (a, h, v) in [
+        (0, 20.0, false), (0, 17.9, true), (4, 18.0, false), (5, 17.0, false), (5, 9.9, true),
+        (9, 10.0, false), (10, 9.0, false), (10, 2.9, true), (15, 2.9, true), (15, 3.0, false), (16, 2.0, false),
+    ] {
+        assert_eq!(vulnerable(a, h), v, "armor {a} health {h}");
+    }
+    assert!(may_dig_down(14.0) && !may_dig_down_armored(14.0, 0), "14 health in no armor is vulnerable");
+    assert!(may_dig_down_armored(14.0, 10));
+    assert!(!may_dig_down_armored(13.0, 20));
+}
+
+#[test]
 fn depth_night_and_hunger_rules() {
     assert!(!may_descend_to(49, false) && may_descend_to(49, true) && may_descend_to(50, false));
     assert!(!may_go_out(true, false) && may_go_out(true, true) && may_go_out(false, false));
