@@ -80,6 +80,21 @@ pub trait Body {
     fn eat(&mut self) -> Res<()>;
     /// Come back after [`Fail::Died`].
     fn respawn(&mut self) -> Res<()>;
+    /// Whether it is dark enough for hostile mobs to spawn on the surface (unknown: no).
+    fn is_night(&self) -> bool {
+        false
+    }
+    fn health(&self) -> f32 {
+        20.0
+    }
+    /// Hostile mobs known within `radius` blocks of `at`.
+    fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
+        0
+    }
+    /// Put the best armor carried on (see `gear::armor_to_wear`). Bodies that cannot do it say so.
+    fn wear_best(&mut self) -> Res<()> {
+        Ok(())
+    }
     /// Let time pass while answering the server.
     fn rest(&mut self, millis: u64) -> Res<()>;
 
