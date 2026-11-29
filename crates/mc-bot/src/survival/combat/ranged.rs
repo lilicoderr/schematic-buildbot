@@ -7,8 +7,8 @@ use crate::world::{BlockPos, Vec3};
 
 pub const FULL_DRAW: i32 = 20;
 const MIN_DRAW: i32 = 3;
-const GRAVITY: f64 = 0.05;
-const DRAG: f64 = 0.99;
+pub const GRAVITY: f64 = 0.05;
+pub const DRAG: f64 = 0.99;
 /// A melee mob this close makes the sword the better tool.
 pub const SWITCH_TO_SWORD: f64 = 3.0;
 /// The bow comes back out once melee mobs are farther than this (hysteresis).
@@ -101,7 +101,12 @@ pub fn solve(eye: Vec3, target: Vec3, vel: Vec3, speed: f64) -> Option<Aim> {
 }
 
 fn launch(aim: &Aim, speed: f64) -> Vec3 {
-    let (y, p) = (f64::from(aim.yaw).to_radians(), f64::from(aim.pitch).to_radians());
+    launch_dir(aim.yaw, aim.pitch, speed)
+}
+
+/// Launch velocity for a look direction.
+pub fn launch_dir(yaw: f32, pitch: f32, speed: f64) -> Vec3 {
+    let (y, p) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
     Vec3::new(-y.sin() * p.cos() * speed, -p.sin() * speed, y.cos() * p.cos() * speed)
 }
 

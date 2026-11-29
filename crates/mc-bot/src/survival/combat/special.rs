@@ -91,3 +91,69 @@ pub fn decide_special(v: &View) -> Option<Decision> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::survival::combat::grid::{Kind, TestGrid};
+    use crate::survival::combat::threat::Strength;
+    use crate::survival::combat::view::Bow;
+    use crate::world::Vec3;
+
+    const IRON: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 20.0, food: 20 };
+
+    fn view<'a>(g: &'a TestGrid, mobs: &'a [Hostile], bow: Bow, blocks: i32) -> View<'a> {
+        View { grid: g, feet: Vec3::new(0.5, 64.0, 0.5), mobs, bystanders: &[], me: IRON, since_swing: 100, charge: 13, sweeping: true, has_food: false, blocks, bow }
+    }
+
+    fn mob(id: i32, t: i32, x: f64) -> Hostile {
+        Hostile::new(id, t, Vec3::new(x, 64.0, 0.5)).unwrap()
+    }
+
+    #[test]
+    fn the_warden_is_always_fled_even_in_full_gear() {
+        let g = TestGrid::flat(64);
+        let m = [mob(1, 116, 8.5)];
+        let d = decide_special(&view(&g, &m, Bow::default(), 32));
+        assert!(matches!(d, Some(Decision::Move { why: Why::Flee, .. })), "{d:?}");
+    }
+
+    #[test]
+    fn an_unprovoked_enderman_or_piglin_is_left_alone() {
+        let g = TestGrid::flat(64);
+        for t in [33, 78, 127] {
+            let m = [mob(1, t, 6.5)];
+            let v = view(&g, &m, Bow::default(), 32);
+            assert!(decide_special(&v).is_none(), "{t}");
+            assert!(!targetable(&v, &m[0]), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_guardian_is_walked_away_from() {
+        let g = TestGrid::flat(64);
+        let m = [mob(1, 50, 5.5)];
+        assert!(matches!(decide_special(&view(&g, &m, Bow::default(), 0)), Some(Decision::Move { .. })));
+    }
+
+    #[test]
+    fn phantoms_send_the_bot_under_a_roof() {
+        let mut g = TestGrid::flat(64);
+        g.fill((4, 66, -2), (8, 66, 2), Kind::Solid);
+        let m = [mob(1, 76, 10.5)];
+        let d = decide_special(&view(&g, &m, Bow::default(), 0));
+        match d {
+            Some(Decision::Move { path, .. }) => assert!(roofed(&g, *path.last().unwrap(), 6)),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_ghast_without_a_bow_is_left_behind() {
+        let g = TestGrid::flat(64);
+        let m = [mob(1, 45, 20.5)];
+        assert!(decide_special(&view(&g, &m, Bow::default(), 0)).is_some());
+        let bow = Bow { have: true, arrows: 10, ..Default::default() };
+        assert!(decide_special(&view(&g, &m, bow, 0)).is_none());
+    }
+}

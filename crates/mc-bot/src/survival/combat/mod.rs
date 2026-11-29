@@ -15,6 +15,8 @@ pub mod position;
 #[cfg(test)]
 mod sim;
 #[cfg(test)]
+mod sim_bow;
+#[cfg(test)]
 mod sim_mobs;
 #[cfg(test)]
 mod sim_tests;

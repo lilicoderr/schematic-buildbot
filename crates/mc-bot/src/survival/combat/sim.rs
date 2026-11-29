@@ -65,6 +65,8 @@ pub struct Outcome {
     pub moving_swings: u32,
     /// Bow-draw ticks of the nearest drawing skeleton when the shield first went up for it.
     pub block_at_draw: Option<i32>,
+    /// Arrows loosed.
+    pub loosed: u32,
 }
 
 pub struct Sim {
@@ -84,6 +86,8 @@ pub struct Sim {
     pub arrow_hits: u32,
     pub moving_swings: u32,
     pub block_at_draw: Option<i32>,
+    pub has_bow: bool,
+    pub arrows: i32,
 }
 
 impl Sim {
@@ -95,7 +99,13 @@ impl Sim {
             .map(|(i, m)| Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap()))
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0 }
+    }
+
+    /// Give the bot a bow and arrows.
+    pub fn with_bow(mut self, arrows: i32) -> Sim {
+        (self.has_bow, self.arrows) = (true, arrows);
+        self
     }
 
     /// The bot has food and the given strength.
@@ -145,8 +155,17 @@ impl Sim {
         let (mut eating, mut walled, mut busy) = (0u32, false, 0u32);
         let (mut tick, mut quiet) = (0u32, true);
         let (mut ate, mut exposed_ticks, mut placed, mut last_place) = (0u32, 0u32, 0u32, 0u32);
+        let (mut drawn, mut in_hand, mut loosed) = (0, false, 0u32);
+        let mut previous: std::collections::HashMap<i32, Vec3> = Default::default();
         while tick < limit && self.health > 0.0 && !self.mobs.is_empty() {
             tick += 1;
+            for a in &mut self.mobs {
+                if let Some(p) = previous.get(&a.mob.id()) {
+                    a.mob.vel = Vec3::new(a.mob.pos.x - p.x, a.mob.pos.y - p.y, a.mob.pos.z - p.z);
+                }
+                previous.insert(a.mob.id(), a.mob.pos);
+            }
+            let bow_view = super::view::Bow { have: self.has_bow, arrows: self.arrows, drawn, in_hand };
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
             let me = Strength { health: self.health as f32, ..self.me };
             let counted = Counted(&self.grid, Default::default());
@@ -172,6 +191,12 @@ impl Sim {
                 }
             }
             quiet = decision == Decision::Done;
+            if !matches!(decision, Decision::Shoot { .. }) {
+                if in_hand {
+                    since_swing = 0;
+                }
+                (drawn, in_hand) = (0, false);
+            }
             let mut path = Vec::new();
             let mut stride = 0.0;
             let mut blocking = false;
@@ -215,6 +240,22 @@ impl Sim {
                         self.face(a);
                     }
                     path = p;
+                }
+                Decision::Shoot { yaw, pitch, release } => {
+                    self.yaw = yaw;
+                    in_hand = true;
+                    drawn += 1;
+                    if release {
+                        assert!(drawn >= super::ranged::FULL_DRAW, "loosed a weak arrow");
+                        assert!(self.arrows > 0, "no arrows left");
+                        (drawn, self.arrows, loosed) = (0, self.arrows - 1, loosed + 1);
+                        if let Some(i) = super::sim_bow::loose(&self, yaw, pitch) {
+                            if self.mobs[i].shot(6.0) {
+                                self.mobs.remove(i);
+                                kills += 1;
+                            }
+                        }
+                    }
                 }
                 Decision::Hold { face } => self.face(face),
                 Decision::WallIn => {
@@ -275,7 +316,7 @@ impl Sim {
         } else {
             End::TimeUp
         };
-        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed }
+        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, loosed, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed }
     }
 
     fn face(&mut self, point: Vec3) {
