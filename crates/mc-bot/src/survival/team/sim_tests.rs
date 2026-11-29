@@ -48,12 +48,6 @@ fn six_bots_build_with_threats() {
             let builder = co.alloc.members(Role::Builder)[0];
             co.handle(Msg::Help { bot: builder, pos: (2, 0, 1), severity: 5 }, now);
         }
-        if now == 125 {
-            let roles: Vec<_> = bots.iter().map(|b| (b.id, co.role(b.id))).collect();
-            let who = format!("{roles:?} {:?}", co.help.requests());
-            std::fs::write(std::env::temp_dir().join("team_dbg.txt"), &who).ok();
-            eprintln!("DBG {who}");
-        }
         if now == 140 {
             let b = co.alloc.members(Role::Builder)[0];
             co.handle(Msg::HelpOver { bot: b }, now);
