@@ -176,8 +176,6 @@ impl Sim {
                 }
             }
             quiet = decision == Decision::Done;
-            let dbg = decision.clone();
-            let hp0 = self.health;
             let mut path = Vec::new();
             let mut stride = 0.0;
             let mut blocking = false;
@@ -264,9 +262,6 @@ impl Sim {
             }
             since_swing += 1;
             act(&mut self);
-            if self.health < hp0 {
-                println!("HIT tick {tick} lost {:.1} shield {} feet {:?} did {:?}", hp0 - self.health, self.shield_ticks, self.body.feet, dbg);
-            }
             if tick % 5 == 0 && !walled {
                 let now = is_dead_end(&self.grid, feet_cell(self.body.feet));
                 if now && !inside && self.mobs.iter().any(|a| a.mob.pos.dist(self.body.feet) < ENGAGE) {
