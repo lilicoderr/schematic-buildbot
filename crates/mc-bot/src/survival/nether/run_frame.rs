@@ -2,14 +2,17 @@
 //! cast obsidian, fetching lava (and water) between casts.
 
 use super::body::NetherBody;
-use super::cast_frame::{CastStep, FramePlan};
-use super::frame::{inspect, Frame};
+use super::cast_frame::{cast_site_is_clear, CastStep, FramePlan};
+use super::frame::{inspect, Axis, Frame};
 use super::hazard::safe_to_dig;
 use super::lava::SPREAD_OVERWORLD;
 use super::refill::{refill, Fluid, SourceBook};
 use super::run;
 use super::travel::{travel, Guard};
+use super::world::View;
+use crate::nav::Cell;
 use crate::survival::act::error::{fail, Result};
+use crate::world::BlockPos;
 
 /// What must be carried before the first block is placed.
 pub fn supplies_missing(plan: &FramePlan, count: &dyn Fn(&str) -> i32, temp: &str) -> Vec<String> {
@@ -68,4 +71,25 @@ pub fn light_cast_frame(body: &mut dyn NetherBody, f: &Frame) -> Result<()> {
     let spot = f.at(1, 0, 2);
     run::go_to(body, (spot.x, spot.y, spot.z))?;
     run::light(body, f, f.at(1, 0, 0))
+}
+
+/// A site fit for casting near `around`, in growing squares (bounded).
+pub fn find_cast_site(v: &dyn View, around: Cell, radius: i32) -> Option<Frame> {
+    for r in 0..=radius.min(16) {
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if dx.abs().max(dz.abs()) != r {
+                    continue;
+                }
+                let origin = BlockPos::new(around.0 + dx, around.1, around.2 + dz);
+                for (axis, front) in [(Axis::X, 1), (Axis::X, -1), (Axis::Z, 1), (Axis::Z, -1)] {
+                    let f = Frame { origin, axis, front };
+                    if cast_site_is_clear(v, &f) {
+                        return Some(f);
+                    }
+                }
+            }
+        }
+    }
+    None
 }

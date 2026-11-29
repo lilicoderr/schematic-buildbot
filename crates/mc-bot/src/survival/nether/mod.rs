@@ -10,6 +10,7 @@ pub mod dimension;
 pub mod frame;
 pub mod hazard;
 pub mod hints;
+pub mod hook;
 pub mod lava;
 pub mod live;
 pub mod materials;
@@ -17,9 +18,11 @@ pub mod memory;
 pub mod overlay;
 pub mod portal_build;
 pub mod refill;
+pub mod report;
 pub mod route;
 pub mod run;
 pub mod run_frame;
+pub mod search;
 pub mod travel;
 pub mod world;
 
@@ -33,3 +36,5 @@ mod tests_lava;
 mod tests_live;
 #[cfg(test)]
 mod tests_safety;
+#[cfg(test)]
+mod tests_search;
