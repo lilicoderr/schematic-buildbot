@@ -14,7 +14,7 @@ jobs:
           - os: ubuntu-22.04 # an older glibc runs on more distributions
             name: linux-x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash

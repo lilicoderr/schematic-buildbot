@@ -58,6 +58,8 @@ pub trait Body {
 
     /// Move to a neighbouring cell whose way is already clear (walk, jump one up, drop <= 3).
     fn step(&mut self, to: Cell) -> Res<()>;
+    /// Rise one block through the water the bot is in.
+    fn swim_up(&mut self) -> Res<()>;
     /// Break a block in reach with the best tool held.
     fn dig(&mut self, p: BlockPos) -> Res<()>;
     /// Whether `p` can be clicked from where the bot stands.

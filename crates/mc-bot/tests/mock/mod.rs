@@ -7,6 +7,17 @@ use mc_proto::frame::{try_parse_frame, write_frame};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
+/// A hard bound for one test: the whole test process fails after `seconds`, also under a
+/// plain `cargo test`, which has no time limit of its own.
+#[allow(dead_code)]
+pub fn hard_bound(seconds: u64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        eprintln!("test exceeded its hard bound of {seconds} s: aborting");
+        std::process::exit(124);
+    });
+}
+
 /// Packet ids of protocol 767.
 pub fn ids() -> &'static Packets {
     version::DEFAULT.packets()
@@ -28,6 +39,8 @@ impl Peer {
     /// A raw connection, nothing read yet.
     pub fn raw(listener: &TcpListener) -> Peer {
         let (stream, _) = listener.accept().unwrap();
+        // a bot that stops talking must not leave the server waiting for ever
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(120))).unwrap();
         Peer { stream, inbox: Vec::new() }
     }
 

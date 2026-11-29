@@ -383,3 +383,50 @@ kill old entities, build the arena with `/fill`, `/clear`, teleport, instant hea
 `doDaylightCycle` to false and `time set midnight`. Still to build: arenas with lava, a cliff, water, a roofed cave, a
 sealed pocket with a weak bot (wall-in), skeletons with pillars, and a second player beside the target (no damage to
 it). Stop the server with RCON `stop`. Check its log for "Can't keep up" and discard trials hit by a freeze.
+## Multi-bot (`--bots 2..4`): survey and `--origin` checks added, NOT verified live
+
+The final multi-bot code has only been tested by CI (unit tests, joint simulator, mock servers in
+`tests/multi_mock.rs`). It has not been run against a real server. Code: `crates/mc-bot/src/multi/`.
+`undo` refuses `--bots` plans (nothing removed). The unfinished-sibling refusal (other transform or origin) does not
+see `--bots` builds.
+
+Live test to run (vanilla 1.21.1 test server above, fresh flat world, op or creative for BuildBot1..4):
+
+1. `build-bot build <cottage or factory-small> 127.0.0.1:25566 --bots 2 --state-dir <empty dir>` without `--force`.
+   Expect "site survey: clear", both bots finish; compare with `tools/verify_rcon.py`; surroundings all air.
+2. Repeat on a fresh world with `--bots 4`. Watch the server log for kicks, "moved too quickly", "moved wrongly".
+3. Run again with `--fresh` over the finished build: it must refuse, place nothing, keep the saved progress files.
+4. Put one foreign block in each strip: all must be listed and nothing placed. With `--force` it builds.
+5. `--origin x,y,z` with a wrong y, then more than 128 blocks away: both refused. Then a valid one, also with
+   `--rotate 90` and `--mirror x`.
+6. Kill the process near 40%, run the same command: it resumes without a survey refusal and finishes exactly.
+7. A site far enough that planning or waiting takes over 30 s: no bot may time out while waiting for the others.
+8. `build-bot undo <state dir>/.../bots2/phase1-bot0.bbplan host:port`: refuses, removes nothing.
+
+## 2026-11-29: survival actions and survival building
+
+**Live-verified** (temporary vanilla 1.21.1 survival server on 127.0.0.1:25567, peaceful, flat test
+world; trees, stone and chest contents placed over RCON):
+* `survival::act` at d6c1741 (`examples/survival_hands.rs`, two runs from an empty inventory): wood,
+  planks, sticks, table, wooden pickaxe, stone, stone pickaxe, furnace, smelting; eating (bread and
+  hunger given over RCON).
+* `survival-build` at its first version (dc18049): missing-material report (nothing placed); cottage
+  25/25, stair-tower 51/51 and a 3x9 wall 27/27 (3 scaffold placed and removed) exact over RCON, no
+  extra block in the surrounding box.
+* factory-small did **not** finish: two attempts stopped cleanly at step 2329 (no restock before
+  leaving the ground; fixed in d75a85b) and 2611 (out of dirt; requirement raised in 25e3086).
+
+**Only tested without a server** (unit tests and mock servers; CI): everything changed by the
+safety review (25e3086): dig hazards and line of sight, gather's natural/protected filter, furnace
+recovery, own-scaffold-only removal, refusing a foreign resume file, one scaffold item per
+placement. The restock rule of d75a85b ran live only once, in the second factory attempt.
+
+**Live checks left for when the owner's server is empty** (one server, nothing else building):
+1. `examples/survival_hands.rs` again: gather now filters blocks and breaking needs sight.
+2. survival-build cottage, stair-tower and the 3x9 wall again; compare every block over RCON.
+3. factory-small to the end. Watch for "cannot see the scaffold ... way back": the new sight rule
+   may stop planned breaks that the plan allows by reach alone.
+4. Resume: kill survival-build mid-way, run again; then try another blueprint's resume file.
+5. Safety: gather beside a plank wall, under gravel, over water and lava; smelt with a furnace
+   that cannot finish; a full inventory.
+6. One tiny blueprint end to end (gather with `act`, then survival-build): never run.

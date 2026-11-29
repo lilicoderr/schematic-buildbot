@@ -46,7 +46,10 @@ pub fn terrain(tables: &Tables, chunks: &ChunkStore, at: Cell) -> Terrain {
                     None => t.add_block((x, y, z), false),
                     Some(n) if is_passable(n) => {}
                     Some(n) => {
-                        let carries = !is_hazard(n) && !hurts_to_stand_on(n) && is_standable_surface(n, None);
+                        // a bottom slab ends half a block up: standing "on" its cell would hover
+                        let low = n.ends_with("_slab")
+                            && crate::verify::difference(&format!("{n}[type=bottom]"), chunks.state(BlockPos::new(x, y, z)).map(|s| s as i32)).is_none();
+                        let carries = !low && !is_hazard(n) && !hurts_to_stand_on(n) && is_standable_surface(n, None);
                         t.add_block((x, y, z), carries);
                     }
                 }
@@ -65,7 +68,19 @@ pub fn visible_face(solid: &dyn Fn(BlockPos) -> bool, eye: Vec3, target: BlockPo
         let point = Vec3::new(c.x + 0.5 * f64::from(dx), c.y + 0.5 * f64::from(dy), c.z + 0.5 * f64::from(dz));
         // the face must be turned toward the eye and not be covered
         let toward = (eye.x - point.x) * f64::from(dx) + (eye.y - point.y) * f64::from(dy) + (eye.z - point.z) * f64::from(dz);
-        (toward > 0.0 && !solid(target.offset(face)) && clear_ray(solid, eye, point, target)).then_some((face, point))
+        if toward <= 0.0 || solid(target.offset(face)) {
+            return None;
+        }
+        // the middle of the face, else a spot nearer one of its corners
+        const SPOTS: [(f64, f64); 5] = [(0.0, 0.0), (0.35, 0.35), (-0.35, 0.35), (0.35, -0.35), (-0.35, -0.35)];
+        SPOTS.iter().find_map(|&(a, b)| {
+            let spot = match (dx, dy) {
+                (0, 0) => Vec3::new(point.x + a, point.y + b, point.z),
+                (0, _) => Vec3::new(point.x + a, point.y, point.z + b),
+                _ => Vec3::new(point.x, point.y + a, point.z + b),
+            };
+            clear_ray(solid, eye, spot, target).then_some((face, spot))
+        })
     })
 }
 

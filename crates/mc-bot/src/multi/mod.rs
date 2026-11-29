@@ -8,9 +8,11 @@
 //! the whole thing in one shared world; [`runner`] runs it.
 
 pub mod files;
+pub mod gate;
 pub mod joint;
 pub mod partition;
 pub mod runner;
+pub mod site;
 
 use crate::plan::{Plan, Step};
 use crate::territory::Fence;

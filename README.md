@@ -100,7 +100,7 @@ build only after the survey has passed.
 
 **Combinations.** While a build is unfinished, `build` refuses the same schematic on the same server with another
 `--rotate`, `--mirror`, `--origin` or release (`--fresh` starts another one anyway); the survey alone would not notice
-leftover stone-like blocks. `--bots` does not run the survey and cannot be undone yet, so it asks for `--force`. The
+leftover stone-like blocks. `--bots` runs the same survey, but `undo` cannot take a `--bots` build down yet. The
 web page has no rotate, mirror, force or undo controls: it always surveys, and a refused build needs another origin, a
 cleared site or the command line. `undo` and `run` reject options they do not know (there is no `undo --dry-run`).
 
@@ -171,6 +171,42 @@ Stop button at about 10 %, then resumed with Build**: 2408/2408 states exact ove
 The page made no request to anything but the program itself. Not checked: other browsers, a phone, a non-loopback network.
 
 <p align="center"><img src="docs/webui-preview.png" alt="build-bot ui after loading the small factory (not in-game)" width="400"> <img src="docs/webui-stopped.png" alt="build-bot ui after Stop" width="400"></p>
+
+## Several bots building together: `--bots N`
+
+`build-bot build castle.schem host:port --bots 4` (N = 2 to 4) builds with N bots at once, named `BuildBot1` ...
+`BuildBot4` (`--name` plus a number). Nothing about the rules changes: every bot walks and jumps on the ground, never
+flies, and the block states stay exact.
+
+* **Strips.** The schematic is cut along x or z into one strip per bot. A bot stands, places and builds scaffold only in
+  the columns of its own strip, so two bots can never place into or stand in each other's cells, whatever their relative
+  speeds, and nobody removes scaffold another bot needs: every bot owns its scaffold and takes all of it down inside its
+  strip. Cuts never split a bed, a double chest, a door with its neighbours, or a block from what it hangs on. The cut
+  positions are tried and moved until the estimated finish times of the bots are even (the plan is cut again with each
+  candidate, so this part of planning takes a while: tens of seconds for the small factory).
+* **A later phase.** What no strip can build alone (it needs something across a cut) is left out of its strip and built
+  afterwards by bot 1, alone; the other bots have left by then. There is a barrier between the phases.
+* **Joint simulator** (`mc_bot::multi::joint`). The plans of all bots are replayed in one shared world, one player per
+  bot, in six interleavings (by estimated time, one bot after the other in both directions, three random ones): every
+  step must be legal with the strict single-bot rules, no block may be placed into or a bot moved into another bot's body,
+  scaffold may be broken only by its owner and never under another bot, and the result must be the schematic exactly. A
+  plan that fails is never built.
+* **Runner.** One connection and thread per bot; all join, walk to their start cell and begin together. Each part has its
+  own progress file in `.buildbot/<job>/botsN/`, so running the same command again resumes every bot at its own step. If
+  one bot fails or is removed, all others stop at their next packet (nothing is left half-way in a state the plan cannot
+  continue from).
+* The verifier of each bot ignores the columns of the other strips, so a bot never "repairs" what a neighbour is placing.
+
+**Site survey and `--origin`.** Before anyone places a block, every bot reads the columns of its own strip from where
+it stands; the findings are judged together, with the same rules, messages and `--force` as the single-bot `build`.
+With `--fresh`, saved progress is forgotten only after the survey has passed. `--origin` gets the same height check and
+128-block walk limit, for each bot's walk to its start cell.
+
+**Not covered with `--bots`:** **`undo` cannot take such a build down** (it refuses its plans and removes nothing), so
+build somewhere you are happy to clear by hand. `--allow-partial`, `--time-limit` and `--memory-limit-mb` have no
+effect, and `ui` does not know about multi-bot builds. The refusal of another `--rotate` / `--mirror` /
+`--origin` while a build is unfinished does not see `--bots` builds. `--rotate`, `--mirror` and `--origin` were not
+tried live with several bots. The bots need creative mode and their own names, and the server needs enough free player slots.
 
 ## Slice, simulate, run (plan pipeline)
 

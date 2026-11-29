@@ -267,7 +267,7 @@ impl PlayClient {
         Ok(())
     }
 
-    fn send_pos(&mut self, on_ground: bool) -> io::Result<()> {
+    pub(crate) fn send_pos(&mut self, on_ground: bool) -> io::Result<()> {
         let mut b = PacketBuf::new();
         b.write_f64(self.feet.x);
         b.write_f64(self.feet.y);

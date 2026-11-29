@@ -17,9 +17,6 @@ use mc_bot::{fetch, guard, preflight, run_state, site_check, survey, tr, version
 use std::collections::HashSet;
 use std::time::Duration;
 
-/// Farthest the bot walks from where it joins to an `--origin`.
-const MAX_ORIGIN_WALK: i32 = 128;
-
 pub fn build_cmd(raw: &[String]) {
     mc_bot::ui_link::listen();
     let mut raw = raw.to_vec();
@@ -126,21 +123,7 @@ pub(super) fn place_origin(bot: &mut PlayClient, plan: &Plan, origin: (i32, i32,
     let o = plan.header.origin;
     let off = Offset { dx: origin.0 - o.0, dy: origin.1 - o.1, dz: origin.2 - o.2 };
     let (from, start) = (feet_cell(bot.feet), off.cell(plan.header.start));
-    if from.1 != start.1 {
-        return Err(tr!(
-            "--origin y must be the height the bot stands at (flat ground): use --origin {},{},{}",
-            "--origin 의 y 는 봇이 서 있는 높이(평지)여야 합니다: --origin {},{},{}",
-            origin.0, from.1, origin.2
-        ));
-    }
-    let distance = (from.0 - start.0).abs().max((from.2 - start.2).abs());
-    if distance > MAX_ORIGIN_WALK {
-        return Err(tr!(
-            "--origin is {} blocks from where the bot joined (limit {}). Move the spawn point closer (/setworldspawn) or pick another origin.",
-            "--origin 이 접속 위치에서 {}칸 떨어져 있습니다 (제한 {}). 스폰 지점을 옮기거나(/setworldspawn) 다른 위치를 고르세요.",
-            distance, MAX_ORIGIN_WALK
-        ));
-    }
+    site_check::origin_walk(from, start, origin)?;
     let teleports = bot.teleports;
     let mut site = Site::new(Terrain::new(start.1, HashSet::new()));
     let arrived = from == start || site.go_to(bot, start).map_err(|e| e.to_string())?;
@@ -241,12 +224,7 @@ fn site_survey(bot: &mut PlayClient, args: &Args, job: &Job, plan: &Plan, off: O
         println!("{line}");
     }
     if !args.force {
-        return Err(tr!(
-            "the site is not clear, so nothing was built.
-  -> Pick another place with --origin, clear the blocks listed above, or add --force to build anyway (blocks inside the build area are then overwritten).",
-            "부지가 비어 있지 않아 건축하지 않았습니다.
-  -> --origin 으로 다른 곳을 고르거나 위에 나온 블록을 치우세요. 그래도 지으려면 --force 를 붙이세요 (건축 영역 안의 블록은 덮어씁니다)."
-        ));
+        return Err(site_check::refusal());
     }
     println!("{}", tr!("--force: building anyway", "--force: 그래도 건축합니다"));
     Ok(found.keep)

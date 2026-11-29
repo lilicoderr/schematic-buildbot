@@ -5,8 +5,9 @@ use super::dig_time::{harvests, ticks_to_break, Stance};
 use super::error::{fail, Result};
 use super::ids;
 use super::session::Hands;
-use super::walk::eye_of;
-use crate::world::{look_at, BlockPos, Face, Vec3};
+use super::safety::dig_hazard;
+use super::walk::{eye_of, SURVIVAL_REACH};
+use crate::world::{look_at, BlockPos, Face, Vec3, CLICK_REACH};
 use mc_proto::buf::PacketBuf;
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ const STOP: i32 = 2;
 const SPARE_TICKS: u32 = 1;
 /// Pause between two blocks, like the vanilla client's.
 const BETWEEN: Duration = Duration::from_millis(250);
+pub use super::safety::SAFE_FALL;
 /// Longest single block the bot will dig (obsidian by a diamond pickaxe is 9.4 s).
 const MAX_TICKS: u32 = 400;
 
@@ -55,17 +57,37 @@ impl Hands {
     }
 
     /// Break the block at `pos`, which must be in reach and in sight, with the best tool held.
+    /// Refuses a block the bot stands on; see [`Hands::dig_support`] for that.
     pub fn dig_block(&mut self, pos: BlockPos) -> Result<Dug> {
+        self.dig(pos, false)
+    }
+
+    /// For a slice plan's `BREAK`: also a block under the bot's own feet (taking a pillar down),
+    /// at the plan's reach ([`CLICK_REACH`]). A face must be in sight all the same.
+    pub fn dig_support(&mut self, pos: BlockPos) -> Result<Dug> {
+        self.dig(pos, true)
+    }
+
+    /// Why breaking `pos` now would endanger the bot (fall, liquid, falling block).
+    pub fn hazard_of_digging(&self, pos: BlockPos) -> Option<String> {
+        dig_hazard(&|p| self.block_name(p), &|p| self.is_solid(p), pos, self.client.feet)
+    }
+
+    fn dig(&mut self, pos: BlockPos, under_feet: bool) -> Result<Dug> {
         self.idle(Duration::from_millis(50))?;
         let Some(block) = self.block_name(pos) else { return fail("the block's chunk is not loaded") };
         if matches!(block, "air" | "cave_air" | "water" | "lava") {
             return fail(format!("nothing to dig at {pos:?} ({block})"));
         }
         let feet = self.client.feet;
-        if pos.y < feet.y.floor() as i32 && pos.x == feet.x.floor() as i32 && pos.z == feet.z.floor() as i32 {
+        if !under_feet && pos.y < feet.y.floor() as i32 && pos.x == feet.x.floor() as i32 && pos.z == feet.z.floor() as i32 {
             return fail("refusing to dig the block the bot stands on");
         }
-        let Some((face, point)) = self.sight_from(feet, pos) else {
+        if let Some(why) = self.hazard_of_digging(pos) {
+            return fail(format!("not breaking {block} at {pos:?}: {why}"));
+        }
+        let reach = if under_feet { CLICK_REACH } else { SURVIVAL_REACH };
+        let Some((face, point)) = self.sight_within(feet, pos, reach) else {
             return fail(format!("{block} at {pos:?} is out of reach or hidden"));
         };
         let tool = self.equip_for(block)?;
@@ -88,6 +110,11 @@ impl Hands {
                     self.settle()?;
                     return fail(format!("{block} at {pos:?} changed while digging"));
                 }
+                // the surroundings may change too: water or lava arriving, the floor going
+                if let Some(why) = self.hazard_of_digging(pos) {
+                    self.send_dig(ABORT, pos, face)?;
+                    return fail(format!("stopped breaking {block} at {pos:?}: {why}"));
+                }
             }
             self.send_dig(STOP, pos, face)?;
         }
@@ -96,6 +123,7 @@ impl Hands {
             self.send_dig(ABORT, pos, face)?;
             return fail(format!("the server did not break {block} at {pos:?}"));
         }
+        self.placed.remove(&pos);
         self.idle(BETWEEN)?;
         // the footprint may have rested on the broken block
         self.settle()?;
