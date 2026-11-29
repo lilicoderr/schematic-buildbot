@@ -30,6 +30,7 @@ pub mod block_tactics;
 pub mod shelter;
 pub mod body;
 pub mod bowplay;
+pub mod ready;
 pub mod special;
 pub mod execute;
 pub mod fighter;

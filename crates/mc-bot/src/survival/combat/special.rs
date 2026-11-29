@@ -14,6 +14,8 @@ use crate::nav::{cell_feet, feet_cell, Cell};
 const PHANTOM: i32 = 76;
 const ENDERMAN: i32 = 33;
 const GHAST: i32 = 45;
+const WITCH: i32 = 118;
+const DROWNED: i32 = 27;
 /// Mobs to flee from are noticed from this far.
 const FLEE_SIGHT: f64 = 32.0;
 const AVOID_SIGHT: f64 = 14.0;
@@ -71,6 +73,20 @@ pub fn decide_special(v: &View) -> Option<Decision> {
             if let Some(path) = roofed_spot(v.grid, from, std::slice::from_ref(e), 2, 3.0).filter(|p| p.len() > 1) {
                 return Some(Decision::Move { path, face: None, sprint: true, why: Why::TakeSpot });
             }
+        }
+    }
+    // a witch is killed fast: sprint at it, it throws potions from afar
+    if let Some(w) = v.mobs.iter().filter(|m| type_id(m) == WITCH && v.feet.dist(m.pos) < 14.0).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos))) {
+        if !v.bow.in_hand && v.feet.dist(w.pos) > 2.5 {
+            if let Some(path) = super::position::approach(v, w).filter(|p| p.len() > 1) {
+                return Some(Decision::Move { path, face: Some(w.center()), sprint: false, why: Why::Approach });
+            }
+        }
+    }
+    // a drowned may throw a trident: shield up while it is at range, then fight it up close
+    if v.me.shield {
+        if let Some(d) = v.mobs.iter().find(|m| type_id(m) == DROWNED && (5.0..16.0).contains(&v.feet.dist(m.pos)) && !v.bow.in_hand) {
+            return Some(Decision::Block { face: d.center(), path: Vec::new() });
         }
     }
     // phantoms dive from above: fight them under a roof
@@ -146,6 +162,15 @@ mod tests {
             Some(Decision::Move { path, .. }) => assert!(roofed(&g, *path.last().unwrap(), 6)),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_witch_is_closed_in_on_and_a_far_drowned_is_blocked() {
+        let g = TestGrid::flat(64);
+        let w = [mob(1, 118, 10.5)];
+        assert!(matches!(decide_special(&view(&g, &w, Bow::default(), 0)), Some(Decision::Move { why: Why::Approach, .. })));
+        let d = [mob(1, 27, 9.5)];
+        assert!(matches!(decide_special(&view(&g, &d, Bow::default(), 0)), Some(Decision::Block { .. })));
     }
 
     #[test]

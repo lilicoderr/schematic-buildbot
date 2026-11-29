@@ -83,13 +83,15 @@ pub struct Hostile {
     pub baby: bool,
     /// Estimated velocity in blocks per tick (for leading shots).
     pub vel: Vec3,
+    /// Slime and magma cube: 1 small, 2 medium, 4 big.
+    pub size: i32,
 }
 
 impl Hostile {
     pub fn new(id: i32, type_id: i32, pos: Vec3) -> Option<Hostile> {
         let kind = MobKind::from_type(type_id)?;
         let health = kind.max_health();
-        Some(Hostile { id, kind, pos, health, swelling: false, swell_ticks: 0, drawing: false, draw_ticks: 0, aggressive: false, baby: false, vel: Vec3::new(0.0, 0.0, 0.0) })
+        Some(Hostile { id, kind, pos, health, swelling: false, swell_ticks: 0, drawing: false, draw_ticks: 0, aggressive: false, baby: false, vel: Vec3::new(0.0, 0.0, 0.0), size: 1 })
     }
     pub fn id(&self) -> i32 {
         self.id
@@ -97,11 +99,15 @@ impl Hostile {
     pub fn kind(&self) -> MobKind {
         self.kind
     }
+    fn scale(&self) -> f64 {
+        let slime = matches!(self.kind, MobKind::Other(93 | 67));
+        (if self.baby { 0.5 } else { 1.0 }) * if slime { f64::from(self.size) } else { 1.0 }
+    }
     pub fn height(&self) -> f64 {
-        self.kind.size().1 * if self.baby { 0.5 } else { 1.0 }
+        self.kind.size().1 * self.scale()
     }
     pub fn half_width(&self) -> f64 {
-        self.kind.size().0 / 2.0 * if self.baby { 0.5 } else { 1.0 }
+        self.kind.size().0 / 2.0 * self.scale()
     }
     /// The middle of the upper body.
     pub fn center(&self) -> Vec3 {
