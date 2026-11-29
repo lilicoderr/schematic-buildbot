@@ -44,6 +44,11 @@ impl Goal {
 /// torches and, when a bow is held, arrows (feathers from chickens, flint, sticks).
 pub const RESERVE: Reserve = Reserve { food: 12, blocks: 64, torches: 16, arrows: 16 };
 
+/// What must be worn and carried before cave and diamond depth: an iron kit (pickaxe, sword,
+/// helmet, chestplate and leggings make 13 armor points, at least `readiness::MIN_ARMOR`) and a
+/// shield. Torches, blocks and food come with the reserve.
+pub const READY_KIT: [&str; 6] = ["iron_pickaxe", "iron_sword", "iron_helmet", "iron_chestplate", "iron_leggings", "shield"];
+
 impl Goal {
     /// The wanted lists to run one after another, each holding the earlier ones. Diamond gear
     /// goes pickaxe first, then sword, then armor, so a short supply of diamonds is spent in
@@ -52,15 +57,14 @@ impl Goal {
         let wanted = self.wanted();
         let mut stages: Vec<BTreeMap<String, u32>> = match self {
             Goal::DiamondGear => {
-                let order = diamond_upgrades(u32::MAX, &Inventory::default());
-                let mut at = BTreeMap::new();
-                order
-                    .into_iter()
-                    .map(|item| {
-                        at.insert(item.to_string(), 1);
-                        at.clone()
-                    })
-                    .collect()
+                // the readiness gate comes first and is held by every later stage
+                let mut at: BTreeMap<String, u32> = READY_KIT.iter().map(|i| (i.to_string(), 1)).collect();
+                let mut out = vec![at.clone()];
+                for item in diamond_upgrades(u32::MAX, &Inventory::default()) {
+                    at.insert(item.to_string(), 1);
+                    out.push(at.clone());
+                }
+                out
             }
             _ => vec![wanted],
         };
@@ -76,6 +80,7 @@ impl Goal {
 /// Gather and make everything the goal needs, and keep the [`RESERVE`]; see [`Outcome`] for
 /// how it ends.
 pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
+    run.gates = crate::survival::run::readiness::Gates::ON;
     survive_with(run, goal, Some(RESERVE))
 }
 
@@ -129,13 +134,26 @@ mod tests {
     }
 
     #[test]
-    fn diamond_gear_is_staged_pickaxe_sword_then_armor() {
+    fn diamond_gear_is_staged_readiness_then_pickaxe_sword_and_armor() {
         let stages = Goal::DiamondGear.stages(&Inventory::default(), None);
-        assert_eq!(stages.len(), 6);
-        assert_eq!(stages[0].keys().collect::<Vec<_>>(), ["diamond_pickaxe"]);
-        assert!(stages[1].contains_key("diamond_sword") && stages[1].contains_key("diamond_pickaxe"));
-        assert_eq!(stages[5], Goal::DiamondGear.wanted());
+        assert_eq!(stages.len(), 7);
+        assert_eq!(stages[0].keys().cloned().collect::<std::collections::BTreeSet<_>>(), READY_KIT.iter().map(|s| s.to_string()).collect());
+        assert!(stages[1].contains_key("diamond_pickaxe") && !stages[1].contains_key("diamond_sword"));
+        assert!(stages[2].contains_key("diamond_sword") && stages[2].contains_key("diamond_pickaxe"));
+        // every stage after the gate holds the gate
+        assert!(stages[1..].iter().all(|s| READY_KIT.iter().all(|k| s.contains_key(*k))));
+        assert!(Goal::DiamondGear.wanted().keys().all(|k| stages[6].contains_key(k)));
         assert_eq!(Goal::IronGear.stages(&Inventory::default(), None).len(), 1);
+    }
+
+    #[test]
+    fn the_gate_stage_is_obtainable_and_gives_ten_armor_points() {
+        let stage = &Goal::DiamondGear.stages(&Inventory::default(), Some(RESERVE))[0];
+        let p = plan(stage, &Inventory::default());
+        assert!(p.unobtainable.is_empty(), "{:?}", p.unobtainable);
+        let armor: u32 = READY_KIT.iter().filter_map(|k| crate::survival::combat::gear::armor_piece(k)).map(|a| a.1).sum();
+        assert!(armor >= crate::survival::run::readiness::MIN_ARMOR, "{armor}");
+        assert!(stage["torch"] == 16 && stage["cobblestone"] == 64 && stage["cooked_beef"] >= 5);
     }
 
     #[test]

@@ -13,7 +13,6 @@ use std::time::Instant;
 /// Blocks the bot places under itself, cheapest first.
 pub const SCAFFOLD: [&str; 8] =
     ["dirt", "netherrack", "andesite", "diorite", "granite", "tuff", "cobbled_deepslate", "cobblestone"];
-const HUNGRY: i32 = 14;
 
 pub type Hint = Box<dyn Fn(i32, i32) -> Option<(i32, i32)>>;
 
@@ -57,6 +56,8 @@ pub struct Run<B: Body> {
     /// The cell whose sides were sealed for the rest, and what the last death cost (items).
     pub(super) niche: Option<crate::nav::Cell>,
     pub(super) lost_items: u32,
+    /// Food and readiness gates (off in `new`, on in `survive_until`).
+    pub gates: super::readiness::Gates,
 }
 
 impl<B: Body> Run<B> {
@@ -85,6 +86,7 @@ impl<B: Body> Run<B> {
             surface: None,
             niche: None,
             lost_items: 0,
+            gates: Default::default(),
         }
     }
 
@@ -163,7 +165,16 @@ impl<B: Body> Run<B> {
         }
         self.heartbeat();
         let moved = self.guard.watch(&mut self.body)?;
-        if self.body.food() <= HUNGRY {
+        let feet = self.body.feet();
+        let meal = super::foodplan::eat_policy(
+            self.body.health(),
+            self.body.food(),
+            false,
+            self.body.armor_points(),
+            self.body.hostiles_near(feet, 8.0) > 0,
+            true,
+        );
+        if meal == super::foodplan::Meal::Eat {
             match self.body.eat() {
                 Ok(()) | Err(Fail::Soft(_)) => {}
                 Err(e) => return Err(e),
