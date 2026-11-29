@@ -4,7 +4,10 @@ use super::body::{soft, Body, Fail, Res};
 use super::ctx::Run;
 use super::find::{targets, work_cells};
 use super::gather::{Quarry, DROPS};
-use super::path::NEAR;
+use super::path::Limits;
+
+/// A search for the way to one block is short: the targets are the nearest ones.
+const MINE: Limits = Limits { nodes: 6_000, radius: 32 };
 use std::collections::HashSet;
 
 impl<B: Body> Run<B> {
@@ -26,7 +29,7 @@ impl<B: Body> Run<B> {
             let d = found.iter().map(|t| (t.x - c.0).abs() + (t.y - c.1).abs() + (t.z - c.2).abs()).min();
             d.map_or(0, |d| (d - 4).max(0) as u32 * 8)
         };
-        let Some(way) = self.plan_way(&goal, &near, &HashSet::new(), NEAR) else {
+        let Some(way) = self.plan_way(&goal, &near, &HashSet::new(), MINE) else {
             if std::env::var_os("SURVIVAL_DIAG").is_some() {
                 let near: Vec<_> = found.iter().take(4).map(|t| (t.x, t.y, t.z)).collect();
                 self.say(format!("DIAG {} targets {near:?}, {} work cells, feet {:?}", found.len(), cells.len(), self.body.feet()));
@@ -39,9 +42,27 @@ impl<B: Body> Run<B> {
         };
         let end = way.last().map_or_else(|| self.body.feet(), |m| m.to);
         let target = cells[&end];
-        if let Err(e) = self.go(&|_, c| c == end, &near) {
-            banned.insert(target);
-            return Err(e);
+        // walk the way just planned; only when it breaks is a new one made
+        let mut walked = true;
+        for step in &way {
+            if self.upkeep()? {
+                walked = false;
+                break;
+            }
+            match self.do_move(step) {
+                Ok(()) => {}
+                Err(Fail::Soft(_)) => {
+                    walked = false;
+                    break;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if !walked || self.body.feet() != end {
+            if let Err(e) = self.go(&|_, c| c == end, &near) {
+                banned.insert(target);
+                return Err(e);
+            }
         }
         // the way itself may have taken the target
         if !self.body.block(target).is_some_and(|n| quarry.blocks.contains(&n)) {

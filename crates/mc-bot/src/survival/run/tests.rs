@@ -189,3 +189,15 @@ fn a_status_line_is_printed_once_a_minute() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].starts_with("status: at 0 64 0") && got[0].contains("gather 1 x oak_log"), "{got:?}");
 }
+
+#[test]
+fn gathering_cobblestone_costs_little_per_block() {
+    let mut mock = Mock::new(oaks);
+    mock.inv.add("wooden_pickaxe", 1, Some(59));
+    mock.inv.add("wooden_sword", 1, Some(59));
+    let mut r = run(mock, State::default());
+    assert_eq!(r.run(&want("cobblestone", 10)), Outcome::Done);
+    let looks = r.body.looks.get();
+    // before: one scan of the whole radius (216k looks) and two searches of 30k nodes per block
+    assert!(looks < 2_500_000, "{looks} looks for 10 blocks");
+}
