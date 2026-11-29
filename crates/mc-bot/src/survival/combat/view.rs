@@ -56,6 +56,8 @@ pub enum Why {
     TakeSpot,
     Cover,
     Approach,
+    /// Away from a cliff or lava.
+    Edge,
 }
 
 /// What persists between decisions, to stop dithering.
@@ -70,4 +72,6 @@ pub struct Memory {
     pub cover_ticks: u32,
     /// Decisions spent getting out of a ring since the last swing.
     pub ring_ticks: u32,
+    /// Decisions spent waiting for mobs that do not come.
+    pub idle_ticks: u32,
 }

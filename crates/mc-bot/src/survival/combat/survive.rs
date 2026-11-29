@@ -1,6 +1,8 @@
 //! The decisions that come before attacking: blasts, running away, eating and walling in.
 
-use super::escape::{escape_path, nearest, retreat_path};
+use super::deadend::is_dead_end;
+use super::escape::{escape_path, nearest, passable, retreat_path};
+use super::field::{near_drop, Flood};
 use super::mobs::{Hostile, MobKind, BOW_RANGE, FUSE_TICKS, SWELL_CANCEL};
 use super::sight::mob_sees;
 use super::threat::{estimate, Verdict};
@@ -59,6 +61,25 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
         return Some(Decision::WallIn);
     }
     None
+}
+
+/// A mob this near can knock the bot over a nearby edge before it has moved away.
+const EDGE_REACH: f64 = 6.0;
+
+/// Fighting next to a cliff or lava ends with one hit: move to the nearest cell away from it.
+pub fn off_edge(v: &View) -> Option<Decision> {
+    let from = feet_cell(v.feet);
+    let pushed = v.mobs.iter().any(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < EDGE_REACH);
+    if !pushed || !near_drop(v.grid, from) {
+        return None;
+    }
+    let inland = |mobs: &[Hostile]| {
+        let flood = Flood::run(v.grid, from, 10, &|c| passable(from, c, mobs));
+        let goal = flood.order.iter().copied().find(|&c| !near_drop(v.grid, c) && !is_dead_end(v.grid, c));
+        goal.map(|c| flood.path(c))
+    };
+    // getting past a mob beats staying on the edge
+    inland(v.mobs).or_else(|| inland(&[])).map(|path| run(path, Why::Edge))
 }
 
 /// Eat when nothing can reach the bot during the 1.6 seconds it takes.

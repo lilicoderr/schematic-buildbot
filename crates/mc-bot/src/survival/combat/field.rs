@@ -57,6 +57,25 @@ pub fn ledge(grid: &dyn Grid, c: Cell) -> bool {
     })
 }
 
+/// A column that kills whoever is knocked into it from level `c.1`: open at body height, with
+/// lava or fire in or under it, or a drop of three blocks or more.
+fn deadly(grid: &dyn Grid, c: Cell) -> bool {
+    if at(grid, c, 0).is_solid() || at(grid, c, 1).is_solid() {
+        return false;
+    }
+    at(grid, c, 0) == Kind::Hazard || at(grid, c, -1) == Kind::Hazard || (1..=3).all(|d| !at(grid, c, -d).is_solid())
+}
+
+/// A deadly column within two moves: one knockback away. No place to take hits.
+pub fn near_drop(grid: &dyn Grid, c: Cell) -> bool {
+    const TWO: [((i32, i32), (i32, i32)); 8] = [
+        ((1, 0), (2, 0)), ((-1, 0), (-2, 0)), ((0, 1), (0, 2)), ((0, -1), (0, -2)),
+        ((1, 0), (1, 1)), ((0, 1), (-1, 1)), ((-1, 0), (-1, -1)), ((0, -1), (1, -1)),
+    ];
+    let to = |d: (i32, i32)| (c.0 + d.0, c.1, c.2 + d.1);
+    SIDES.iter().any(|&d| deadly(grid, to(d))) || TWO.iter().any(|&(via, d)| !at(grid, to(via), 0).is_solid() && deadly(grid, to(d)))
+}
+
 /// Something solid within 16 blocks overhead (a cave or a house, not the open sky).
 pub fn roofed(grid: &dyn Grid, c: Cell) -> bool {
     (2..=16).any(|dy| matches!(at(grid, c, dy), Kind::Solid | Kind::Build))

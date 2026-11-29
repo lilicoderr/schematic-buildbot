@@ -122,7 +122,7 @@ impl Fighter {
             self.stats.blasts_fled += u32::from(why == Some(Why::Blast));
         }
         self.last_why = why;
-        if self.trace && self.stats.ticks.is_multiple_of(10) {
+        if self.trace && self.stats.ticks.is_multiple_of(5) {
             let near: Vec<String> = mobs.iter().map(|m| format!("{:?}@{:.1}", m.kind(), m.pos.dist(self.body.feet))).collect();
             let short: String = format!("{decision:?}").chars().take(70).collect();
             eprintln!("{}ms t{} hp{:.0} feet({:.1},{:.1},{:.1}) {} | {short}", decided.as_millis(), self.stats.ticks, self.health, self.body.feet.x, self.body.feet.y, self.body.feet.z, near.join(" "));
