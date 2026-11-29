@@ -12,7 +12,7 @@ use std::collections::HashMap;
 /// Ticks an arrow may still be flying after the skeleton lowered its bow.
 const ARROW_FLIGHT: i32 = 14;
 /// Entity types that are not alive: item, experience orb, arrow, area effect cloud.
-const LIFELESS: [i32; 4] = [58, 36, ARROW_TYPE, 3];
+const LIFELESS: [i32; 8] = [58, 36, ARROW_TYPE, 3, 1, 26, 30, 31];
 /// Ticks an arrow is followed after it appeared (a 15 block shot flies about 10): one that was
 /// stuck in a block is not extrapolated forever.
 const ARROW_LIFE: i32 = 40;
@@ -34,6 +34,8 @@ pub struct Tracker {
     pub shield_disabled: bool,
     /// Ids of mobs the server reported dead.
     pub killed: Vec<i32>,
+    /// The End's entities (survival::end::world).
+    pub end: crate::survival::end::world::EndWorld,
 }
 
 impl Tracker {
@@ -81,6 +83,11 @@ impl Tracker {
                 self.others.remove(&eid);
                 self.loosed.remove(&eid);
                 self.arrows.remove(&eid);
+                self.end.remove(eid);
+                if matches!(type_id, 1 | 26 | 30 | 31 | 33) {
+                    let (yaw, vel) = wire::trailing(b).unwrap_or((0.0, Vec3::new(0.0, 0.0, 0.0)));
+                    self.end.add(eid, type_id, pos, yaw, vel);
+                }
                 if type_id == ARROW_TYPE {
                     let vel = wire::trailing_motion(b).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
                     self.arrows.insert(eid, (Projectile { id: eid, kind: Kind::Arrow, pos, vel }, 0));
@@ -93,15 +100,20 @@ impl Tracker {
             }
             wire::CB_MOVE_POS | wire::CB_MOVE_POS_ROT => {
                 let (eid, d) = wire::move_delta(b)?;
+                let yaw = (id == wire::CB_MOVE_POS_ROT).then(|| b.read_u8().ok()).flatten().map(|y| f32::from(y) * 360.0 / 256.0);
+                self.end.moved(eid, |p| Vec3::new(p.x + d.x, p.y + d.y, p.z + d.z), yaw);
                 self.moved(eid, |p| Vec3::new(p.x + d.x, p.y + d.y, p.z + d.z));
             }
             wire::CB_TELEPORT_ENTITY => {
                 let eid = b.read_varint().ok()?;
                 let to = wire::vec3(b)?;
+                let yaw = b.read_u8().ok().map(|y| f32::from(y) * 360.0 / 256.0);
+                self.end.moved(eid, |_| to, yaw);
                 self.moved(eid, |_| to);
             }
             wire::CB_REMOVE_ENTITIES => {
                 for eid in wire::id_list(b)? {
+                    self.end.remove(eid);
                     self.mobs.remove(&eid);
                     self.others.remove(&eid);
                     self.arrows.remove(&eid);
@@ -117,6 +129,7 @@ impl Tracker {
             wire::CB_SET_ENTITY_DATA => {
                 let eid = b.read_varint().ok()?;
                 let values = wire::entity_data(b);
+                self.end.data(eid, &values);
                 if eid == own {
                     for &(i, v) in &values {
                         if let (0, DataValue::Byte(f)) = (i, v) {
@@ -128,6 +141,7 @@ impl Tracker {
             }
             wire::CB_SET_ENTITY_MOTION => {
                 let (eid, v) = wire::motion(b)?;
+                self.end.motion(eid, v);
                 if eid == own {
                     self.push = Some(v);
                 }
@@ -182,6 +196,7 @@ impl Tracker {
 
     /// Advance the fuse and bow timers by one client tick.
     pub fn tick(&mut self) {
+        self.end.tick();
         for m in self.mobs.values_mut() {
             m.vel = Vec3::new(m.vel.x * 0.97, m.vel.y * 0.97, m.vel.z * 0.97);
             m.swell_ticks = if m.swelling { (m.swell_ticks + 1).min(30) } else { (m.swell_ticks - 1).max(0) };

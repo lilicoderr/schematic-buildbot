@@ -49,6 +49,23 @@ impl Hands {
         Ok(worn)
     }
 
+    /// The item on the head, if any.
+    pub fn head_item(&self) -> Option<&'static str> {
+        self.inv.player.slots[ARMOR_START].map(|s| self.item_name(s.item))
+    }
+
+    /// Put one `item` carried on the head (a carved pumpkin): shift-click, if the slot is free.
+    pub fn wear_head(&mut self, item: &str) -> Result<bool> {
+        self.apply();
+        if self.inv.player.slots[ARMOR_START].is_some() {
+            return Ok(false);
+        }
+        let id = self.item_id(item)?;
+        let Some(slot) = (9..45).find(|&s| self.inv.player.slots[s].is_some_and(|x| x.item == id)) else { return Ok(false) };
+        self.click(slot, Click::Shift)?;
+        Ok(true)
+    }
+
     fn click_outside(&mut self, click: Click) -> Result<()> {
         let claim = self.item_id("barrier")?;
         let seen = self.inv.cursor_reports;

@@ -68,6 +68,20 @@ impl Fighter {
         self.hands.tick()
     }
 
+    /// One tick of a dodge: the wished step and jump are given, not followed along a path.
+    fn advance_direct(&mut self, walk: (f64, f64), jump: bool) -> Result<()> {
+        self.resync_body();
+        let h = &mut self.hands;
+        let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
+        self.body.step(&grid, walk, jump);
+        h.client.feet = self.body.feet;
+        h.client.send_pos_look(self.body.on_ground)?;
+        self.stats.ticks += 1;
+        self.since_swing += 1;
+        self.tracker.tick();
+        self.hands.tick()
+    }
+
     /// Look at the mob, check the hit is still legal, swing, and walk `path` in the same tick.
     fn strike(&mut self, id: i32, aim: Vec3, sprint: bool, mut path: Vec<Cell>) -> Result<()> {
         // only a tracked hostile mob (never anything else) can be hit
@@ -183,6 +197,14 @@ impl Fighter {
                     }
                 }
                 self.advance(&mut path, stride)
+            }
+            Decision::Dodge { walk, jump, face } => {
+                self.lower_shield()?;
+                self.sprint(true)?;
+                if let Some(point) = face {
+                    self.face(point);
+                }
+                self.advance_direct(walk, jump)
             }
             Decision::Hold { face } => {
                 self.lower_shield()?;

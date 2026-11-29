@@ -72,6 +72,8 @@ pub struct Outcome {
     pub shield_total: u32,
     /// Arrows loosed.
     pub loosed: u32,
+    /// Ticks the shield was up with no arrow flying and no archer drawing.
+    pub idle_shield: u32,
     pub wear: Box<Wear>,
 }
 
@@ -100,6 +102,7 @@ pub struct Sim {
     pub block_at_draw: Option<i32>,
     /// Ticks the shield was up.
     pub shield_total: u32,
+    pub idle_shield: u32,
     pub has_bow: bool,
     pub arrows: i32,
     /// Gear wear: used up by swings, blocked and taken hits (supply.rs).
@@ -120,13 +123,21 @@ impl Sim {
             })
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, flying: Vec::new(), next_arrow: 1000, last: (0, String::new()), blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0, trace: false, shield_total: 0, wear: Wear::default() }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, flying: Vec::new(), next_arrow: 1000, last: (0, String::new()), blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0, trace: false, shield_total: 0, idle_shield: 0, wear: Wear::default() }
     }
 
     /// The archers stand where they are, as live skeletons do at their distance.
     pub fn with_standing_archers(mut self) -> Sim {
         for a in &mut self.mobs {
             a.holds = true;
+        }
+        self
+    }
+
+    /// Archers that cannot be killed: the exchange of arrows goes on for the whole run.
+    pub fn with_immortal_archers(mut self) -> Sim {
+        for a in &mut self.mobs {
+            a.immortal = true;
         }
         self
     }
@@ -254,6 +265,7 @@ impl Sim {
             let mut stride = 0.0;
             let mut blocking = false;
             let mut rising = false;
+            let mut direct: Option<((f64, f64), bool)> = None;
             match decision {
                 Decision::Strike { id, aim, sprint, path: p } => {
                     assert!(since_swing >= 13, "swung before the charge was full");
@@ -336,6 +348,13 @@ impl Sim {
                     self.wear.lava_bucket = false;
                 }
                 Decision::Hold { face } => self.face(face),
+                Decision::Dodge { walk, jump, face } => {
+                    assert!(walk.0.hypot(walk.1) <= SPRINT_STEP + 1e-9, "dodged faster than a sprint");
+                    if let Some(f) = face {
+                        self.face(f);
+                    }
+                    direct = Some((walk, jump));
+                }
                 Decision::WallIn => {
                     let here = feet_cell(self.body.feet);
                     let centre = cell_feet(here);
@@ -372,8 +391,9 @@ impl Sim {
                 Decision::Done => {}
             }
             self.shield_total += u32::from(blocking);
+            self.idle_shield += u32::from(blocking && self.flying.is_empty() && !self.mobs.iter().any(|a| a.mob.drawing));
             self.shield_ticks = if blocking { self.shield_ticks + 1 } else { 0 };
-            let (walk, jump) = self.body.follow(&mut path, stride);
+            let (walk, jump) = direct.unwrap_or_else(|| self.body.follow(&mut path, stride));
             assert!(walk.0.hypot(walk.1) <= SPRINT_STEP + 1e-9, "faster than a sprint");
             self.body.step(&self.grid, walk, jump || rising);
             let cell = feet_cell(self.body.feet);
@@ -403,7 +423,7 @@ impl Sim {
         } else {
             End::TimeUp
         };
-        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, loosed, shield_total: self.shield_total, wear: Box::new(self.wear), dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed, aborted }
+        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, loosed, shield_total: self.shield_total, idle_shield: self.idle_shield, wear: Box::new(self.wear), dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed, aborted }
     }
 
     fn face(&mut self, point: Vec3) {

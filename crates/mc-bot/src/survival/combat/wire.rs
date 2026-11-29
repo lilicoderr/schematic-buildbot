@@ -42,11 +42,16 @@ pub fn add_entity(b: &mut PacketBuf) -> Option<(i32, i32, Vec3)> {
 /// What follows the position in an add-entity packet: pitch, yaw, head yaw, data, then the
 /// velocity in blocks per tick.
 pub fn trailing_motion(b: &mut PacketBuf) -> Option<Vec3> {
-    for _ in 0..3 {
-        b.read_u8().ok()?;
-    }
+    trailing(b).map(|t| t.1)
+}
+
+/// The same, with the yaw in degrees.
+pub fn trailing(b: &mut PacketBuf) -> Option<(f32, Vec3)> {
+    b.read_u8().ok()?;
+    let yaw = f32::from(b.read_u8().ok()?) * 360.0 / 256.0;
+    b.read_u8().ok()?;
     b.read_varint().ok()?;
-    Some(Vec3::new(short(b, 8000.0)?, short(b, 8000.0)?, short(b, 8000.0)?))
+    Some((yaw, Vec3::new(short(b, 8000.0)?, short(b, 8000.0)?, short(b, 8000.0)?)))
 }
 
 fn short(b: &mut PacketBuf, per_block: f64) -> Option<f64> {

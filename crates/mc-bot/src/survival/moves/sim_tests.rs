@@ -147,7 +147,7 @@ fn ten_knockbacks_while_bridging_cost_no_fall_and_the_bridge_is_finished() {
 #[test]
 fn two_skeletons_shooting_do_not_stop_a_shielded_bridge() {
     let hits: Vec<_> = (0..40).map(|i| ((if i % 2 == 0 { -1.0 } else { 0.0 }, if i % 2 == 0 { 0.0 } else { 1.0 }), 0.3, 0.0)).collect();
-    let (sim, b, _) = bridge_hit(Mode::Safe, 30, 11, &hits, true);
+    let (sim, b, _) = bridge_hit(Mode::Safe, 30, 30, &hits, true);
     assert!(!sim.fell && b.stop() == Stop::Done, "fell={} ticks={} at {:?} placed={} refused={}", sim.fell, sim.ticks, sim.rig.body.feet, sim.placed, b.refused);
 }
 
@@ -184,4 +184,37 @@ fn stairs_up_over_void_climb_ten_blocks() {
         sim.run(&mut b, 4000);
         assert!(!sim.fell && b.stop() == Stop::Done && sim.rig.body.feet.y > f64::from(Y) + 9.5, "{mode:?} {:?}", sim.rig.body.feet);
     }
+}
+
+#[test]
+fn flat_ground_start_bridges_without_stalling() {
+    for (mode, h) in [(Mode::Max, 0.0), (Mode::Safe, 0.0), (Mode::Max, 3.0)] {
+        let mut sim = Sim::ground(h);
+        sim.rig.body.on_ground = h == 0.0;
+        let mut b = Bridge::new(Opts { mode, shield: true, ..Opts::default() }, (1, 0), false, 20, 100).unwrap();
+        sim.run(&mut b, 600);
+        assert!(b.stop() == Stop::Done, "{mode:?} h={h} {:?} {:?}", b.stop(), sim.rig.body.feet);
+    }
+}
+
+#[test]
+fn a_bridge_that_cannot_place_gives_up_after_three_seconds() {
+    let mut sim = Sim::void(100);
+    sim.refuse = 0..u32::MAX;
+    let mut b = Bridge::new(Opts { mode: Mode::Max, ..Opts::default() }, (1, 0), false, 20, 100).unwrap();
+    let t = sim.run(&mut b, 1000);
+    assert!(b.stop() == Stop::Stuck && t < 300 && sim.placed == 0 && !sim.fell, "{:?} {t}", b.stop());
+}
+
+/// Live: with skeletons shooting all the time the shield slowdown was applied twice (once in the
+/// planner's stride, once when carrying the move out) and a shielded bridge stood still.
+#[test]
+fn a_shielded_max_bridge_under_constant_arrows_still_moves() {
+    let mut sim = Sim::void(100);
+    let mut b = Bridge::new(Opts { mode: Mode::Max, shield: true, ..Opts::default() }, (1, 0), false, 30, 100).unwrap();
+    while b.stop() == Stop::Running && sim.ticks < 1500 && !sim.fell {
+        let act = b.step(&sim.rig, &sim.grid, sim.blocks, true);
+        sim.apply(&act);
+    }
+    assert!(!sim.fell && b.stop() == Stop::Done, "{:?} ticks={} placed={} at {:?}", b.stop(), sim.ticks, sim.placed, sim.rig.body.feet);
 }

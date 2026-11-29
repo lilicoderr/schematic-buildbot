@@ -1,0 +1,121 @@
+//! The whole fight as one decision per tick: safety first (void, breath, fireballs), then the
+//! crystals, then the dragon, then the exit.
+
+use super::cage::CageJob;
+use super::crystals::{shoot_open, Spike};
+use super::dragon::{self, Phase};
+use super::{breath, endermen, void, EndAct, Obs};
+use crate::world::Vec3;
+
+/// What to do once the dragon is dead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Portal,
+    Stay,
+}
+
+pub struct Fight {
+    pub exit: Exit,
+    cage: Option<CageJob>,
+    /// The firing spot being walked to, per crystal id (searching it every tick is slow).
+    spot: Option<(i32, Vec3)>,
+}
+
+impl Fight {
+    pub fn new(exit: Exit) -> Fight {
+        Fight { exit, cage: None, spot: None }
+    }
+
+    /// Open crystals first (nearest to the bot), then caged ones.
+    fn crystals(&mut self, o: &Obs) -> Option<EndAct> {
+        if let Some(job) = self.cage.as_mut().filter(|j| !j.done(o)) {
+            return Some(job.step(o));
+        }
+        self.cage = None;
+        if let Some(c) = o.crystals.iter().filter(|c| !c.caged).min_by(|a, b| o.feet.dist(a.pos).total_cmp(&o.feet.dist(b.pos))) {
+            if let Some((_, to)) = self.spot.filter(|(id, to)| *id == c.id && o.feet.horiz_dist(*to) > 0.4) {
+                return Some(EndAct::Walk { to });
+            }
+            let act = shoot_open(o, c);
+            if act == EndAct::Idle && o.arrows > 0 {
+                if let Some(spike) = Spike::of(c.pos) {
+                    let mut job = CageJob::tower(spike);
+                    let act = job.step(o);
+                    self.cage = Some(job);
+                    return Some(act);
+                }
+            }
+            self.spot = if let EndAct::Walk { to } = act { Some((c.id, to)) } else { None };
+            return Some(act);
+        }
+        let c = o.crystals.iter().find(|c| c.caged)?;
+        let spike = Spike::of(c.pos)?;
+        let mut job = CageJob::new(spike);
+        let act = job.step(o);
+        self.cage = Some(job);
+        Some(act)
+    }
+
+    pub fn step(&mut self, o: &Obs, charged: bool) -> EndAct {
+        // 1. never stand where a stumble ends in the void (towers and pillar tops excepted)
+        let towering = self.cage.is_some();
+        if !towering && !void::safe_stand(o.grid, o.feet, void::EDGE_MARGIN) {
+            if let Some(g) = void::guard_block(o.grid, o.feet) {
+                return g;
+            }
+        }
+        // 2. breath clouds and fireballs
+        if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
+            return a;
+        }
+        if let Some(a) = breath::shield_fireball(o.feet, o.projectiles) {
+            return a;
+        }
+        // 3. crystals, then the dragon
+        let act = if let Some(a) = self.crystals(o) {
+            a
+        } else if let Some(d) = o.dragon {
+            match dragon::phase_of(o, &d) {
+                Phase::Perched => dragon::strike(o, &d, charged),
+                Phase::Charging => EndAct::Shield { face: d.pos },
+                _ => dragon::shoot_flying(o, &d),
+            }
+        } else if self.exit == Exit::Portal {
+            exit_walk(o)
+        } else {
+            EndAct::Idle
+        };
+        let act = match act {
+            EndAct::Walk { to } => EndAct::Walk { to: super::route::next_step(o.grid, o.feet, to) },
+            other => other,
+        };
+        look_guard(o, act)
+    }
+}
+
+/// A shot or a hold that would stare at an enderman is replaced by looking at the floor.
+fn look_guard(o: &Obs, act: EndAct) -> EndAct {
+    if let EndAct::Shoot { yaw, pitch, .. } = act {
+        if endermen::any_stare(o.grid, o.feet, yaw, pitch, o.enders, o.helmet) {
+            return EndAct::Hold { face: Vec3::new(o.feet.x, o.feet.y - 1.0, o.feet.z) };
+        }
+    }
+    act
+}
+
+/// After the dragon: step into the exit portal. Down from a tower first (never fly), then walk
+/// to the portal cell (or the fountain's foot while it is not seen), staying off the void edge.
+fn exit_walk(o: &Obs) -> EndAct {
+    let to = o.portal.unwrap_or(Vec3::new(dragon::FOUNTAIN.0, o.feet.y, dragon::FOUNTAIN.1));
+    if o.feet.horiz_dist(to) < 0.3 {
+        return EndAct::Idle;
+    }
+    // a step that would leave the island is not taken: guard the edge instead
+    let step = Vec3::new(o.feet.x + (to.x - o.feet.x).clamp(-1.0, 1.0), o.feet.y, o.feet.z + (to.z - o.feet.z).clamp(-1.0, 1.0));
+    if !void::step_ok(o.grid, step, false) && !void::void_column(o.grid, to.x.floor() as i32, o.feet.y.floor() as i32, to.z.floor() as i32) {
+        if let Some(g) = void::guard_block(o.grid, o.feet) {
+            return g;
+        }
+    }
+    EndAct::Walk { to }
+}

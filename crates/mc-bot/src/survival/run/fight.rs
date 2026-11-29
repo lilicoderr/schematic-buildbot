@@ -90,6 +90,7 @@ impl Guard<Fighter> for CombatGuard {
 #[rustfmt::skip]
 impl Body for Fighter {
     fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> { Some(&mut self.hands) }
+    fn end_body(&mut self) -> Option<&mut dyn crate::survival::end::driver::EndBody> { Some(self) }
     fn feet(&self) -> Cell { Body::feet(&self.hands) }
     fn block(&self, p: BlockPos) -> Option<&'static str> { self.hands.block(p) }
     fn carried(&self) -> Inventory { self.hands.carried() }

@@ -5,7 +5,6 @@
 //! the support, so a refusal costs time, not a fall.
 use super::phys::{click_point, Rig, SNEAK_STEP};
 use crate::motion::{SPRINT_STEP, WALK_STEP};
-use crate::survival::combat::body::BLOCKING_STEP;
 use crate::survival::combat::grid::Grid;
 use crate::world::{BlockPos, Face, Vec3};
 
@@ -40,7 +39,7 @@ pub struct Act {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop { Running, Done, NoBlocks }
+pub enum Stop { Running, Done, NoBlocks, Stuck }
 
 #[derive(Debug, Clone)]
 pub struct Bridge {
@@ -62,7 +61,13 @@ pub struct Bridge {
     base: Option<BlockPos>,
     last_place: i64,
     pending: Option<(BlockPos, u32)>,
+    /// Ticks since a block was placed or the bot got further along the path.
+    pub idle: u32,
+    mark: (i32, i32),
 }
+
+/// No progress for this many ticks (3 s): the bridge gives up instead of waiting for ever.
+pub const STUCK_TICKS: u32 = 60;
 
 /// Blocks a bridge of `n` cells needs (stairs up need two per step).
 pub fn blocks_needed(n: i32, up: bool) -> i32 { if up { 2 * n } else { n } }
@@ -76,9 +81,11 @@ impl Bridge {
         if blocks < blocks_needed(n, up) {
             return Err(format!("{blocks} blocks, {} needed", blocks_needed(n, up)));
         }
-        Ok(Bridge { opts, dir, up, left: n, placed: 0, refused: 0, fell_back: false, tick: 0, goal: None, finished: false, hop_to: None, base: None, last_place: -100, pending: None })
+        Ok(Bridge { opts, dir, up, left: n, placed: 0, refused: 0, fell_back: false, tick: 0, goal: None, finished: false, hop_to: None, base: None, last_place: -100, pending: None, idle: 0, mark: (0, i32::MIN) })
     }
-    pub fn stop(&self) -> Stop { if self.finished { Stop::Done } else { Stop::Running } }
+    pub fn stop(&self) -> Stop {
+        if self.finished { Stop::Done } else if self.idle >= STUCK_TICKS { Stop::Stuck } else { Stop::Running }
+    }
     pub fn progress(&self, c: BlockPos) -> i32 { c.x * self.dir.0 + c.z * self.dir.1 }
 }
 
@@ -97,6 +104,8 @@ impl Bridge {
         let step = if dx != 0 && dz != 0 { if (s.x * dx + s.z * dz).rem_euclid(2) == 0 { (dx, 0) } else { (0, dz) } } else { (dx, dz) };
         (BlockPos::new(s.x + step.0, s.y, s.z + step.1), face_of(step))
     }
+
+    pub fn support_of(&self, grid: &dyn Grid, feet: Vec3) -> BlockPos { self.support_cell(grid, feet) }
 
     /// The solid cell the bot stands on: under its centre, or (past the edge) the one it came from.
     fn support_cell(&self, grid: &dyn Grid, feet: Vec3) -> BlockPos {
@@ -158,6 +167,13 @@ impl Bridge {
                 return act; // stand still on the support until the block shows
             }
         }
+        let mark = (self.placed, self.progress(s));
+        if mark == self.mark && blocks > 0 && self.hop_to.is_none() {
+            self.idle += 1;
+        } else {
+            self.mark = mark;
+            self.idle = 0;
+        }
         let goal = *self.goal.get_or_insert(self.progress(s) + self.left);
         self.finished |= self.progress(s) >= goal && grid.kind(s).is_solid();
         if self.finished || blocks <= 0 {
@@ -194,7 +210,8 @@ impl Bridge {
         let max_step = match self.opts.mode { Mode::Safe => SNEAK_STEP, Mode::Speed => WALK_STEP, Mode::Max => SPRINT_STEP };
         let slow = self.opts.shield && arrows;
         let climbing = self.up && stair && tgt_solid;
-        let stride = if slow { BLOCKING_STEP } else if climbing { max_step.max(WALK_STEP) } else { max_step };
+        // (the shield's slowdown is applied once, to the move, when `act.block` is carried out)
+        let stride = if climbing { max_step.max(WALK_STEP) } else { max_step };
         let (dx, dz) = (goal.x - feet.x, goal.z - feet.z);
         let d = dx.hypot(dz);
         let go = stride.min(d);
