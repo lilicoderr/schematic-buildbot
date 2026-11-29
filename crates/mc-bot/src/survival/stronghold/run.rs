@@ -144,7 +144,7 @@ pub fn walk_toward(body: &mut dyn StrongBody, goal: (f64, f64), within: i32) -> 
         }
         if let Some(t) = body.day_time() {
             if dist > 100.0 && ticks_to_dawn(t) > 0 {
-                body.pass(ticks_to_dawn(t).min(400))?;
+                body.shelter(ticks_to_dawn(t))?;
                 continue;
             }
         }

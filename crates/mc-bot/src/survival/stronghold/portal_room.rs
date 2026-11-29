@@ -11,6 +11,43 @@ use crate::survival::nether::hazard::{pos, safe_stand};
 use crate::survival::nether::route::route;
 use crate::survival::nether::search::scan;
 use crate::survival::nether::world::View;
+
+/// Doors seen as open air, so routes plan through them; [`walk`] opens or breaks each one in
+/// turn. Stairs and slabs need no help: the Nether route accepts them as floor.
+pub struct Doors<'a>(pub &'a dyn View);
+
+pub fn is_door(name: &str) -> bool {
+    name.ends_with("_door")
+}
+
+impl View for Doors<'_> {
+    fn block(&self, p: BlockPos) -> Option<&'static str> {
+        self.0.block(p).map(|n| if is_door(n) { "air" } else { n })
+    }
+
+    fn fluid_level(&self, p: BlockPos) -> Option<u8> {
+        self.0.fluid_level(p)
+    }
+}
+
+/// Walk a route that may pass doors: wooden ones are opened by hand, iron ones are broken.
+pub fn walk(body: &mut dyn StrongBody, path: &[Cell]) -> Result<()> {
+    let mut start = 0;
+    for i in 1..path.len() {
+        let door = pos(path[i]);
+        let Some(name) = body.block(door).filter(|n| is_door(n)) else { continue };
+        if i - 1 > start {
+            body.walk(&path[start..i])?;
+        }
+        if name.starts_with("iron") {
+            body.dig(door)?;
+        } else {
+            body.open_door(door)?;
+        }
+        start = i - 1;
+    }
+    body.walk(&path[start..])
+}
 use crate::world::{BlockPos, Face, Vec3};
 use std::collections::HashSet;
 
@@ -54,7 +91,8 @@ pub fn is_frontier(v: &dyn View, c: Cell) -> bool {
 
 /// The route to the nearest frontier cell that was not visited yet.
 pub fn next_frontier(v: &dyn View, from: Cell, seen: &HashSet<Cell>) -> Option<Vec<Cell>> {
-    route(v, from, &|c| c != from && !seen.contains(&c) && is_frontier(v, c))
+    let doors = Doors(v);
+    route(&doors, from, &|c| c != from && !seen.contains(&c) && is_frontier(&doors, c))
 }
 
 /// Walk corridors until frames are loaded and a route to one exists. Returns the frames.
@@ -71,7 +109,7 @@ pub fn find_room(body: &mut dyn StrongBody) -> Result<Frames> {
         if let Some(&last) = leg.last() {
             seen.insert(last);
         }
-        body.walk(&leg)?;
+        walk(body, &leg)?;
     }
     fail("the portal room was not found in time")
 }
@@ -104,8 +142,8 @@ fn put_eye(body: &mut dyn StrongBody, frame: BlockPos) -> Result<bool> {
     for _ in 0..TRIES {
         let here = body.cell();
         if !reaches(here, frame) {
-            let Some(path) = route(&*body, here, &|c| reaches(c, frame)) else { return Ok(false) };
-            body.walk(&path)?;
+            let Some(path) = route(&Doors(&*body), here, &|c| reaches(c, frame)) else { return Ok(false) };
+            walk(body, &path)?;
         }
         body.use_on(EYE, frame, Face::Up, centre_top(frame))?;
         for _ in 0..SETTLE_TICKS {

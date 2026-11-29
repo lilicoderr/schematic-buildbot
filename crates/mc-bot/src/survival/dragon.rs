@@ -52,8 +52,9 @@ pub fn eyes_of_ender<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
 /// Stage 4: triangulate, travel, dig down and stand in the portal room.
 /// Owner: `survival/stronghold/*`.
 pub fn stronghold_portal<B: Body>(run: &mut Run<B>) -> Outcome {
+    let strongholds = run.strongholds.clone();
     match run.body.strong() {
-        Some(body) => crate::survival::stronghold::run::portal_outcome(body, &Default::default()),
+        Some(body) => crate::survival::stronghold::run::portal_outcome(body, &crate::survival::stronghold::run::Config { seed_strongholds: strongholds }),
         None => Outcome::NotImplemented("StrongholdPortal (this body has no stronghold actions)".into()),
     }
 }

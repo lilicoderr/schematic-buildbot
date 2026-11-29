@@ -6,6 +6,14 @@ use crate::nav::Cell;
 use crate::survival::act::eat::use_item_packet;
 use crate::survival::act::error::{fail, Result};
 use crate::survival::act::{ids, Hands};
+
+impl Hands {
+    /// The `open` property of the door at `at`.
+    fn door_is_open(&self, at: BlockPos) -> Option<bool> {
+        let (name, props) = crate::state_ids::state_of(self.client.chunks.state(at)?)?;
+        name.ends_with("_door").then(|| props.get("open").is_some_and(|v| v == "true"))
+    }
+}
 use crate::survival::nether::body::NetherBody;
 use crate::survival::nether::world::View;
 use crate::world::{BlockPos, Face, Vec3};
@@ -38,6 +46,11 @@ pub trait StrongBody: View {
     fn find(&self, names: &[&str], limit: usize) -> Vec<BlockPos>;
     /// Whether the end portal frame at `at` holds an eye (`None` if it is not a loaded frame).
     fn frame_eye(&self, at: BlockPos) -> Option<bool>;
+    /// Make sure the wooden door at `at` stands open (a door that is open is left alone).
+    fn open_door(&mut self, at: BlockPos) -> Result<()>;
+    /// Wall in the 1x2 cell the bot stands in, wait `ticks` there (leaving early when hurt)
+    /// and take its own walls down again.
+    fn shelter(&mut self, ticks: u32) -> Result<()>;
     /// Time of day in ticks, if the server has sent it.
     fn day_time(&self) -> Option<i64>;
     /// Let `ticks` game ticks pass.
@@ -127,6 +140,52 @@ impl StrongBody for Hands {
         let first = tables.blocks.iter().find(|b| b.0 == "end_portal_frame")?.1;
         // properties: eye (true first), then facing; four facings per eye value
         Some(state - first < 4)
+    }
+
+    fn open_door(&mut self, at: BlockPos) -> Result<()> {
+        if self.door_is_open(at) == Some(true) {
+            return Ok(());
+        }
+        let aim = Vec3::new(f64::from(at.x) + 0.5, f64::from(at.y) + 0.5, f64::from(at.z) + 0.5);
+        self.look(aim)?;
+        self.client.use_item_on(at, Face::Up, crate::survival::act::place::cursor(at, aim))?;
+        self.idle(Duration::from_millis(300))?;
+        if self.door_is_open(at) != Some(true) {
+            return fail(format!("the door at {at:?} did not open"));
+        }
+        Ok(())
+    }
+
+    fn shelter(&mut self, ticks: u32) -> Result<()> {
+        use crate::survival::combat::kit::FILLERS;
+        let feet = Hands::cell(self);
+        let mut walls = Vec::new();
+        let cells: Vec<BlockPos> = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .flat_map(|(dx, dz)| crate::survival::run::care::wall_cells(feet, (feet.0 + dx, feet.1, feet.2 + dz)))
+            .collect();
+        for at in cells {
+            if self.is_solid(at) {
+                continue;
+            }
+            let Some(item) = FILLERS.iter().copied().find(|f| self.count_of(f) > 0) else { break };
+            if self.place_block(item, at).is_ok() {
+                walls.push(at);
+            }
+        }
+        for _ in 0..ticks / 20 {
+            for _ in 0..20 {
+                self.tick()?;
+            }
+            if self.vitals.health < 10.0 {
+                break;
+            }
+        }
+        for at in walls {
+            self.dig_block(at)?;
+            self.placed.remove(&at);
+        }
+        Ok(())
     }
 
     fn day_time(&self) -> Option<i64> {

@@ -5,7 +5,7 @@ use super::body::StrongBody;
 use super::dig::never_dug;
 use super::eyes::EYE;
 use super::portal_room::{fill_frames, find_room, FRAME};
-use super::run::{dig_in, make_eyes, throw_once, ticks_to_dawn, Thrown};
+use super::run::{dig_in, locate, make_eyes, throw_once, ticks_to_dawn, walk_toward, Config, Thrown};
 use crate::nav::Cell;
 use crate::survival::act::error::{fail, Result};
 use crate::survival::nether::world::View;
@@ -23,6 +23,9 @@ struct Fake {
     dug: Vec<BlockPos>,
     flights: Vec<Vec<Vec3>>,
     thrown: usize,
+    opened: Vec<BlockPos>,
+    time: i64,
+    sheltered: u32,
 }
 
 fn flat(p: BlockPos) -> &'static str {
@@ -31,7 +34,7 @@ fn flat(p: BlockPos) -> &'static str {
 
 impl Fake {
     fn new(base: fn(BlockPos) -> &'static str, at: Cell) -> Self {
-        Fake { base, edits: HashMap::new(), window: None, at, inv: HashMap::new(), frames: HashMap::new(), dug: vec![], flights: vec![], thrown: 0 }
+        Fake { base, edits: HashMap::new(), window: None, at, inv: HashMap::new(), frames: HashMap::new(), dug: vec![], flights: vec![], thrown: 0, opened: vec![], time: 1000, sheltered: 0 }
     }
     fn set(&mut self, x: i32, y: i32, z: i32, name: &'static str) {
         self.edits.insert(BlockPos::new(x, y, z), name);
@@ -62,6 +65,13 @@ impl StrongBody for Fake {
     }
     fn walk(&mut self, route: &[Cell]) -> Result<()> {
         assert_eq!(route.first(), Some(&self.at));
+        for c in route {
+            for y in [c.1, c.1 + 1] {
+                let p = BlockPos::new(c.0, y, c.2);
+                let closed = self.block(p).is_some_and(|n| n.ends_with("_door")) && !self.opened.contains(&BlockPos::new(c.0, c.1, c.2));
+                assert!(!closed, "walked through a closed door at {p:?}");
+            }
+        }
         for w in route.windows(2) {
             assert_eq!((w[0].0 - w[1].0).abs() + (w[0].2 - w[1].2).abs(), 1, "{route:?}");
             assert!((-3..=1).contains(&(w[1].1 - w[0].1)));
@@ -119,8 +129,18 @@ impl StrongBody for Fake {
     fn frame_eye(&self, at: BlockPos) -> Option<bool> {
         self.frames.get(&at).copied()
     }
+    fn open_door(&mut self, at: BlockPos) -> Result<()> {
+        assert!(self.block(at).is_some_and(|n| n.starts_with("oak")), "only wooden doors are opened by hand");
+        self.opened.push(at);
+        Ok(())
+    }
+    fn shelter(&mut self, _: u32) -> Result<()> {
+        self.sheltered += 1;
+        self.time = 0;
+        Ok(())
+    }
     fn day_time(&self) -> Option<i64> {
-        Some(1000)
+        Some(self.time)
     }
     fn pass(&mut self, _: u32) -> Result<()> {
         Ok(())
@@ -258,4 +278,64 @@ fn infested_bricks_are_walked_around() {
     let mut f = Fake::new(trap, (0, 64, 0));
     dig_in(&mut f).unwrap();
     assert!(f.dug.iter().all(|p| !(p.x == 1 && p.z == 0)));
+}
+
+fn doored(p: BlockPos) -> &'static str {
+    let door = p.z == 0 && (64..=65).contains(&p.y);
+    match p.x {
+        10 if door => "oak_door",
+        20 if door => "iron_door",
+        _ => corridor(p),
+    }
+}
+
+#[test]
+fn wooden_doors_are_opened_and_iron_doors_are_broken() {
+    let mut f = Fake::new(doored, (0, 64, 0));
+    f.window = Some(25);
+    f.set(60, 64, 1, FRAME);
+    f.frames.insert(BlockPos::new(60, 64, 1), false);
+    find_room(&mut f).unwrap();
+    assert_eq!(f.opened, vec![BlockPos::new(10, 64, 0)]);
+    assert_eq!(f.edits.get(&BlockPos::new(20, 64, 0)), Some(&"air"));
+    assert!(f.at.0 >= 35);
+}
+
+fn stairs_and_slabs(p: BlockPos) -> &'static str {
+    match (p.y, p.z, p.x) {
+        (63, 0, 5..=15) => "stone_brick_slab",
+        (63, 0, 16..=26) => "stone_brick_stairs",
+        _ => corridor(p),
+    }
+}
+
+#[test]
+fn stairs_and_slabs_do_not_stop_the_route() {
+    let mut f = Fake::new(stairs_and_slabs, (0, 64, 0));
+    f.window = Some(25);
+    f.set(60, 64, 1, FRAME);
+    f.frames.insert(BlockPos::new(60, 64, 1), false);
+    find_room(&mut f).unwrap();
+    assert!(f.at.0 >= 35);
+}
+
+#[test]
+fn night_far_from_the_goal_is_spent_in_a_shelter() {
+    let mut f = Fake::new(flat, (0, 64, 0));
+    f.time = 14000;
+    walk_toward(&mut f, (300.0, 0.0), 2).unwrap();
+    assert_eq!(f.sheltered, 1);
+    assert!(f.at.0 >= 298);
+}
+
+#[test]
+fn the_seed_snaps_the_estimate() {
+    use super::triangulate::Throw;
+    let cfg = Config { seed_strongholds: vec![(-1600, 1400), (1500, -2200)] };
+    let line = |from: (f64, f64)| {
+        let (dx, dz) = (1500.0 - from.0, -2200.0 - from.1);
+        let l = dx.hypot(dz);
+        Throw { from, dir: (dx / l, dz / l) }
+    };
+    assert_eq!(locate(&[line((0.0, 0.0)), line((300.0, 50.0))], &cfg), Some((1500.0, -2200.0)));
 }
