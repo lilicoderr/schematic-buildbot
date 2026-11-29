@@ -178,6 +178,10 @@ pub fn step(v: &View, mem: &mut Memory) -> Option<Decision> {
     if mem.escaping {
         return escape(v, mem, &near);
     }
+    // waited long enough with no fewer threats (a window that gets nowhere counts too): break out
+    if mem.shelter_ticks > MAX_WAIT && mem.gap.is_empty() {
+        return escape(v, mem, &near);
+    }
     let (ranged, health) = (ranged_danger(v), v.me.health);
     if !mem.gap.is_empty() {
         return door(v, mem, nearest, ranged);
