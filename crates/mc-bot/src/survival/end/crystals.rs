@@ -18,6 +18,9 @@ pub struct Spike {
     pub caged: bool,
 }
 
+/// The wiki's site list (vanilla gets (-42, -1) from float error in `floor(42 sin t)`).
+const SITES: [(i32, i32); 10] = [(42, 0), (33, 24), (12, 39), (-13, 39), (-34, 24), (-42, -1), (-34, -25), (-13, -40), (12, -40), (33, -25)];
+
 /// The ten spike sites on the ring, at the coordinates the wiki lists (`floor(42 cos/sin)`), with
 /// `order[i]` the rank (0 shortest .. 9 tallest) the site got: the server shuffles the heights
 /// per world (wiki "End spike"), so nothing may rely on where a tall or caged one stands.
@@ -27,7 +30,9 @@ pub fn spikes_with(order: [i32; 10]) -> Vec<Spike> {
         .map(|i: i32| {
             let a = f64::from(i) * std::f64::consts::TAU / 10.0;
             let r = order[i as usize];
-            Spike { cx: (RING * a.cos()).floor() as i32, cz: (RING * a.sin()).floor() as i32, radius: 2 + r / 3, top: 76 + r * 3, caged: r == 1 || r == 2 }
+            let (cx, cz) = SITES[i as usize];
+            let _ = a;
+            Spike { cx, cz, radius: 2 + r / 3, top: 76 + r * 3, caged: r == 1 || r == 2 }
         })
         .collect()
 }

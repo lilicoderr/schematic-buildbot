@@ -87,3 +87,20 @@ fn the_driver_leaves_through_the_portal() {
     assert_eq!(drive(&mut sim, Exit::Portal, MAX_TICKS), Outcome::Done);
     assert!(sim.exited);
 }
+
+#[test]
+fn zz_trace() {
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Stay);
+    let mut log = String::new();
+    for t in 0..14000 {
+        let charged = sim.swing_cooldown == 0;
+        let act: EndAct = sim.observe_with(|o| fight.step(o, charged));
+        if t % 25 == 0 && sim.crystals.len() <= 2 {
+            log += &format!("{t}: {:?} feet {:.1},{:.1},{:.1} blocks {} cr {:?}\n", act, sim.feet.x, sim.feet.y, sim.feet.z, sim.blocks, sim.crystals.iter().map(|c| c.id).collect::<Vec<_>>());
+        }
+        sim.apply(&act);
+        sim.advance();
+    }
+    panic!("{log}");
+}

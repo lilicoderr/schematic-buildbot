@@ -100,6 +100,7 @@ fn the_sim_island_has_pillars_cages_and_a_void() {
 fn spike_sites_match_the_wiki_and_the_cage_has_73_bars() {
     let want = [(42, 0), (33, 24), (12, 39), (-13, 39), (-34, 24), (-42, -1), (-34, -25), (-13, -40), (12, -40), (33, -25)];
     let got: Vec<(i32, i32)> = spikes().iter().map(|s| (s.cx, s.cz)).collect();
+    let _ = ();
     assert_eq!(got, want);
     let tops: Vec<i32> = spikes().iter().map(|s| s.top).collect();
     assert_eq!(tops, [76, 79, 82, 85, 88, 91, 94, 97, 100, 103]);
