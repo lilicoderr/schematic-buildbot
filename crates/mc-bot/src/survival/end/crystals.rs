@@ -43,8 +43,8 @@ impl Spike {
     /// The cage: a 5x5 ring of bars two high around the crystal, roofed one above its top.
     pub fn cage(&self) -> Vec<BlockPos> {
         let mut v = Vec::new();
-        for dx in -2..=2 {
-            for dz in -2..=2 {
+        for dx in -2i32..=2 {
+            for dz in -2i32..=2 {
                 let edge = dx.abs() == 2 || dz.abs() == 2;
                 if edge {
                     v.push(BlockPos::new(self.cx + dx, self.top + 1, self.cz + dz));

@@ -358,3 +358,37 @@ impl Sim {
         self.pending = None;
     }
 }
+
+impl super::driver::EndBody for Sim {
+    fn grid(&self) -> &dyn Grid {
+        &self.grid
+    }
+    fn snap(&self) -> super::driver::Snap {
+        super::driver::Snap {
+            feet: self.feet,
+            health: self.health,
+            blocks: self.blocks,
+            arrows: self.arrows,
+            has_bow: true,
+            drawn: self.drawn,
+            crystals: self.crystals.clone(),
+            dragon: self.dragon(),
+            enders: self.enders.clone(),
+            clouds: self.clouds.iter().map(|c| c.0).collect(),
+            projectiles: Vec::new(),
+            vel_y: self.vel_y,
+            on_ground: self.on_ground,
+            helmet: self.helmet,
+            charged: self.swing_cooldown == 0,
+            dragon_dead: self.dragon_dead,
+        }
+    }
+    fn act(&mut self, a: &EndAct) -> Result<(), crate::survival::run::Fail> {
+        self.apply(a);
+        Ok(())
+    }
+    fn tick(&mut self) -> Result<(), crate::survival::run::Fail> {
+        self.advance();
+        Ok(())
+    }
+}

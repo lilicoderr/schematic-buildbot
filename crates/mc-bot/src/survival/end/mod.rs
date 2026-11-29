@@ -5,6 +5,7 @@
 pub mod breath;
 pub mod cage;
 pub mod crystals;
+pub mod driver;
 pub mod dragon;
 pub mod endermen;
 pub mod fight;

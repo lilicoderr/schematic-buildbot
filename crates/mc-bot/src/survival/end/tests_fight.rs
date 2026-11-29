@@ -59,3 +59,12 @@ fn the_dragon_dies_to_sword_and_bow_without_a_void_death() {
     assert!(end < 45 * MINUTE, "too slow: {end}");
     assert!(sim.deaths <= 1, "deaths {}", sim.deaths);
 }
+
+#[test]
+fn the_driver_runs_the_fight_to_a_dead_dragon() {
+    use super::driver::{drive, MAX_TICKS};
+    use crate::survival::run::Outcome;
+    let mut sim = Sim::new();
+    assert_eq!(drive(&mut sim, Exit::Stay, MAX_TICKS), Outcome::Done);
+    assert_eq!(sim.void_deaths, 0);
+}

@@ -3,6 +3,7 @@ use super::crystals::{spikes, Spike};
 use super::dragon::{critical, phase, Phase};
 use super::endermen::{safe_look, stares_at};
 use super::sim_end::{EndGrid, Sim, GROUND};
+use crate::survival::combat::grid::Grid;
 use super::void::{edge_distance, guard_block, safe_stand};
 use super::{Cloud, DragonSeen, EndAct};
 use crate::survival::combat::grid::{Kind, TestGrid};

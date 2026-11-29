@@ -129,6 +129,10 @@ pub trait Body {
     fn has_bow(&self) -> bool {
         false
     }
+    /// Tick-level control in the End, for bodies that have it (the dragon fight).
+    fn end_body(&mut self) -> Option<&mut dyn crate::survival::end::driver::EndBody> {
+        None
+    }
     /// The mobs around, as the arbiter ranks them (nothing known: no threat).
     fn threat(&self) -> super::arbiter::Threat {
         super::arbiter::Threat::default()
