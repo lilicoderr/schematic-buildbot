@@ -501,14 +501,17 @@ The live stops at step 2329 and 2611 were first addressed in d75a85b and 25e3086
   stacks could leave no slot for the item needed next; an empty early trip could skip the last restock place. A
   narrower search was **not** shown to be the cause of the live stop: it misses no restock place on the way to the
   plan's start in the offline replay.
-* The sight rule did stall factory-small: 19 or 20 of its 249 scaffold breaks (temporary blocks near the roof) cannot
-  be seen from any spot with a way back, also when the whole face is sampled. Such a plan is now refused up front;
-  `--break-unseen-scaffold` breaks those by reach alone (all are within reach of the planned spot; this relaxes the
-  safety review's sight rule for the build's own scaffold only). Whether the real server accepts those digs is not
-  verified. The better fix is for the slicer to choose click supports it can also see when taking them down.
+* The sight rule did stall factory-small (an offline check found 19 or 20 breaks that no spot with a way back could
+  see). The cause is fixed in the slicer (see "In sight by plan" in SURVIVAL_BUILD.md); the temporary opt-in that broke
+  blocks without sight (`--break-unseen-scaffold`) is removed. CI (`tests/survival_sight.rs`): cottage, stair-tower and
+  factory-small plan with nothing left out and pass the strict simulator with no unseen break. The sight test is the
+  executor's own ray test on the simulator's blocks, treating every block that is not passable as a full cube. That
+  the real server and client agree is assumed, not verified. Survival resume files and plans from before this change
+  no longer match. Creative planning is unchanged (the CI dry-run output is the same as before) and its plans do break
+  blocks out of sight: the creative live builds never tested a sight rule.
 
-Live checks: factory-small with `--break-unseen-scaffold` to the end (compare every block over RCON, no kick, no
-rejected dig); once with a nearly full inventory and the stock split over several chests.
+Live checks: factory-small survival to the end (compare every block over RCON, no kick, no rejected dig, no "out of
+reach or hidden" stop); once with a nearly full inventory and the stock split over several chests.
 
 
 ## Update 2026-11-29: Nether stage 2, all CI-only (nothing below was run against a server)

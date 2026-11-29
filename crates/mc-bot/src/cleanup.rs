@@ -6,7 +6,7 @@
 //! more of the band can be taken. A band that nothing reaches is set aside until other removals
 //! change something.
 
-use super::{pos, Mover, Site};
+use super::{pos, shows, Mover, Site, FAR_NODES, SEARCH_NODES};
 use crate::nav::{cell_feet, feet_cell, Cell};
 use crate::navplan::{Act, Query};
 use crate::world::{eye_to_box, BlockPos, CLICK_REACH};
@@ -84,7 +84,7 @@ impl Site {
                         later.insert(c);
                     }
                 }
-            } else if takes(here, c) {
+            } else if takes(here, c) && shows(&self.terrain, self.sighted, here, c) {
                 if self.safe_without(here, c) {
                     self.remove(bot, c)?;
                     any = true;
@@ -136,18 +136,25 @@ impl Site {
             for &c in &band {
                 columns.entry((c.0 >> 3, c.2 >> 3)).or_default().push(c);
             }
-            let goal = |g: Cell| {
-                ((g.0 - 6) >> 3..=(g.0 + 6) >> 3).any(|x| {
-                    ((g.2 - 6) >> 3..=(g.2 + 6) >> 3)
-                        .any(|z| columns.get(&(x, z)).is_some_and(|v| v.iter().any(|&c| takes(g, c))))
+            let here = feet_cell(bot.feet());
+            let t = std::time::Instant::now();
+            let found = {
+                let (terrain, sighted) = (&self.terrain, self.sighted);
+                let goal = |g: Cell| {
+                    ((g.0 - 6) >> 3..=(g.0 + 6) >> 3).any(|x| {
+                        ((g.2 - 6) >> 3..=(g.2 + 6) >> 3).any(|z| {
+                            columns.get(&(x, z)).is_some_and(|v| v.iter().any(|&c| takes(g, c) && shows(terrain, sighted, g, c)))
+                        })
+                    })
+                };
+                let query = |max_nodes| Query { terrain, scaffold: &self.scaffold, keep_free: &[], spent: self.spent.as_ref(), max_nodes };
+                // a long way off, the cheapest-first search runs out: then head for the top block
+                query(SEARCH_NODES).nearest(here, &goal).or_else(|| match below {
+                    i32::MAX => query(FAR_NODES).search(here, pos(band[0]), &goal),
+                    _ => None,
                 })
             };
-            let here = feet_cell(bot.feet());
-            // a long way off, the cheapest-first search runs out: then head for the top block
-            let found = self.nearest(here, &goal).or_else(|| match below {
-                i32::MAX => self.search_far(here, pos(band[0]), &goal),
-                _ => None,
-            });
+            self.timing.search += t.elapsed();
             match found {
                 Some(acts) if !acts.is_empty() => {
                     self.perform(bot, &acts)?;

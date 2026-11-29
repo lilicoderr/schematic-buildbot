@@ -36,8 +36,8 @@ struct Args {
 
 fn usage() -> String {
     tr!(
-        "usage: build-bot survival <schematic> <host:port> [options]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [options]\n  --name NAME     bot name (default SurvivalBot)\n  --state FILE    resume file (default survival-NAME.state)\n  --minutes N     stop gathering (resumably) after N minutes\n  --gather-area x1,z1,x2,z2  dig only there (repeatable; this or the next is required)\n  --allow-gather-anywhere  dig wherever it walks; MAY DAMAGE BUILDS\n  --protect x1,z1,x2,z2  never dig or place there (repeatable)\n  --seed N        your world's seed, only used to head for a forest\n  --then-build    gather all the build needs (scaffold too), then build it; run again to resume\n    --site x,y,z  where the bot stands when building starts (default: where it first joins)\n    --scaffold dirt|cobblestone   --build-state FILE\n    --break-unseen-scaffold  break scaffold nothing can see by reach alone\n1.21.1 offline-mode servers only. Without --then-build the bot ends with the materials in its\ninventory or in chests it placed. --then-build is not live-verified. Only run it where you may dig.",
-        "사용법: build-bot survival <설계도> <host:port> [옵션]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [옵션]\n  --name 이름     봇 이름 (기본 SurvivalBot)\n  --state 파일    이어하기 파일 (기본 survival-이름.state)\n  --minutes N     N분 뒤 채집 중단 (이어하기 가능)\n  --gather-area x1,z1,x2,z2  이 안에서만 팜 (반복 가능; 이것이나 다음 옵션이 필수)\n  --allow-gather-anywhere  다니는 곳 어디든 팜. 건축물이 손상될 수 있음\n  --protect x1,z1,x2,z2  이 영역은 파거나 놓지 않음 (반복 가능)\n  --seed N        내 월드의 시드. 숲 방향을 찾는 데만 씁니다 (선택)\n  --then-build    건축에 필요한 것(비계 포함)을 모두 모은 뒤 짓습니다. 다시 실행하면 이어합니다\n    --site x,y,z  건축을 시작할 때 봇이 설 자리 (기본: 처음 접속한 자리)\n    --scaffold dirt|cobblestone   --build-state 파일\n    --break-unseen-scaffold  어디서도 안 보이는 비계는 닿는 거리만으로 부숨\n1.21.1 오프라인 모드 서버 전용. --then-build 가 없으면 재료는 인벤토리나 봇이 놓은 상자에\n남습니다. --then-build 는 실제 서버에서 아직 확인하지 않았습니다. 파도 되는 곳에서만 실행하세요."
+        "usage: build-bot survival <schematic> <host:port> [options]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [options]\n  --name NAME     bot name (default SurvivalBot)\n  --state FILE    resume file (default survival-NAME.state)\n  --minutes N     stop gathering (resumably) after N minutes\n  --gather-area x1,z1,x2,z2  dig only there (repeatable; this or the next is required)\n  --allow-gather-anywhere  dig wherever it walks; MAY DAMAGE BUILDS\n  --protect x1,z1,x2,z2  never dig or place there (repeatable)\n  --seed N        your world's seed, only used to head for a forest\n  --then-build    gather all the build needs (scaffold too), then build it; run again to resume\n    --site x,y,z  where the bot stands when building starts (default: where it first joins)\n    --scaffold dirt|cobblestone   --build-state FILE\n1.21.1 offline-mode servers only. Without --then-build the bot ends with the materials in its\ninventory or in chests it placed. --then-build is not live-verified. Only run it where you may dig.",
+        "사용법: build-bot survival <설계도> <host:port> [옵션]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [옵션]\n  --name 이름     봇 이름 (기본 SurvivalBot)\n  --state 파일    이어하기 파일 (기본 survival-이름.state)\n  --minutes N     N분 뒤 채집 중단 (이어하기 가능)\n  --gather-area x1,z1,x2,z2  이 안에서만 팜 (반복 가능; 이것이나 다음 옵션이 필수)\n  --allow-gather-anywhere  다니는 곳 어디든 팜. 건축물이 손상될 수 있음\n  --protect x1,z1,x2,z2  이 영역은 파거나 놓지 않음 (반복 가능)\n  --seed N        내 월드의 시드. 숲 방향을 찾는 데만 씁니다 (선택)\n  --then-build    건축에 필요한 것(비계 포함)을 모두 모은 뒤 짓습니다. 다시 실행하면 이어합니다\n    --site x,y,z  건축을 시작할 때 봇이 설 자리 (기본: 처음 접속한 자리)\n    --scaffold dirt|cobblestone   --build-state 파일\n1.21.1 오프라인 모드 서버 전용. --then-build 가 없으면 재료는 인벤토리나 봇이 놓은 상자에\n남습니다. --then-build 는 실제 서버에서 아직 확인하지 않았습니다. 파도 되는 곳에서만 실행하세요."
     )
 }
 
@@ -46,7 +46,7 @@ fn parse(args: &[String]) -> Args {
         source: None, server: String::new(), name: "SurvivalBot".into(),
         wanted: BTreeMap::new(), state: None, minutes: None, seed: None, protected: Vec::new(),
         gather_areas: Vec::new(), anywhere: false, identity: String::new(),
-        then_build: false, build: Options::default(),
+        then_build: false, build: Options { site: None, scaffold: None, build_state: None },
     };
     let mut positional = Vec::new();
     let mut it = args.iter();
@@ -69,7 +69,6 @@ fn parse(args: &[String]) -> Args {
             "--site" => out.build.site = Some(cell(&value()).unwrap_or_else(|| fail(usage()))),
             "--scaffold" => out.build.scaffold = Some(value()),
             "--build-state" => out.build.build_state = Some(value()),
-            "--break-unseen-scaffold" => out.build.break_unseen = true,
             "--want" => {
                 let pair = value();
                 let (item, n) = pair.split_once('=').unwrap_or((&pair, "1"));
@@ -91,7 +90,7 @@ fn parse(args: &[String]) -> Args {
     }
     // the build options mean nothing without a build, and a build needs a blueprint
     let b = &out.build;
-    let build_options = b.site.is_some() || b.scaffold.is_some() || b.build_state.is_some() || b.break_unseen;
+    let build_options = b.site.is_some() || b.scaffold.is_some() || b.build_state.is_some();
     if (out.then_build && out.source.is_none()) || (!out.then_build && build_options) {
         fail(usage());
     }
@@ -157,7 +156,7 @@ pub fn survival_cmd(args: &[String]) {
         a.wanted = wanted_for(&schem);
         a.identity = identity(&a.server, &a.wanted);
         if a.then_build {
-            let build = std::mem::take(&mut a.build);
+            let build = std::mem::replace(&mut a.build, Options { site: None, scaffold: None, build_state: None });
             mc_bot::guard::lower_priority();
             let code = then_build(&schem, Path::new(&path), &build, || connect(&mut a, &path, within.clone()));
             std::process::exit(code);

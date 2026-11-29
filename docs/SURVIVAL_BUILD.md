@@ -12,9 +12,11 @@ The build starts where the bot stands, on flat clear ground; chests stand outsid
   next, surplus stacks and unrelated items (not tools or food) go back into the supply chests.
   At such a step the bot fills up for the stretch until the next one.
 * **Breaking:** only scaffold this build placed, with a face in sight (walking to a spot with a way
-  back if needed), real dig time, never a fall over 3 blocks or into a liquid. A plan with scaffold
-  that no such spot shows (factory-small has some) is refused before the start unless
-  `--break-unseen-scaffold` allows breaking those by reach alone.
+  back if needed), real dig time, never a fall over 3 blocks or into a liquid.
+* **In sight by plan:** the survival slicer only takes scaffold down from a cell that sees one of its
+  faces; a temporary click support that cannot be seen from the placing cell stays up until cleanup
+  can see it. The plan is marked `stat break_in_sight`, and the strict simulator rejects a marked
+  plan with a break out of sight. There is no way to break a block that is not in sight.
 * **Resume:** run the same command again. A resume file of another blueprint or version is refused
   and left untouched.
 * **Not covered:** potted plants and other states that need more than one item, uneven sites,
