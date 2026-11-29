@@ -226,6 +226,18 @@ impl Sim {
                     }
                 }
             }
+            EndAct::Cross { goal } => {
+                let plan = super::super::moves::gap::plan(&self.grid, self.feet, *goal, false, false, self.blocks);
+                if let Ok(c) = plan {
+                    // the bridge itself is tested in moves::sim; here the blocks go down and the bot arrives
+                    let (x0, y, z0) = (self.feet.x.floor() as i32, self.feet.y.floor() as i32 - 1, self.feet.z.floor() as i32);
+                    for k in 1..=c.n {
+                        self.grid.edits.insert(BlockPos::new(x0 + c.dir.0 * k, y, z0 + c.dir.1 * k), Kind::Solid);
+                    }
+                    self.blocks -= c.n;
+                    self.feet = Vec3::new(f64::from(x0 + c.dir.0 * (c.n + 1)) + 0.5, self.feet.y, f64::from(z0 + c.dir.1 * (c.n + 1)) + 0.5);
+                }
+            }
             EndAct::Rise { place } if self.on_ground && self.blocks > 0 => {
                 self.vel_y = 0.42;
                 self.on_ground = false;
@@ -378,6 +390,10 @@ impl Sim {
         self.swing_cooldown = (self.swing_cooldown - 1).max(0);
         self.dragon_immune = (self.dragon_immune - 1).max(0);
         self.physics();
+        // natural regeneration with a full food bar: half a heart per 40 ticks (1 HP per 80)
+        if self.tick % 80 == 0 && self.health > 0.0 {
+            self.health = (self.health + 1.0).min(20.0);
+        }
         self.arrows_step();
         if !self.crystals.is_empty() && self.tick % 10 == 0 {
             self.dragon_hp = (self.dragon_hp + 1.0).min(200.0);

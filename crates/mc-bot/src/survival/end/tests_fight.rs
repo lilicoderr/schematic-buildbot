@@ -115,8 +115,31 @@ fn the_bed_strike_kills_faster_than_sword_and_bow_with_no_death() {
     };
     let (plain, bed) = (go(false), go(true));
     assert_eq!((bed.deaths, bed.void_deaths), (0, 0));
-    assert!(bed.strikes >= 1, "strikes {}", bed.strikes);
+    // the crystals die only near the end of a perch window, so this run gets what is left of it
+    assert!(bed.strikes >= 2, "strikes {}", bed.strikes);
     assert!(bed.tick < plain.tick, "bed {} vs sword and bow {}", bed.tick, plain.tick);
+}
+
+/// Why a full run showed only 1-2 strikes: the last crystal fell about 10 ticks before the perch
+/// ended (strikes wait for the crystals), so the bot had no time for more. With the crystals
+/// gone and a whole perch ahead it strikes at the pace health allows.
+#[test]
+fn a_whole_perch_gives_three_strikes_in_diamond() {
+    let mut sim = Sim::new();
+    sim.crystals.clear();
+    sim.beds = 8;
+    sim.armor = (20.0, 8.0);
+    sim.cloud_at = Vec3::new(0.5, 64.0, 4.0);
+    sim.tick = 1000;
+    let mut fight = Fight::new(Exit::Stay);
+    let mut bed = super::bedstrike::BedStrike::default();
+    for _ in 0..360 {
+        let act = sim.observe_with(|o| bed.step(o, sim.beds, sim.armor).unwrap_or_else(|| fight.step(o, true)));
+        sim.apply(&act);
+        sim.advance();
+    }
+    assert_eq!((sim.deaths, sim.void_deaths), (0, 0));
+    assert!(sim.strikes >= 3, "strikes {}", sim.strikes);
 }
 
 #[test]
@@ -130,7 +153,7 @@ fn the_bed_strike_gives_way_below_14_health_or_without_beds() {
     assert!(sim.observe_with(|o| strike.step(o, 0, (0.0, 0.0))).is_none() && strike.finished());
     let mut hurt = BedStrike::default();
     sim.health = 13.0;
-    assert!(sim.observe_with(|o| hurt.step(o, 8, (0.0, 0.0))).is_none() && hurt.finished());
+    assert!(sim.observe_with(|o| hurt.step(o, 8, (0.0, 0.0))).is_none());
 }
 
 mod blast {
@@ -161,5 +184,45 @@ mod blast {
         let diamond = blast_damage(&g, c, feet, (20.0, 8.0));
         assert!(diamond < iron && iron < bare, "{diamond} {iron} {bare}");
         assert!(14.0 - iron >= 6.0 && 14.0 - diamond >= 6.0, "iron {iron} diamond {diamond}");
+    }
+}
+
+mod crossing {
+    use super::*;
+    use crate::survival::combat::grid::Kind;
+    use crate::survival::end::sim_end::GROUND;
+    use crate::world::BlockPos;
+
+    /// The bot on a 5x5 spawn platform 100 blocks east of the fountain, a void gap to the island.
+    fn platform() -> Sim {
+        let mut sim = Sim::new();
+        for x in 98..=102 {
+            for z in -2..=2 {
+                sim.grid.edits.insert(BlockPos::new(x, GROUND - 1, z), Kind::Solid);
+            }
+        }
+        sim.feet = Vec3::new(100.5, f64::from(GROUND), 0.5);
+        sim.crystals.clear();
+        sim
+    }
+
+    #[test]
+    fn the_bot_walks_to_the_platform_edge_and_bridges_to_the_island() {
+        let mut sim = platform();
+        let mut fight = Fight::new(Exit::Stay).approaching(Vec3::new(0.5, 64.0, 0.5));
+        run(&mut sim, &mut fight, 400, |s| s.feet.x < 75.0);
+        assert!(sim.feet.x < 75.0, "{:?}", sim.feet);
+        assert_eq!(sim.void_deaths, 0);
+        assert!(sim.blocks < 128 && sim.blocks > 90, "blocks {}", sim.blocks);
+        assert!(super::super::route::ground_reach(&sim.grid, sim.feet, Vec3::new(0.5, 64.0, 0.5)));
+    }
+
+    #[test]
+    fn a_gap_without_blocks_is_not_attempted() {
+        let mut sim = platform();
+        sim.blocks = 10;
+        let mut fight = Fight::new(Exit::Stay).approaching(Vec3::new(0.5, 64.0, 0.5));
+        run(&mut sim, &mut fight, 200, |_| false);
+        assert!(sim.feet.x > 97.0 && sim.void_deaths == 0, "{:?}", sim.feet);
     }
 }

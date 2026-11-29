@@ -72,6 +72,8 @@ pub enum EndAct {
     PlaceBed { at: BlockPos },
     /// Click the bed at `at`: in the End it explodes.
     UseBed { at: BlockPos },
+    /// No ground path to `goal` (a gap in the void): bridge it (`moves::gap::plan`, void-safe).
+    Cross { goal: Vec3 },
     /// Nothing to do.
     Idle,
 }
