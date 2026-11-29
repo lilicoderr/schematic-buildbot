@@ -116,3 +116,10 @@ fn vulnerable_depends_on_armor_and_health() {
     assert!(may_dig_down_armored(14.0, 10));
     assert!(!may_dig_down_armored(13.0, 20));
 }
+
+#[test]
+fn depth_night_and_hunger_rules() {
+    assert!(!may_descend_to(49, false) && may_descend_to(49, true) && may_descend_to(50, false));
+    assert!(!may_go_out(true, false) && may_go_out(true, true) && may_go_out(false, false));
+    assert!(eat_before_descent(55, 10) && !eat_before_descent(55, 18) && !eat_before_descent(70, 3));
+}

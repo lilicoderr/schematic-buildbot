@@ -86,7 +86,9 @@ pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
 
 /// [`survive_until`] with a chosen reserve (`None`: just the goal).
 pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
-    for stage in goal.stages(&run.body.carried(), reserve) {
+    let have = run.body.carried();
+    let first = crate::survival::plan::early::early_stages(&have);
+    for stage in first.into_iter().chain(goal.stages(&have, reserve)) {
         match run.run(&stage) {
             Outcome::Done => {}
             other => return other,
@@ -110,6 +112,13 @@ mod tests {
             assert!(p.unobtainable.is_empty(), "{goal:?}: {:?}", p.unobtainable);
             assert!(!p.tasks.is_empty());
         }
+    }
+
+    #[test]
+    fn every_goal_starts_with_a_wooden_sword_after_the_pickaxe() {
+        let first = crate::survival::plan::early::early_stages(&Inventory::default());
+        assert!(first[0].contains_key("wooden_pickaxe") && first[0].contains_key("wooden_sword"));
+        assert!(first[1].contains_key("stone_sword"));
     }
 
     #[test]

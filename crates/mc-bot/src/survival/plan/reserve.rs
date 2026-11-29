@@ -29,6 +29,9 @@ pub fn with_reserve(wanted: &BTreeMap<String, u32>, have: &Inventory, r: Reserve
     // other cooked food (and bread) held is food already; cooked beef itself is counted by the plan
     let food = r.food.saturating_sub(have.items.iter().filter(|(i, _)| OTHER_FOOD.contains(&i.as_str())).map(|(_, n)| *n).sum());
     let list = [("cooked_beef", food), ("cobblestone", r.blocks), ("torch", r.torches), ("arrow", if bow { r.arrows } else { 0 })];
+    if super::early::wants_shield(have) {
+        out.entry("shield".to_string()).or_insert(1);
+    }
     for (item, n) in list.into_iter().filter(|l| l.1 > 0) {
         *out.entry(item.to_string()).or_default() += n;
     }
@@ -43,6 +46,14 @@ mod tests {
 
     fn goal(item: &str, n: u32) -> BTreeMap<String, u32> {
         BTreeMap::from([(item.to_string(), n)])
+    }
+
+    #[test]
+    fn the_first_iron_ingot_asks_for_a_shield() {
+        let none = with_reserve(&goal("iron_pickaxe", 1), &Inventory::default(), Reserve::default());
+        assert!(!none.contains_key("shield"));
+        let iron = with_reserve(&goal("iron_pickaxe", 1), &Inventory::parse("iron_ingot 1").unwrap(), Reserve::default());
+        assert_eq!(iron["shield"], 1);
     }
 
     #[test]

@@ -22,7 +22,7 @@ pub(super) fn held(inv: &crate::survival::plan::Inventory) -> u32 {
 
 impl<B: Body> Run<B> {
     /// Eat until the bar is full enough for regeneration; `false` when the food ran out first.
-    fn eat_up(&mut self) -> Res<bool> {
+    pub(super) fn eat_up(&mut self) -> Res<bool> {
         for _ in 0..10 {
             if self.body.food() >= FIT_FOOD {
                 return Ok(true);

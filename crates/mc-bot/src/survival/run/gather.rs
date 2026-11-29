@@ -42,6 +42,7 @@ impl<B: Body> Run<B> {
 
     pub fn gather(&mut self, quarry: &Quarry, explorer: &mut Explorer) -> Res<()> {
         let mut banned = HashSet::new();
+        self.dig_ok.clear();
         let mut idle = 0;
         let mut misses = 0;
         let mut best = self.tally(quarry);

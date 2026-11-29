@@ -3,6 +3,7 @@
 //! See docs/SURVIVAL.md.
 
 pub mod catalog;
+pub mod early;
 pub mod data;
 pub mod fuel_trim;
 pub mod gear;

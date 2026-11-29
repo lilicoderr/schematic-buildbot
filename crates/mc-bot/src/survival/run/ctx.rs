@@ -58,6 +58,8 @@ pub struct Run<B: Body> {
     pub(super) lost_items: u32,
     /// Food and readiness gates (off in `new`, on in `survive_until`).
     pub gates: super::readiness::Gates,
+    /// Answers of the dig rules for one gather task (the bot's own tunnels change nothing in them).
+    pub(super) dig_ok: std::collections::HashMap<crate::world::BlockPos, bool>,
 }
 
 impl<B: Body> Run<B> {
@@ -87,6 +89,7 @@ impl<B: Body> Run<B> {
             niche: None,
             lost_items: 0,
             gates: Default::default(),
+            dig_ok: std::collections::HashMap::new(),
         }
     }
 
