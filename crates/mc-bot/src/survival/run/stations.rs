@@ -80,11 +80,20 @@ impl<B: Body> Run<B> {
                 let body = &self.body;
                 safe_to_dig(&|q| body.block(q), &rules, niche)
             };
-            if ok && self.body.can_reach(niche) && self.body.dig(niche).is_ok() {
-                let again = self.body.place_nearby(name);
-                if !matches!(again, Err(Fail::Soft(_))) {
-                    return again;
-                }
+            let reach = self.body.can_reach(niche);
+            if !(ok && reach) {
+                let body = &self.body;
+                let own = |q: BlockPos| rules.own.contains(&q);
+                let why_not = super::structure::built_near(&|q| body.block(q), &own, niche);
+                let crafted = super::protect::near_crafted(&|q| body.block(q), &rules, niche);
+                self.say(format!("niche {niche:?}: {} safe {ok} reach {reach} built {why_not:?} crafted {crafted}", self.body.block(niche).unwrap_or("?")));
+                continue;
+            }
+            let dug = self.body.dig(niche);
+            let again = self.body.place_nearby(name);
+            self.say(format!("niche {niche:?}: dug {:?}, place {:?}", dug.is_ok(), again.as_ref().map(|_| ()).map_err(|e| e.to_string())));
+            if dug.is_ok() && !matches!(again, Err(Fail::Soft(_))) {
+                return again;
             }
         }
         soft(why)
@@ -95,7 +104,7 @@ impl<B: Body> Run<B> {
     pub fn reclaim_stations(&mut self) -> Res<()> {
         let here = self.body.feet();
         let near: Vec<(String, Cell)> = self.state.stations.iter()
-            .filter(|s| TAKEN_ALONG.contains(&s.0.as_str()) && crate::survival::plan::stations::worth_reclaiming(s.0, distance(*s.1, here)))
+            .filter(|s| TAKEN_ALONG.contains(&s.0.as_str()) && !self.keep_stations.contains(s.0) && crate::survival::plan::stations::worth_reclaiming(s.0, distance(*s.1, here)))
             .map(|s| (s.0.clone(), *s.1))
             .collect();
         for (name, c) in near {

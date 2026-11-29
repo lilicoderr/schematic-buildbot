@@ -47,6 +47,22 @@ pub fn next_task_with(plan: &SurvivalPlan, monsters: bool) -> Option<&Task> {
     None
 }
 
+/// The stations the plan still works at: a table for crafts that need one, a furnace for smelting.
+pub fn stations_wanted(plan: &SurvivalPlan) -> Vec<String> {
+    let mut out = Vec::new();
+    for task in &plan.tasks {
+        let name = match &task.action {
+            Action::Craft { table: true, .. } => "crafting_table",
+            Action::Smelt { .. } => "furnace",
+            _ => continue,
+        };
+        if !out.iter().any(|o| o == name) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
 /// What the plan still wants to consume (not to be put away).
 pub fn needed(plan: &SurvivalPlan) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
