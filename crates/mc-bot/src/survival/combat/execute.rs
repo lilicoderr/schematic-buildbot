@@ -117,7 +117,7 @@ impl Fighter {
     fn stow_bow(&mut self) -> Result<()> {
         if self.drawn > 0 || kit::held(&self.hands) == Some("bow") {
             self.drawn = 0;
-            if let Some(weapon) = best_weapon(&kit::carried(&self.hands), true) {
+            if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
                 self.hands.equip(weapon)?;
             }
             self.since_swing = 0;
@@ -209,7 +209,7 @@ impl Fighter {
             eprintln!("could not eat: {e}");
         }
         // back to the weapon
-        if let Some(weapon) = best_weapon(&kit::carried(&self.hands), true) {
+        if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
             self.hands.equip(weapon)?;
         }
         self.since_swing = 0;

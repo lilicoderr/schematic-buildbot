@@ -18,13 +18,13 @@ const STONE: Strength = Strength { weapon_damage: 5.0, armor_points: 0, shield: 
 /// Run in its own thread so that a hang fails the test instead of stalling the suite.
 fn run(name: &str, make: impl FnOnce() -> Sim + Send + 'static) -> Outcome {
     let (send, receive) = mpsc::channel();
-    let worker = std::thread::spawn(move || send.send(make().run(1500)));
+    let worker = std::thread::spawn(move || send.send(Box::new(make().run(1500))));
     match receive.recv_timeout(Duration::from_secs(240)) {
         Ok(r) => {
             println!("SIM {name}: {r:?}");
             // the cost of the worst single decision is deterministic: catch a search that grows
             assert!(r.worst_lookups < 2_000_000, "{name}: {r:?}");
-            r
+            *r
         }
         Err(mpsc::RecvTimeoutError::Timeout) => panic!("{name}: the fight loop hung"),
         Err(_) => std::panic::resume_unwind(worker.join().expect_err("the worker panicked")),
