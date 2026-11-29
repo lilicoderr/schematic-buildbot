@@ -25,6 +25,21 @@ fn shift(grid: &TestGrid, pos: &mut Vec3, dx: f64, dz: f64) {
     }
 }
 
+/// A spider beside a wall climbs it toward the bot, as far as the cells it climbs through are free.
+fn climb(grid: &TestGrid, pos: &mut Vec3, feet: Vec3) {
+    use crate::world::BlockPos;
+    if pos.horiz_dist(feet) > 1.9 || feet.y <= pos.y + 0.05 {
+        return;
+    }
+    let (cx, cz) = (pos.x.floor() as i32, pos.z.floor() as i32);
+    let at = |y: f64| grid.kind(BlockPos::new(cx, y.floor() as i32, cz)).is_solid();
+    let wall = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| grid.kind(BlockPos::new(cx + d.0, pos.y.floor() as i32, cz + d.1)).is_solid());
+    let up = (pos.y + 0.1).min(feet.y);
+    if wall && !at(up) && !at(up + 0.85) {
+        pos.y = up;
+    }
+}
+
 impl Actor {
     pub fn new(mob: Hostile) -> Actor {
         Actor { mob, cooldown: 0, arrow: None, aim: Vec3::new(0.0, 0.0, 0.0) }
@@ -139,6 +154,9 @@ pub fn act(sim: &mut Sim) {
                     gone.push(i);
                 }
             }
+        }
+        if kind == MobKind::Spider {
+            climb(&sim.grid, &mut a.mob.pos, feet);
         }
         if walks {
             // downhill on the walking distance to the bot, straight at it when close

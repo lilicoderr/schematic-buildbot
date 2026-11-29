@@ -50,6 +50,7 @@ pub mod wallin;
 pub mod wire;
 pub mod bucket;
 pub mod breakout;
+pub mod dig;
 pub mod pillar;
 pub mod planb;
 pub mod planb_live;

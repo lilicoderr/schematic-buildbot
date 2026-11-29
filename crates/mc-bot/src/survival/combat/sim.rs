@@ -169,7 +169,7 @@ impl Sim {
         assert!(self.blocks > 0, "placed with no block");
         assert!(tick - *last >= 4 || *last == 0, "placed twice within 4 ticks");
         let centre = Vec3::new(f64::from(at.x) + 0.5, f64::from(at.y) + 0.5, f64::from(at.z) + 0.5);
-        assert!(eye(self.body.feet).dist(centre) <= 4.5, "placement out of reach: {at:?}");
+        assert!(eye(self.body.feet).dist(centre) <= 4.5, "placement out of reach: {at:?} from {:?} at tick {tick}", self.body.feet);
         let f = self.body.feet;
         let in_body = f.x + 0.3 > f64::from(at.x) && f.x - 0.3 < f64::from(at.x + 1) && f.z + 0.3 > f64::from(at.z) && f.z - 0.3 < f64::from(at.z + 1) && f.y + 1.8 > f64::from(at.y) && f.y < f64::from(at.y + 1);
         assert!(!in_body, "placed into the bot's own body at {at:?}");
@@ -300,6 +300,7 @@ impl Sim {
                     if let Some(at) = place {
                         self.place(at, tick, &mut last_place);
                         placed += 1;
+                        busy = 3;
                     }
                 }
                 Decision::Pour { at } => {
