@@ -16,7 +16,7 @@ const KEEP: usize = 48;
 const RAYCAST_TARGETS: usize = 10;
 /// Rings of the scan: a near ring that already holds enough is taken without looking further.
 const RINGS: [i32; 3] = [10, 24, RADIUS];
-const ENOUGH: usize = 6;
+const ENOUGH: usize = 1;
 /// Open (exposed) stone this close is preferred to digging for the nearest stone.
 const OPEN_NEAR: i32 = 30;
 const REACH: f64 = 4.2;
