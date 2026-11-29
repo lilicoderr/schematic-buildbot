@@ -8,8 +8,8 @@ use super::view::{Decision, Memory, View, Why};
 use crate::nav::{feet_cell, Cell};
 use crate::world::Vec3;
 
-/// Blocks needed to close a cell: eight around, a step and the roof.
-pub const WALL_IN_BLOCKS: i32 = 10;
+/// Blocks needed to close a cell: eight around, four corners, a step and the roof.
+pub const WALL_IN_BLOCKS: i32 = 14;
 
 fn run(path: Vec<Cell>, why: Why) -> Decision {
     Decision::Move { path, face: None, sprint: true, why }
