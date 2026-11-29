@@ -157,6 +157,60 @@ const SKY: &[(i32, f64, f64)] = &[
     (SKELETON, 0.5, -10.5), (SKELETON, 8.5, 9.5), (SKELETON, -8.5, -8.5),
 ];
 
+/// Damage taken in a surround scenario is pinned: at most `cap` health, and alive.
+fn pin(name: &str, mobs: &'static [(i32, f64, f64)], cap: f64) {
+    let r = run(name, open(IRON, mobs));
+    assert!(r.end != End::Died && r.taken <= cap, "{name}: cap {cap}: {r:?}");
+}
+
+const CREEPER_RING: &[(i32, f64, f64)] = &[(CREEPER, 5.5, 0.5), SKY[1], SKY[2], SKY[3]];
+const ZOMBIE_RING: &[(i32, f64, f64)] = &[(ZOMBIE, 7.5, 1.5), (ZOMBIE, -6.5, -2.5), SKY[0], SKY[1], SKY[2], SKY[3], SKY[4]];
+const MIXED_RING: &[(i32, f64, f64)] =
+    &[(ZOMBIE, 7.5, 1.5), (ZOMBIE, -6.5, -2.5), (ZOMBIE, 2.5, 8.5), (SPIDER, -7.5, 5.5), (SPIDER, 6.5, -6.5), SKY[0], SKY[3]];
+
+#[test]
+fn four_skeletons_around() {
+    pin("ring 4 skeletons", &SKY[..4], -1.0);
+}
+
+#[test]
+fn five_skeletons_around() {
+    pin("ring 5 skeletons", &SKY[..5], -1.0);
+}
+
+#[test]
+fn six_skeletons_around() {
+    pin("ring 6 skeletons", SKY, -1.0);
+}
+
+#[test]
+fn three_skeletons_and_a_creeper() {
+    pin("3 skeletons + creeper", CREEPER_RING, -1.0);
+}
+
+#[test]
+fn five_skeletons_and_two_zombies() {
+    pin("5 skeletons + 2 zombies", ZOMBIE_RING, -1.0);
+}
+
+#[test]
+fn three_zombies_two_spiders_two_skeletons() {
+    pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, -1.0);
+}
+
+/// A zombie already at arm's length gets a swing and the bot steps away in the same tick.
+#[test]
+fn swing_and_step_away_in_one_tick() {
+    let r = survived("zombie at arm's length", open(STONE, &[(ZOMBIE, 2.0, 0.5)]));
+    assert!(r.moving_swings >= 1 && r.kills == 1, "{r:?}");
+}
+
+/// Skeletons ringed around the bot at all sides, diagonals and different distances.
+const SKY: &[(i32, f64, f64)] = &[
+    (SKELETON, 11.5, 0.5), (SKELETON, -9.5, 2.5), (SKELETON, 1.5, 13.5),
+    (SKELETON, 0.5, -10.5), (SKELETON, 8.5, 9.5), (SKELETON, -8.5, -8.5),
+];
+
 fn report(name: &str, mobs: &'static [(i32, f64, f64)]) {
     let r = run(name, open(IRON, mobs));
     println!("DAMAGE {name}: taken {:.1} arrows {} kills {} end {:?}", r.taken, r.arrow_hits, r.kills, r.end);
