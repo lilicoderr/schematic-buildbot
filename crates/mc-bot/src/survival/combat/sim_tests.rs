@@ -318,8 +318,9 @@ const EIGHT: &[(i32, f64, f64)] = &[
 
 #[test]
 fn eight_skeletons_around() {
-    // today's damage as a ceiling that must only come down
-    pin("ring 8 skeletons", EIGHT, 17.5);
+    // must be won, and the damage ceiling only comes down
+    let r = run("ring 8 skeletons", open(IRON, EIGHT));
+    assert!(r.end == End::Won && r.taken <= -1.0, "ring 8: {r:?}");
 }
 
 /// The goal: all eight dead without a single hit. Not reached yet (17 damage, the bot runs

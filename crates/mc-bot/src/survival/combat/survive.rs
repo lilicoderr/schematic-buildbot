@@ -41,6 +41,11 @@ pub fn blast(v: &View) -> Option<Decision> {
 
 /// Run when the fight cannot be won; wall in when there is nowhere to run.
 pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
+    // archers alone are weak up close: with a shield and health they are closed in on, not run from
+    if v.me.shield && v.me.health >= 8.0 && v.mobs.iter().all(|m| m.kind() == MobKind::Skeleton) {
+        mem.fleeing = false;
+        return None;
+    }
     let verdict = estimate(v.me, v.mobs, v.feet);
     let from = feet_cell(v.feet);
     let close = nearest(from, v.mobs);
