@@ -187,6 +187,22 @@ mod tests {
     }
 
     #[test]
+    fn a_mounted_player_is_guarded_by_the_vehicle() {
+        // the server moves only the vehicle of a rider: the vehicle must count as a bystander
+        use crate::survival::combat::gear::sweep_safe;
+        let mut t = Tracker::default();
+        add(&mut t, 5, crate::survival::combat::mobs::PLAYER_TYPE);
+        add(&mut t, 8, 9);
+        let mut away = PacketBuf::new();
+        away.write_varint(8);
+        for v in [20.0, 64.0, 2.0] {
+            away.write_f64(v);
+        }
+        t.on_packet(1, wire::CB_TELEPORT_ENTITY, &mut away).unwrap();
+        assert!(!sweep_safe(Vec3::new(21.0, 64.0, 2.0), &t.bystanders()));
+    }
+
+    #[test]
     fn players_are_bystanders_and_only_mobs_can_be_targets() {
         let mut t = Tracker::default();
         add(&mut t, 5, crate::survival::combat::mobs::PLAYER_TYPE);
