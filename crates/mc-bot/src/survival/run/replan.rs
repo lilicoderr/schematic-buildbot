@@ -15,6 +15,10 @@ impl<B: Body> Run<B> {
             }
         }
         let mut wanted = wanted.clone();
+        if let Some(meal) = self.food_first() {
+            // starving with game in sight: that meal before anything else
+            wanted = meal;
+        }
         if let Some((cooked, n)) = self.food_wants() {
             // raw meat in the bag: have it cooked rather than carry it
             *wanted.entry(cooked).or_default() += n;
@@ -36,6 +40,7 @@ pub(super) fn kind(a: &Action) -> &'static str {
         Action::Craft { .. } => "craft",
         Action::Smelt { .. } => "smelt",
         Action::Smith { .. } => "smith",
+        Action::Hunt { .. } => "hunt",
         Action::Manual { .. } => "manual",
     }
 }

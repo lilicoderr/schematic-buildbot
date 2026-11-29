@@ -7,6 +7,7 @@ pub mod data;
 pub mod fuel_trim;
 pub mod gear;
 pub mod graph;
+pub mod hunt;
 pub mod inventory;
 pub mod manual;
 pub mod merge;
@@ -97,5 +98,7 @@ pub fn plan_with(wanted: &BTreeMap<String, u32>, have: &Inventory, options: Opti
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod hunt_tests;
 #[cfg(test)]
 mod progression_tests;

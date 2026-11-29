@@ -56,6 +56,10 @@ pub fn describe(action: &Action) -> String {
         Action::Smelt { item, count, input, fuel, fuel_count } => {
             tr!("smelt {} {} from {} (fuel: {} {})", "굽기 {} {} ← {} (연료: {} {})", count, item, input, fuel_count, fuel)
         }
+        Action::Hunt { item, count, mobs, kills, hostile, .. } => {
+            let kind = if *hostile { tr!(" (monsters)", " (몬스터)") } else { String::new() };
+            tr!("hunt {} {}: about {} kills of {}{}", "사냥 {} {}: {}마리 안팎 ({}){}", count, item, kills, mobs.join("/"), kind)
+        }
         Action::Smith { item, count, inputs } => {
             tr!("smithing table: {} {} from {}", "대장장이 작업대: {} {} ← {}", count, item, amounts(inputs, *count))
         }

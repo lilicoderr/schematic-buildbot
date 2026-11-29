@@ -90,6 +90,7 @@ pub fn replay(plan: &SurvivalPlan, have: &Inventory) -> Result<World, String> {
                     }
                 }
             }
+            Action::Hunt { .. } => {}
             Action::Craft { item, per_craft, times, table, inputs, .. } => {
                 if !recipe_exists(item, *per_craft, inputs, true, *table) {
                     return Err(fail("no such recipe".into()));

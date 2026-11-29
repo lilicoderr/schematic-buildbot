@@ -1,6 +1,6 @@
 //! [`Body`] on the real action layer.
 
-use super::body::{soft, Body, CraftJob, Fail, Res, SmeltJob};
+use super::body::{soft, Animal, Body, CraftJob, Fail, Res, SmeltJob};
 use super::protect::PLAYER_LEAVES;
 use crate::nav::Cell;
 use crate::survival::act::{self, smelt::Smelt, Hands};
@@ -140,6 +140,34 @@ impl Body for Hands {
     fn toss(&mut self, item: &str, count: u32) -> Res<u32> {
         let r = Hands::toss(self, item, count);
         sorted(self, r)
+    }
+    fn animals(&self, radius: f64) -> Vec<Animal> {
+        self.animals_near(radius)
+            .into_iter()
+            .map(|(id, a)| Animal {
+                id,
+                species: a.species,
+                at: crate::nav::feet_cell(a.pos),
+                baby: a.baby,
+                named: a.named,
+                white: a.species != "sheep" || a.wool == 0,
+            })
+            .collect()
+    }
+    fn attack(&mut self, id: i32) -> Res<()> {
+        let r = self.strike_animal(id);
+        sorted(self, r)
+    }
+    fn feed(&mut self, id: i32, item: &str) -> Res<()> {
+        let r = self.feed_animal(id, item);
+        sorted(self, r)
+    }
+    fn use_on(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        let r = self.use_on_top(item, p);
+        sorted(self, r)
+    }
+    fn crop_age(&self, p: BlockPos) -> Option<u8> {
+        self.age_at(p)
     }
     fn respawn(&mut self) -> Res<()> {
         self.come_back().map_err(|e| Fail::Lost(format!("could not respawn: {e}")))

@@ -40,9 +40,9 @@ impl Goal {
     }
 }
 
-/// What the bot keeps in hand once a goal is done. Only what it can gather itself: food and
-/// arrows come from mobs, which the plan can only hand to a person.
-pub const RESERVE: Reserve = Reserve { food: 0, blocks: 64, torches: 16, arrows: 0 };
+/// What the bot keeps in hand once a goal is done: cooked meat (hunted and smelted), blocks,
+/// torches and, when a bow is held, arrows (feathers from chickens, flint, sticks).
+pub const RESERVE: Reserve = Reserve { food: 12, blocks: 64, torches: 16, arrows: 16 };
 
 impl Goal {
     /// The wanted lists to run one after another, each holding the earlier ones. Diamond gear
@@ -147,7 +147,9 @@ mod tests {
         let bow = Inventory::parse("bow 1").unwrap();
         assert_eq!(Goal::IronGear.stages(&bow, Some(r))[0]["arrow"], 16);
         assert!(!Goal::IronGear.stages(&bow, None)[0].contains_key("arrow"));
-        assert_eq!(RESERVE.food + RESERVE.arrows, 0, "only what the bot can gather itself");
+        assert_eq!((RESERVE.food, RESERVE.arrows), (12, 16));
+        let p = plan(&Goal::IronGear.stages(&bow, Some(RESERVE))[0], &bow);
+        assert!(p.unobtainable.is_empty() && p.tasks.iter().all(|t| !matches!(t.action, crate::survival::plan::Action::Manual { .. })));
     }
 
     fn world(p: BlockPos) -> &'static str {
