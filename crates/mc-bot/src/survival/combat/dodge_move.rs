@@ -7,7 +7,7 @@
 
 use super::body::Body;
 use super::field::standable;
-use super::grid::{Grid, Kind};
+use super::grid::Kind;
 use super::mobs::{BOW_DRAW_TICKS, BOW_RANGE};
 use super::projectile::Projectile;
 use super::survive::archers_on;
