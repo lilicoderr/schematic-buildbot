@@ -96,6 +96,11 @@ pub fn then_build(schem: &Schematic, gather_state: &Path, o: &Options, connect: 
     let config = Config { chests, state_file: Some(build_file), break_unseen: o.break_unseen };
     let code = build_phase(hands, &plan, &config, Some(&chosen.scaffold), building);
     if code == 0 {
+        // the build took from the chests by the site: what the gather state lists there is out
+        // of date (a stopped build keeps the lists, which say which chests to resume from)
+        let used: Vec<_> = config.chests.iter().map(|c| (c.x, c.y, c.z)).collect();
+        run.state.chests.iter_mut().filter(|c| used.contains(&c.0)).for_each(|c| c.1.clear());
+        run.state.save();
         let _ = std::fs::remove_file(&job_file);
     }
     code
