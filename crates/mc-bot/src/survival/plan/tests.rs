@@ -155,3 +155,12 @@ fn factory_small_plans_and_reports() {
     assert!(text.contains("craft "), "{text}");
     println!("{text}");
 }
+
+#[test]
+fn a_held_diamond_pickaxe_is_not_crafted_again_for_obsidian() {
+    // live stage 2: with a diamond pickaxe in hand the bot still planned iron_pickaxe + 3 diamonds
+    let have = Inventory::parse("diamond_pickaxe 1\nbucket 1\nwater_bucket 1\nlava_bucket 1").unwrap();
+    let p = run(&want(&[("diamond_pickaxe", 1), ("obsidian", 10)]), &have);
+    let text = report::render(&p);
+    assert_eq!(p.tasks.len(), 1, "{text}");
+}

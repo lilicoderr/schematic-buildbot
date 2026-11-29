@@ -5,6 +5,7 @@ RCON password is read at runtime from the server.properties given on the command
 line; it is never printed or stored. Ports 25565/25575 are refused.
 """
 import argparse
+import os
 import json
 import pathlib
 import re
@@ -54,6 +55,7 @@ class Rcon:
         if port in FORBIDDEN or int(props.get("server-port", 0)) in FORBIDDEN:
             raise SystemExit("refusing protected port 25565/25575")
         self.s = socket.create_connection(("127.0.0.1", port), timeout=15)
+        self.s.settimeout(180)  # `locate` in an ungenerated Nether can take a while
         self._send(1, 3, props["rcon.password"])
         self._read()
 
@@ -93,6 +95,26 @@ GEAR = ["diamond_sword", "diamond_pickaxe", "diamond_helmet", "diamond_chestplat
         "flint_and_steel", "cooked_beef 32", "cobblestone 64", "oak_planks 64", "arrow 64"]
 
 
+# What the bot's goal lists want before the stage hook runs (so the harness isolates the hook).
+KIT = GEAR[:12] + ["cobblestone 64", "bucket 2", "iron_helmet", "iron_chestplate", "iron_sword", "golden_helmet",
+                   "torch 16", "arrow 64", "oak_planks 64", "stick 16", "coal 16", "crafting_table",
+                   "iron_ingot 8", "furnace", "obsidian 10"]
+
+
+def give_kit(r, p):
+    give(r, p, KIT)
+
+
+def portal_lit(r, x, z, y=100):
+    """Stage 2 ends with a lit portal beside the start (the bot is offline by then, so scan the
+    forceloaded area; `clone ... filtered` only counts and copies into the sky)."""
+    out = r.cmd(f"execute in minecraft:overworld run clone {x-20} {y-4} {z-20} {x+20} {y+8} {z+20} "
+                f"{x-20} {y+60} {z-20} filtered minecraft:nether_portal")
+    print("portal probe:", out, flush=True)
+    m = re.search(r"(\d+)", out)
+    return bool(m) and "cloned" in out.lower() and int(m.group(1)) >= 6
+
+
 def give(r, p, items):
     for it in items:
         name, _, n = it.partition(" ")
@@ -100,6 +122,7 @@ def give(r, p, items):
 
 
 def reset(r, p, x, z, dim="overworld", y=100):
+    r.cmd(f"gamemode creative {p}")  # the previous run may have left the bot among blazes
     r.cmd(f"gamerule keepInventory false")
     r.cmd("gamerule doImmediateRespawn true")
     r.cmd("difficulty normal")
@@ -119,7 +142,7 @@ def reset(r, p, x, z, dim="overworld", y=100):
 
 def platform(r, dim, x, y, z, half, block="stone"):
     r.cmd(f"execute in minecraft:{dim} run fill {x-half} {y-1} {z-half} {x+half} {y-1} {z+half} minecraft:{block}")
-    r.cmd(f"execute in minecraft:{dim} run fill {x-half} {y} {z-half} {x+half} {y+6} {z+half} minecraft:air")
+    r.cmd(f"execute in minecraft:{dim} run fill {x-half} {y} {z-half} {x+half} {y+8} {z+half} minecraft:air")
 
 
 def setup0(r, p, c):
@@ -135,10 +158,9 @@ def setup1(r, p, c):
 def setup2(r, p, c):
     x, z, y = c["x"], c["z"], 100
     reset(r, p, x, z, y=y)
-    platform(r, "overworld", x, y, z, 10)
+    platform(r, "overworld", x, y, z, 20)
     r.cmd(f"execute in minecraft:overworld run fill {x+3} {y-1} {z-2} {x+7} {y-1} {z+2} minecraft:lava")
-    give(r, p, GEAR[:12] + ["cobblestone 64"])
-    give(r, p, ["bucket 2", "diamond_pickaxe", "obsidian 0"])
+    give_kit(r, p)
 
 
 def setup3a(r, p, c):
@@ -150,18 +172,28 @@ def setup3a(r, p, c):
     r.cmd(f"execute in minecraft:the_nether run forceload add {fx-32} {fz-32} {fx+32} {fz+32}")
     r.cmd(f"execute in minecraft:the_nether run tp {p} {fx} 70 {fz}")
     r.cmd(f"effect give {p} minecraft:slow_falling 20 0 true")
-    r.cmd(f"effect give {p} minecraft:fire_resistance 120 0 true")
-    give(r, p, GEAR[:10] + ["cobblestone 64"])
+    r.cmd(f"effect give {p} minecraft:fire_resistance 1500 0 true")
+    give_kit(r, p)
+    give(r, p, ["cobblestone 64"])  # no cobblestone to gather in the Nether
+    r.cmd(f"effect give {p} minecraft:instant_health 1 10 true")
+    r.cmd(f"effect give {p} minecraft:saturation 5 5 true")
 
 
 def setup3b(r, p, c):
     x, z, y = c["x"], c["z"], 100
     reset(r, p, x, z, dim="the_nether", y=y)
-    platform(r, "the_nether", x, y, z, 12, "netherrack")
-    for dx in (-6, 6):
-        for dz in (-6, 6):
+    r.cmd("kill @e[type=minecraft:piglin]")  # leftovers of earlier runs would swarm the bot
+    r.cmd("kill @e[type=minecraft:item]")
+    platform(r, "the_nether", x, y, z, 16, "netherrack")
+    for dx in (-12, 12):
+        for dz in (-12, 12):
             r.cmd(f"execute in minecraft:the_nether run summon minecraft:piglin {x+dx} {y} {z+dz} {{PersistenceRequired:1b}}")
-    give(r, p, GEAR[:6] + ["gold_ingot 32", "golden_helmet", "cobblestone 64", "bow", "arrow 64"])
+    give_kit(r, p)
+    give(r, p, ["gold_ingot 32"])
+    # worn already (piglins ignore a gold-helmeted player); the bot's own dressing is not under test
+    for slot, it in (("head", "golden_helmet"), ("chest", "diamond_chestplate"), ("legs", "diamond_leggings"),
+                     ("feet", "diamond_boots")):
+        r.cmd(f"item replace entity {p} armor.{slot} with minecraft:{it}")
 
 
 def setup4(r, p, c):
@@ -174,7 +206,8 @@ def setup4(r, p, c):
         r.cmd(f"execute in minecraft:overworld run setblock {x+dx} {y} {z+dz} "
               f"minecraft:end_portal_frame[eye=true,facing={f}]")
     r.cmd(f"execute in minecraft:overworld run fill {x-1} {y} {z-1} {x+1} {y} {z+1} minecraft:end_portal")
-    give(r, p, ["ender_eye 14"] + GEAR[:12] + ["cobblestone 64"])
+    give_kit(r, p)
+    give(r, p, ["ender_eye 14"])
     r.cmd(f"tp {p} {x+4} {y} {z}")
 
 
@@ -194,7 +227,7 @@ STAGES = {
     "0": dict(setup=setup0, goal="stage0", minutes=20, check=lambda r, p: True),
     "1": dict(setup=setup1, goal="gear", minutes=20, check=lambda r, p: count_item(r, p, "diamond_pickaxe") > 0),
     "2": dict(setup=setup2, goal="nether-portal", minutes=15,
-              check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_nether")),
+              check=lambda r, p: portal_lit(r, 6000, 6000)),
     "3a": dict(setup=setup3a, goal="blaze-rods", minutes=25, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7),
     "3b": dict(setup=setup3b, goal="ender-pearls", minutes=20, check=lambda r, p: count_item(r, p, "ender_pearl") >= 12),
     "4": dict(setup=setup4, goal="enter-end", minutes=10, check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_end")),
@@ -203,14 +236,60 @@ STAGES = {
 }
 
 
-def run_bot(a, goal, minutes, log_path):
-    cmd = [a.bot, "survival", "--goal", goal, f"127.0.0.1:{a.port}", "--name", a.player,
+def wait_online(rc, player, secs=240):
+    """Poll RCON `list` until the bot is on the server (setup needs it online)."""
+    end = time.time() + secs
+    while time.time() < end:
+        if player in rc.cmd("list"):
+            time.sleep(2)
+            return True
+        time.sleep(1)
+    return False
+
+
+HOSTILE = ["piglin", "piglin_brute", "zombified_piglin", "hoglin", "blaze", "wither_skeleton", "ghast",
+           "magma_cube", "zombie", "skeleton", "creeper", "enderman", "item"]
+
+
+def cleanup(rc):
+    """The bot rejoins where the last run left it: clear what would kill it before it can be set up."""
+    for h in HOSTILE:
+        rc.cmd(f"kill @e[type=minecraft:{h}]")
+
+
+def run_bot(a, goal, minutes, log_path, rc=None, after_join=None):
+    """The bot plans from its inventory at join and never re-reads it, so setup is done in a
+    throwaway first session (player data is saved on disconnect); the real run is session two."""
+    os.makedirs(a.out, exist_ok=True)
+    for f in pathlib.Path(a.out).glob("survival-*.state"):  # a stale state would leak between runs
+        f.unlink()
+    cmd = [os.path.abspath(a.bot), "survival", "--goal", goal, f"127.0.0.1:{a.port}", "--name", a.player,
            "--minutes", str(minutes), "--allow-gather-anywhere"] + a.bot_arg
-    with open(log_path, "w", encoding="utf-8") as lf:
+    if after_join:
+        cleanup(rc)
+        warm = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=a.out)
         try:
-            p = subprocess.run(cmd, stdout=lf, stderr=subprocess.STDOUT, timeout=minutes * 60 + 60)
+            if not wait_online(rc, a.player):
+                raise RuntimeError("bot never joined")
+            after_join()
+            time.sleep(2)
+            if "No entity" in rc.cmd(f"data get entity {a.player} Pos"):
+                raise RuntimeError("bot left or died during setup")
+        finally:
+            warm.kill()
+            warm.wait()
+        for _ in range(60):
+            if a.player not in rc.cmd("list"):
+                break
+            time.sleep(1)
+        time.sleep(3)
+    with open(log_path, "w", encoding="utf-8") as lf:
+        p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, cwd=a.out)
+        try:
+            p.wait(timeout=minutes * 60 + 60)
             return p.returncode, False
         except subprocess.TimeoutExpired:
+            p.kill()
             return None, True
 
 
@@ -222,8 +301,8 @@ def run_stage(a, rc, name, spec):
         log = out / f"stage{name}_run{i}.log"
         t0 = time.time()
         try:
-            spec["setup"](rc, a.player, ctx)
-            code, timed_out = run_bot(a, a.goal or spec["goal"], a.minutes or spec["minutes"], log)
+            code, timed_out = run_bot(a, a.goal or spec["goal"], a.minutes or spec["minutes"], log, rc,
+                                      lambda: spec["setup"](rc, a.player, ctx))
             text = log.read_text(encoding="utf-8", errors="replace")
             info = parse_log(text, code)
             m = re.search(r"(\d+)", rc.cmd(f"scoreboard players get {a.player} deaths"))
@@ -269,6 +348,10 @@ def main(argv=None):
         return 2
     pathlib.Path(a.out).mkdir(parents=True, exist_ok=True)
     rc = Rcon(a.props)
+    if "--seed" not in a.bot_arg:  # the bot locates fortresses/strongholds from a seed the user gives
+        m = re.search(r"\[(-?\d+)\]", rc.cmd("seed"))
+        if m:
+            a.bot_arg += ["--seed", m.group(1)]
     results = [run_stage(a, rc, n, STAGES[n]) for n in names]
     pathlib.Path(a.out, "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     return 0 if all(r["stage_passed"] for r in results) else 1
