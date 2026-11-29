@@ -241,14 +241,14 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         mem.spot = None;
         return d;
     }
+    if let Some(d) = evade(v, mem, verdict, from, side) {
+        return d;
+    }
     if let Some(d) = flee(v, mem) {
         mem.spot = None;
         return d;
     }
     if let Some(d) = eat(v) {
-        return d;
-    }
-    if let Some(d) = evade(v, mem, verdict, from, side) {
         return d;
     }
     if let Some(d) = strike(v, &targets) {

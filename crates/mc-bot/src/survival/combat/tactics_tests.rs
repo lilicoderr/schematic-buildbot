@@ -109,7 +109,8 @@ fn an_arrow_on_the_way_raises_the_shield_toward_the_shooter() {
     let g = TestGrid::flat(64);
     let mut s = mob(1, 91, 10.5, 0.5);
     s.drawing = true;
-    s.draw_ticks = 10;
+    // 10 blocks: 7 ticks of flight, so the shield goes up as the draw nears its end, not before
+    s.draw_ticks = 18;
     match decide(&view(&g, std::slice::from_ref(&s), false), &mut Memory::default()) {
         Decision::Block { face, .. } => assert!((face.x - 10.5).abs() < 0.1),
         other => panic!("{other:?}"),
@@ -126,4 +127,14 @@ fn a_hopeless_fight_in_a_sealed_pocket_walls_in() {
     v.me.health = 4.0;
     v.has_food = false;
     assert_eq!(decide(&v, &mut Memory::default()), Decision::WallIn);
+}
+
+#[test]
+fn the_shield_stays_down_while_the_arrow_is_far_off() {
+    let g = TestGrid::flat(64);
+    let mut s = mob(1, 91, 10.5, 0.5);
+    s.drawing = true;
+    s.draw_ticks = 2;
+    let d = decide(&view(&g, std::slice::from_ref(&s), false), &mut Memory::default());
+    assert!(!matches!(d, Decision::Block { .. }), "{d:?}");
 }
