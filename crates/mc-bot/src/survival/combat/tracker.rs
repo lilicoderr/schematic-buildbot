@@ -163,7 +163,7 @@ impl Tracker {
                 (15, DataValue::Byte(_)) if m.kind() == MobKind::Other(33) => {}
                 (15, DataValue::Byte(f)) => m.aggressive = f & 4 != 0,
                 (16, DataValue::Int(dir)) if m.kind() == MobKind::Creeper => m.swelling = dir > 0,
-                (16, DataValue::Bool(baby)) if m.kind() == MobKind::Zombie => m.baby = baby,
+                (16, DataValue::Bool(baby)) if matches!(m.kind(), MobKind::Zombie | MobKind::Other(78)) => m.baby = baby,
                 _ => {}
             }
         }

@@ -39,6 +39,8 @@ pub struct Hands {
     pub watched: std::collections::VecDeque<(i32, PacketBuf)>,
     /// Time of day from the last time packet (`None` before the first).
     pub day_time: Option<i64>,
+    /// Rain is falling (game events 1 and 2).
+    pub raining: bool,
 }
 
 impl Hands {
@@ -76,7 +78,7 @@ impl Hands {
 
     pub fn new(client: PlayClient) -> Self {
         let vitals = Vitals { health: 20.0, food: 20, saturation: 5.0 };
-        Hands { client, inv: Inventory::default(), drops: Drops::default(), animals: Default::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None }
+        Hands { client, inv: Inventory::default(), drops: Drops::default(), animals: Default::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None, raining: false }
     }
 
     /// Apply the tapped packets to the survival state.
@@ -106,6 +108,15 @@ impl Hands {
                 let day = b.read_i64().ok().and_then(|_| b.read_i64().ok());
                 self.day_time = day.or(self.day_time);
                 day.map(drop)
+            }
+            ids::CB_GAME_EVENT => {
+                let (event, _) = (b.read_u8().ok(), b.read_f32().ok());
+                match event {
+                    Some(1) => self.raining = true,
+                    Some(2) => self.raining = false,
+                    _ => {}
+                }
+                Some(())
             }
             ids::CB_TAKE_ITEM_ENTITY => self.on_take(b),
             other => {
