@@ -84,6 +84,10 @@ impl StrongBody for Fake {
         assert!(never_dug(n).is_none(), "dug {n} at {at:?}");
         self.dug.push(at);
         self.edits.insert(at, "air");
+        if n.ends_with("_door") {
+            // both halves of a door go together
+            self.edits.insert(BlockPos::new(at.x, at.y + 1, at.z), "air");
+        }
         Ok(())
     }
     fn craft_eyes(&mut self, times: i32) -> Result<i32> {
