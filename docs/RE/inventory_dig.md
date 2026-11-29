@@ -73,6 +73,16 @@ sneaks with an item in hand, so the bot sneaks when it places against one.
 32 ticks later if the same stack stays selected; nothing else needs to be sent. Hunger arrives
 in `set_health` (health f32, food VarInt, saturation f32). Eating needs food below 20.
 
+## What the bot refuses (`act/safety.rs`)
+* Digging: a fall of more than 3, a fall into water or lava or onto fire, magma or cactus or into
+  an unloaded chunk, a block touching lava, a falling block over its head, no face in sight.
+  Checked before the start and on every tick of the dig.
+* Gathering: only natural blocks; nothing in `Hands::protected` or placed by the bot
+  (`Hands::placed`), nothing within one block of a crafted block, nothing carrying sand or gravel,
+  nothing touching a liquid.
+* Smelting: after a failure or a timeout (`Hands::smelt_limit`) the input, the output and the bot's
+  own fuel are taken back; a full inventory is an error before and after.
+
 ## Using the layer (`survival::act::Hands`)
 Every call blocks until the server confirmed the result, and returns an error otherwise.
 
