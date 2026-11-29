@@ -460,3 +460,43 @@ placement. The restock rule of d75a85b ran live only once, in the second factory
 5. Safety: gather beside a plank wall, under gravel, over water and lava; smelt with a furnace
    that cannot finish; a full inventory.
 6. One tiny blueprint end to end (gather with `act`, then survival-build): never run.
+
+
+## Update 2026-11-29: Nether stage 2, all CI-only (nothing below was run against a server)
+
+Supersedes the "Not done" list of the first Nether update above. New in `survival/nether/`:
+* No-diamond route: `cast_frame::plan_frame_cast` casts all ten frame blocks in place on a solid temporary platform that
+  rises one layer at a time, with a railed staircase down; `run_frame::cast_frame` runs it and `light_cast_frame` lights.
+* `refill.rs`: bucket refilling with a book of known sources; a scooped lava source is never planned again.
+* `travel.rs` (safe multi-leg walking), `search.rs` (lava pools, fortresses, bounded exploration).
+* `hook.rs` (`NetherStage`) is the only interface offered to the pipeline; `travel::Guard` is the per-step callback for
+  eating, fighting or stopping. Nothing in `survival/run`, `build` or `combat` calls it yet.
+* `build-bot nether portal|cast --dry-run`, `trip`, `hints <seed>`; live commands need `--live-untested`.
+* `webui_build`: the resume session reuses the port-0 listener instead of binding the address a second time.
+
+What CI cannot show: movement physics (jumps on the platform), server reach and ray tests, fluid flow (the synthetic
+body neither spreads the poured water nor lets lava flow into a scooped hole), real pickup of dug blocks, chunk loading.
+Known risks: the poured water starts spreading after 5 ticks and may push the bot before it is scooped back; the
+casting walls above the water are not closed; the plan counts every temporary block as new (a few hundred cobblestone),
+because dug blocks are not picked up on purpose; an interrupted cast is not resumable.
+
+Live steps (disposable 1.21.1 flat server as in the first update, never the owner's server; peaceful):
+1. Offline first: `build-bot nether cast --dry-run --steps`.
+2. Make a lava pool 15 to 25 blocks from spawn, its surface level with the ground, at least 4 x 6 sources.
+   Give NetherBot: `cobblestone 640` (ten stacks), `bucket`, `water_bucket`, `flint_and_steel`.
+3. `build-bot nether cast 127.0.0.1:25599 --live-untested`. Watch: water push after each pour, the water fully gone
+   before the next step, jumps onto new layers, trips to the lake and back, side clicks, the teardown, no fall damage
+   (`data get entity NetherBot Health`), ten obsidian, a lit portal. Stop at the first deviation and keep the log.
+4. In the Nether: `build-bot nether search <addr> --live-untested`; compare with `/locate structure fortress` and with
+   `build-bot nether hints <seed>` using that test world's own seed.
+5. Travel, bridging, gathering and `hook.rs` have no command yet; they need a harness before any live use.
+
+What the Nether needs from `survival/combat` (not edited here; to be offered through `travel::Guard`):
+* Ghasts: deflect or take cover from fireballs; never keep bridging while one has line of sight (knockback, burnt
+  netherrack). Report "unsafe to bridge" to the caller.
+* Blazes: fight from cover, fire damage, blaze rod pickup near spawners and lava.
+* Piglins: wear or keep gold armour, never open or break their chests and gold near them; brutes always attack.
+* Zombified piglins: never hit one (it angers the group). Same allowlist rule as for players for area attacks.
+* Hoglins, magma cubes, wither skeletons: knockback near ledges and lava; retreat targets must pass
+  `nether::hazard::safe_stand`.
+* All fights: movement must not step onto cells that fail `safe_stand`.

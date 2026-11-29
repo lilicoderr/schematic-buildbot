@@ -59,11 +59,11 @@ pub fn light(body: &mut dyn NetherBody, f: &Frame, base: BlockPos) -> Result<()>
     Ok(())
 }
 
-/// Fill an empty bucket at a planned lava source.
-pub fn scoop(body: &mut dyn NetherBody, s: &Scoop) -> Result<()> {
+/// Fill an empty bucket at a planned source of `fluid`.
+pub fn scoop(body: &mut dyn NetherBody, s: &Scoop, fluid: &str) -> Result<()> {
     go_to(body, s.stand)?;
-    if !safe_stand(&*body, s.stand) || body.fluid_level(s.source) != Some(0) {
-        return fail("the lava changed since it was planned");
+    if !safe_stand(&*body, s.stand) || !is(&*body, s.source, fluid) || body.fluid_level(s.source) != Some(0) {
+        return fail("the source changed since it was planned");
     }
     body.use_bucket("bucket", s.aim)
 }
