@@ -64,23 +64,47 @@ impl<B: Body> Run<B> {
     ) -> Res<()> {
         self.have_ready(&woods.names(input), count)?;
         self.have_ready(&woods.names(fuel), fuel_count)?;
-        let pick = |run: &Self, wanted: &str, need: u32| {
-            let names = woods.names(wanted);
-            names.into_iter().find(|n| run.body.count(n) >= need)
-        };
         let mut left = count;
         while left > 0 {
             self.upkeep()?;
-            let batch = left.min(64);
-            let burn = (u64::from(fuel_count) * u64::from(batch)).div_ceil(u64::from(count)) as u32;
-            let (Some(input), Some(fuel)) = (pick(self, input, batch), pick(self, fuel, burn)) else {
+            let mut batch = left.min(64);
+            let burn = |b: u32| (u64::from(fuel_count) * u64::from(b)).div_ceil(u64::from(count)) as u32;
+            let input_name = woods.names(input).into_iter().find(|n| self.body.count(n) >= batch);
+            // the fuel may be spread over several woods: burn the one there is most of, in
+            // as big a batch as it lasts for
+            let fuel_name = woods.names(fuel).into_iter().max_by_key(|n| self.body.count(n));
+            let (Some(input), Some(fuel)) = (input_name, fuel_name) else {
                 return soft(format!("not enough {input} or {fuel} to smelt {item}"));
             };
+            batch = fuel_batch(self.body.count(&fuel), count, fuel_count, batch);
+            if batch == 0 {
+                return soft(format!("not enough {input} or {fuel} to smelt {item}"));
+            }
+            let burn = burn(batch);
             let at = self.station("furnace")?;
             let job = SmeltJob { input, output: item.to_string(), count: batch, fuel, fuel_count: burn };
             self.body.smelt(at, &job)?;
             left -= batch;
         }
         Ok(())
+    }
+}
+
+/// How many of `batch` items `have` fuel gets through, when `fuel_count` fuel goes for `count`.
+pub(super) fn fuel_batch(have: u32, count: u32, fuel_count: u32, batch: u32) -> u32 {
+    let burn = |b: u64| (u64::from(fuel_count) * b).div_ceil(u64::from(count));
+    (1..=u64::from(batch)).rev().find(|&b| burn(b) <= u64::from(have)).map_or(0, |b| b as u32)
+}
+
+#[cfg(test)]
+mod fuel_tests {
+    use super::fuel_batch;
+
+    #[test]
+    fn a_smaller_batch_is_smelted_when_one_wood_does_not_last() {
+        // 26 ingots want 18 logs; one kind has 9: 13 ingots
+        assert_eq!(fuel_batch(9, 26, 18, 26), 13);
+        assert_eq!(fuel_batch(18, 26, 18, 26), 26);
+        assert_eq!(fuel_batch(0, 26, 18, 26), 0);
     }
 }
