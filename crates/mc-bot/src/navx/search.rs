@@ -33,23 +33,28 @@ fn unwind(came: &HashMap<Key, Move>, start: Cell, mut at: Key) -> Vec<Move> {
 /// A* from `start` to `goal`. When the node budget runs out the path to the expanded cell that
 /// looked closest to the goal is returned with `complete == false` (the caller walks it, then plans again).
 pub fn plan(g: &dyn Grid, cfg: &Cfg, start: Cell, goal: &Goal) -> Plan {
+    plan_with(g, cfg, start, &|c| goal.reached(c), &|c| goal.h(c))
+}
+
+/// [`plan`] with the goal given as closures: `reached` and an admissible heuristic `h` (0 = nearest match).
+pub fn plan_with(g: &dyn Grid, cfg: &Cfg, start: Cell, reached: &dyn Fn(Cell) -> bool, h: &dyn Fn(Cell) -> u32) -> Plan {
     let s0: Key = (start, false);
     let mut best: HashMap<Key, u32> = HashMap::from([(s0, 0)]);
     let mut came: HashMap<Key, Move> = HashMap::new();
-    let mut open = BinaryHeap::from([Reverse((goal.h(start), 0u32, s0))]);
+    let mut open = BinaryHeap::from([Reverse((h(start), 0u32, s0))]);
     let mut expanded = 0;
-    let mut closest = (goal.h(start), 0u32, s0);
+    let mut closest = (h(start), 0u32, s0);
     while let Some(Reverse((_, cost, key))) = open.pop() {
         let cur = key.0;
         if cost > best[&key] {
             continue;
         }
-        if goal.reached(cur) {
+        if reached(cur) {
             return Plan { moves: unwind(&came, start, key), complete: true, cost, expanded };
         }
-        let h = goal.h(cur);
-        if (h, cost) < (closest.0, closest.1) {
-            closest = (h, cost, key);
+        let hc = h(cur);
+        if (hc, cost) < (closest.0, closest.1) {
+            closest = (hc, cost, key);
         }
         expanded += 1;
         if expanded > cfg.max_nodes {
@@ -61,7 +66,7 @@ pub fn plan(g: &dyn Grid, cfg: &Cfg, start: Cell, goal: &Goal) -> Plan {
             if best.get(&k).is_none_or(|&old| ng < old) {
                 best.insert(k, ng);
                 came.insert(k, m);
-                open.push(Reverse((ng + goal.h(m.to), ng, k)));
+                open.push(Reverse((ng + h(m.to), ng, k)));
             }
         }
     }

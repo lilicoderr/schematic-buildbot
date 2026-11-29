@@ -279,3 +279,23 @@ fn flag_parsing() {
     assert!(!flag_from(Some("0")));
     assert!(!flag_from(Some("off")));
 }
+
+#[test]
+fn far_goal_makes_progress_segment_by_segment() {
+    let g = TestGrid::new();
+    let mut c = cfg();
+    c.max_nodes = 40;
+    let s = (0, 1, 0);
+    let goal = Goal::Block((200, 1, 0));
+    let mut at = s;
+    for _ in 0..60 {
+        let p = plan(&g, &c, at, &goal);
+        let r = ground_prefix(&g, at, &p);
+        assert!(r.len() > 1, "every segment moves");
+        at = *r.last().unwrap();
+        if goal.reached(at) {
+            break;
+        }
+    }
+    assert_eq!(at, (200, 1, 0));
+}

@@ -14,6 +14,7 @@ pub mod entities;
 pub mod error;
 pub mod gather;
 pub mod hotbar;
+pub mod navgrid;
 pub mod ids;
 pub mod inventory;
 pub mod pickup;
