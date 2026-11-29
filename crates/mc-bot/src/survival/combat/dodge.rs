@@ -7,8 +7,9 @@ use super::mobs::{BOW_DRAW_TICKS, SHIELD_WARMUP_TICKS};
 pub const ARROW_SPEED: f64 = 1.6;
 /// The shield goes up this many ticks before the landing: its warm-up plus a little slack.
 pub const RAISE_LEAD: i32 = SHIELD_WARMUP_TICKS + 3;
-/// Ticks the shield stays up after the landing, for the next arrow.
-pub const HOLD_AFTER: i32 = 6;
+/// Ticks the shield stays up after the landing: none. It drops at once unless the next arrow
+/// is predicted within the raise delay (then it is simply not lowered).
+pub const HOLD_AFTER: i32 = 0;
 /// Ticks of sideways walking that clear the arrow's line (about a block).
 pub const DODGE_TICKS: i32 = 5;
 

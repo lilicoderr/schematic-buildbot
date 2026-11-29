@@ -246,6 +246,30 @@ fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
     Some(Decision::Block { face, path: Vec::new() })
 }
 
+/// Out of the way of arrows (dodge_move.rs), unless something else has the bot's attention: a
+/// melee mob close, a swelling creeper, a shelter or an escape in progress.
+fn dodge(v: &View, mem: &mut Memory) -> Option<Decision> {
+    let busy = v.mobs.iter().any(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 4.0) || v.bow.in_hand || v.bow.drawn > 0;
+    if busy || mem.shelter_cell.is_some() || mem.escaping || mem.window.is_some() || v.eating > 0 {
+        return None;
+    }
+    let near = archers_on(v, v.feet).first().map(|a| a.pos);
+    // a drawing archer too close to be walked out of (and too far to be reached before it looses)
+    // is backed away from: an arrow at point-blank range cannot be dodged
+    if !v.me.shield || !mem.dodge_first.0 {
+        if let Some(a) = archers_on(v, v.feet).into_iter().filter(|a| a.drawing).find(|a| {
+            let d = v.feet.horiz_dist(a.pos);
+            d < 7.0 && (d - 3.0) / 0.21 > f64::from(BOW_DRAW_TICKS - a.draw_ticks - 1)
+        }) {
+            let (dx, dz) = (v.feet.x - a.pos.x, v.feet.z - a.pos.z);
+            let l = dx.hypot(dz).max(1e-9);
+            return Some(Decision::Dodge { walk: (dx / l * 0.28, dz / l * 0.28), jump: false, face: Some(Vec3::new(a.pos.x, a.pos.y + 1.6, a.pos.z)) });
+        }
+    }
+    let s = super::dodge_move::step(v, mem, near)?;
+    Some(Decision::Dodge { walk: s.walk, jump: s.jump, face: near.map(|p| Vec3::new(p.x, p.y + 1.6, p.z)) })
+}
+
 pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     if v.eating > 0 {
         return super::block_tactics::meal(v);
@@ -255,6 +279,10 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         *mem = Memory::default();
         return super::special::decide_special(v).unwrap_or(Decision::Done);
     };
+    if let Some(d) = dodge(v, mem) {
+        mem.spot = None;
+        return d;
+    }
     if let Some(d) = super::ring::step(v, mem, &targets) {
         mem.spot = None;
         return d;

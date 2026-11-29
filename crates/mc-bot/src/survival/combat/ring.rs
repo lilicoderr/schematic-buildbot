@@ -49,6 +49,16 @@ pub fn incoming_within(v: &View, reach: f64) -> Vec<Incoming> {
     out
 }
 
+/// Ticks the shield stays up after a landing: none for arrows (it drops at once), a few for the
+/// volleys of blazes and ghasts, which follow one another closer than the raise delay.
+fn hold_after(v: &View) -> i32 {
+    if v.projectiles.iter().any(|p| p.kind == super::projectile::Kind::Fireball) {
+        6
+    } else {
+        HOLD_AFTER
+    }
+}
+
 fn bearing(feet: Vec3, p: Vec3) -> (f64, f64) {
     let (dx, dz) = (p.x - feet.x, p.z - feet.z);
     let l = dx.hypot(dz).max(1e-9);
@@ -88,7 +98,7 @@ pub fn step(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision
     mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
     let list = incoming_within(v, if mem.arrow_hold > 0 { BLOCK_REACH } else { WALK_REACH });
     if let Some(i) = list.first().filter(|i| i.arrives <= RAISE_LEAD) {
-        mem.arrow_hold = mem.arrow_hold.max((i.arrives.max(0) + HOLD_AFTER) as u32);
+        mem.arrow_hold = mem.arrow_hold.max((i.arrives.max(0) + hold_after(v)) as u32);
     }
     if mem.arrow_hold > 0 {
         let face = face_for(v, mem, &list).or_else(|| mem.focus.map(|f| Vec3::new(f.x, f.y + 1.0, f.z))).unwrap_or_else(|| nearest.center());
@@ -121,7 +131,7 @@ pub fn cover(v: &View, mem: &mut Memory) -> Option<Decision> {
     mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
     let list = incoming_within(v, if mem.arrow_hold > 0 { BLOCK_REACH } else { WALK_REACH });
     if let Some(i) = list.first().filter(|i| i.arrives <= RAISE_LEAD) {
-        mem.arrow_hold = mem.arrow_hold.max((i.arrives.max(0) + HOLD_AFTER) as u32);
+        mem.arrow_hold = mem.arrow_hold.max((i.arrives.max(0) + hold_after(v)) as u32);
     }
     if mem.arrow_hold == 0 {
         return None;

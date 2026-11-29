@@ -56,6 +56,9 @@ pub enum Decision {
     Block { face: Vec3, path: Vec<Cell> },
     /// Walk along `path`, looking at `face` if given.
     Move { path: Vec<Cell>, face: Option<Vec3>, sprint: bool, why: Why },
+    /// Out of an arrow's line: step `walk` (blocks, at most a sprint step) at once, jumping if
+    /// asked, looking at `face` (dodge_move.rs).
+    Dodge { walk: (f64, f64), jump: bool, face: Option<Vec3> },
     /// Aim `yaw`/`pitch` (degrees) with the bow; keep drawing, or let go when `release`.
     Shoot { yaw: f32, pitch: f32, release: bool },
     /// Stand and watch `face`.
@@ -124,6 +127,9 @@ pub struct Memory {
     pub arrow: Option<(i32, Vec3)>,
     /// The archer the shield last faced, kept so that the facing does not flip between two.
     pub focus: Option<Vec3>,
+    /// The dodge in progress, and whether a dodge is preferred to the shield (dodge_move.rs).
+    pub dodge: Option<super::dodge_move::Move>,
+    pub dodge_first: super::dodge_move::DodgeFirst,
     /// Plan B state (planb.rs).
     pub planb: super::planb::PlanMem,
 }
