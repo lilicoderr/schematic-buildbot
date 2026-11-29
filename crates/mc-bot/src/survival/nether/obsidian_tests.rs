@@ -4,6 +4,7 @@ use super::frame::{Axis, Frame};
 use super::lava::SPREAD_OVERWORLD;
 use super::obsidian::*;
 use super::world::synth::Synth;
+use super::body::NetherBody;
 use super::world::View;
 use crate::world::BlockPos;
 
@@ -133,4 +134,21 @@ fn the_wanted_list_follows_the_route() {
     assert_eq!(cast.get("flint_and_steel"), Some(&1));
     assert!(cast.contains_key("water_bucket") && cast.contains_key("bucket"));
     assert_eq!(wanted_for(Route::Carry).get("obsidian"), Some(&10));
+}
+
+#[test]
+fn the_stage_builds_and_lights_a_portal_from_carried_obsidian() {
+    use super::tests_build::Fake;
+    let items = [("obsidian", 10), ("cobblestone", 12), ("flint_and_steel", 1)];
+    let mut body = Fake::new(Synth::flat("stone"), (0, 64, 0), &items);
+    super::obsidian_run::ready(&mut body).unwrap();
+    assert_eq!(body.count("obsidian"), 0);
+    assert!(body.find(&["nether_portal"], 1).len() == 1);
+}
+
+#[test]
+fn the_stage_gives_up_with_nothing_to_work_with() {
+    use super::tests_build::Fake;
+    let mut body = Fake::new(Synth::flat("stone"), (0, 64, 0), &[]);
+    assert!(super::obsidian_run::ready(&mut body).is_err());
 }

@@ -18,6 +18,7 @@ pub mod live_guard;
 pub mod materials;
 pub mod memory;
 pub mod obsidian;
+pub mod obsidian_run;
 pub mod overlay;
 pub mod policy;
 pub mod portal_build;
