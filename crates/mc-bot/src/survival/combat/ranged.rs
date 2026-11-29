@@ -176,9 +176,12 @@ mod tests {
         let mut at = eye;
         let mut best = f64::MAX;
         for _ in 0..200 {
+            for i in 1..=20 {
+                let f = f64::from(i) / 20.0;
+                best = best.min(Vec3::new(at.x + v.x * f, at.y + v.y * f, at.z + v.z * f).dist(goal));
+            }
             at = Vec3::new(at.x + v.x, at.y + v.y, at.z + v.z);
             v = Vec3::new(v.x * DRAG, v.y * DRAG - GRAVITY, v.z * DRAG);
-            best = best.min(at.dist(goal));
         }
         best
     }
