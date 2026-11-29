@@ -9,6 +9,7 @@ use crate::world::Vec3;
 /// The fountain (exit portal) stands at the world origin.
 pub const FOUNTAIN: (f64, f64) = (0.5, 0.5);
 /// Only the head takes full damage; every other part takes a quarter.
+/// Non-head parts take `d / 4 + min(1, d)` ([`part_damage`]); about a quarter.
 pub const BODY_FACTOR: f64 = 0.25;
 /// Ticks after a hit during which further hits on the same part do nothing (10, as for mobs).
 pub const IMMUNE_TICKS: i32 = 10;
@@ -47,6 +48,34 @@ pub fn phase(d: &DragonSeen, feet: Vec3) -> Phase {
     Phase::Flying
 }
 
+
+impl Phase {
+    /// EnderDragonPhase ids (wiki, "DragonPhase" NBT): 0 circling, 1 strafing, 2 landing approach,
+    /// 3 landing, 4 take-off, 5 breath, 6 scanning, 7 roar before breath, 8 charging, 9 dying,
+    /// 10 hovering. The dragon takes arrows only in flight and the sword only when it sits.
+    pub fn from_server(id: i32) -> Phase {
+        match id {
+            2 | 3 => Phase::Landing,
+            5..=7 => Phase::Perched,
+            8 => Phase::Charging,
+            _ => Phase::Flying,
+        }
+    }
+}
+
+/// Damage a part takes: the head all of it, every other part `d / 4 + min(1, d)` (wiki).
+pub fn part_damage(d: f64, head: bool) -> f64 {
+    if head {
+        d
+    } else {
+        d / 4.0 + d.min(1.0)
+    }
+}
+
+/// The server's phase when it sent one, else the motion heuristic.
+pub fn phase_of(o: &Obs, d: &DragonSeen) -> Phase {
+    o.phase.unwrap_or_else(|| phase(d, o.feet))
+}
 /// A sword swing at the head is a critical hit: falling, not on the ground, not sprinting.
 pub fn critical(vel_y: f64, on_ground: bool) -> bool {
     vel_y < -0.05 && !on_ground
@@ -77,7 +106,8 @@ pub fn strike(o: &Obs, d: &DragonSeen, charged: bool) -> EndAct {
         if !charged {
             return EndAct::Hold { face: d.head };
         }
-        return if critical(o.vel_y, o.on_ground) { EndAct::Strike { aim: d.head, critical: true } } else if o.on_ground { EndAct::Jump } else { EndAct::Hold { face: d.head } };
+        // the dragon is immune to critical hits in Java (its parts are not living entities): no jumping
+        return EndAct::Strike { aim: d.head, critical: false };
     }
     EndAct::Walk { to: striking_spot(o, d) }
 }

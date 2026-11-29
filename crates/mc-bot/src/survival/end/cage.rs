@@ -3,7 +3,7 @@
 
 use super::crystals::{Spike, SAFE_BLAST};
 use super::{endermen, EndAct, Obs};
-use crate::survival::combat::ranged::{arrow_speed, path_clear, solve, FULL_DRAW};
+use crate::survival::combat::ranged::{arrow_speed, solve, FULL_DRAW};
 use crate::survival::combat::sight::eye;
 use crate::world::{BlockPos, Vec3};
 
@@ -50,10 +50,11 @@ pub fn hole(o: &Obs, s: &Spike, from: Vec3) -> Vec<BlockPos> {
         let f = f64::from(i) / 80.0;
         let p = Vec3::new(from.x + (target.x - from.x) * f, from.y + (target.y - from.y) * f, from.z + (target.z - from.z) * f);
         let b = BlockPos::new(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-        // the arrow drops on its way and the ray has width: the cells just above and below too
-        for dy in [0, 1, -1] {
-            let c = BlockPos::new(b.x, b.y + dy, b.z);
-            if s.in_cage(c) && o.grid.kind(c).is_solid() && !v.contains(&c) {
+        // the arrow drops on its way and the ray has width, more so on a diagonal: the cells around
+        // the ray too (never the roof)
+        for (dx, dy, dz) in [(0, 0, 0), (0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1)] {
+            let c = BlockPos::new(b.x + dx, b.y + dy, b.z + dz);
+            if c.y < s.top + 3 && s.in_cage(c) && o.grid.kind(c).is_solid() && !v.contains(&c) {
                 v.push(c);
             }
         }
@@ -67,7 +68,7 @@ impl CageJob {
     }
 
     fn gone(&self, o: &Obs) -> bool {
-        !o.crystals.iter().any(|c| Spike::of(c.pos) == Some(self.spike))
+        !o.crystals.iter().any(|c| Spike::of(c.pos).is_some_and(|s| s.same_site(&self.spike)))
     }
 
     /// The crystal is gone and the bot is back on the ground.
@@ -147,7 +148,7 @@ impl CageJob {
         let (e, target) = (eye(o.feet), self.spike.centre());
         let Some(speed) = arrow_speed(FULL_DRAW) else { return EndAct::Idle };
         let Some(a) = solve(e, target, Vec3::new(0.0, 0.0, 0.0), speed) else { return EndAct::Idle };
-        if o.arrows <= 0 || !path_clear(o.grid, e, &a, speed) || o.feet.dist(target) < SAFE_BLAST {
+        if o.arrows <= 0 || !super::crystals::arc_clear(o.grid, e, &a, speed, target) || o.feet.dist(target) < SAFE_BLAST {
             return EndAct::Idle;
         }
         if endermen::any_stare(o.grid, o.feet, a.yaw, a.pitch, o.enders, o.helmet) {

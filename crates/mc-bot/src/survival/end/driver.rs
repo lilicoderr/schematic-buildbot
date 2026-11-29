@@ -25,6 +25,10 @@ pub struct Snap {
     pub vel_y: f64,
     pub on_ground: bool,
     pub helmet: bool,
+    pub phase: Option<super::dragon::Phase>,
+    pub portal: Option<Vec3>,
+    /// The bot stands in the exit portal (it has left, or is about to).
+    pub exited: bool,
     /// The weapon in hand is charged for a full hit.
     pub charged: bool,
     /// The dragon fight is over (dragon dead and the exit portal active).
@@ -33,7 +37,7 @@ pub struct Snap {
 
 /// A body with tick-level control in the End.
 pub trait EndBody {
-    fn grid(&self) -> &dyn Grid;
+    fn grid(&self) -> Box<dyn Grid + '_>;
     fn snap(&self) -> Snap;
     /// Carry out the act for this tick (packets: look, use item, swing, place, dig, move).
     fn act(&mut self, a: &EndAct) -> Result<(), Fail>;
@@ -49,12 +53,13 @@ pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
     let mut fight = Fight::new(exit);
     for _ in 0..max_ticks {
         let s = body.snap();
-        if s.dragon_dead {
+        if s.dragon_dead && (exit == Exit::Stay || s.exited) {
             return Outcome::Done;
         }
         let act = {
+            let grid = body.grid();
             let o = Obs {
-                grid: body.grid(),
+                grid: &*grid,
                 feet: s.feet,
                 health: s.health,
                 blocks: s.blocks,
@@ -69,6 +74,8 @@ pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
                 vel_y: s.vel_y,
                 on_ground: s.on_ground,
                 helmet: s.helmet,
+                phase: s.phase,
+                portal: s.portal,
             };
             fight.step(&o, s.charged)
         };
@@ -81,4 +88,10 @@ pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
         }
     }
     Outcome::Stuck("the dragon fight ran out of time".into())
+}
+
+impl<G: Grid + ?Sized> Grid for &G {
+    fn kind(&self, p: crate::world::BlockPos) -> crate::survival::combat::grid::Kind {
+        (**self).kind(p)
+    }
 }

@@ -75,15 +75,19 @@ impl Fight {
         let act = if let Some(a) = self.crystals(o) {
             a
         } else if let Some(d) = o.dragon {
-            match dragon::phase(&d, o.feet) {
+            match dragon::phase_of(o, &d) {
                 Phase::Perched => dragon::strike(o, &d, charged),
                 Phase::Charging => EndAct::Shield { face: d.pos },
                 _ => dragon::shoot_flying(o, &d),
             }
         } else if self.exit == Exit::Portal {
-            EndAct::Walk { to: Vec3::new(dragon::FOUNTAIN.0, o.feet.y, dragon::FOUNTAIN.1) }
+            exit_walk(o)
         } else {
             EndAct::Idle
+        };
+        let act = match act {
+            EndAct::Walk { to } => EndAct::Walk { to: super::route::next_step(o.grid, o.feet, to) },
+            other => other,
         };
         look_guard(o, act)
     }
@@ -97,4 +101,21 @@ fn look_guard(o: &Obs, act: EndAct) -> EndAct {
         }
     }
     act
+}
+
+/// After the dragon: step into the exit portal. Down from a tower first (never fly), then walk
+/// to the portal cell (or the fountain's foot while it is not seen), staying off the void edge.
+fn exit_walk(o: &Obs) -> EndAct {
+    let to = o.portal.unwrap_or(Vec3::new(dragon::FOUNTAIN.0, o.feet.y, dragon::FOUNTAIN.1));
+    if o.feet.horiz_dist(to) < 0.3 {
+        return EndAct::Idle;
+    }
+    // a step that would leave the island is not taken: guard the edge instead
+    let step = Vec3::new(o.feet.x + (to.x - o.feet.x).clamp(-1.0, 1.0), o.feet.y, o.feet.z + (to.z - o.feet.z).clamp(-1.0, 1.0));
+    if !void::step_ok(o.grid, step, false) && !void::void_column(o.grid, to.x.floor() as i32, o.feet.y.floor() as i32, to.z.floor() as i32) {
+        if let Some(g) = void::guard_block(o.grid, o.feet) {
+            return g;
+        }
+    }
+    EndAct::Walk { to }
 }
