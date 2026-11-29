@@ -101,7 +101,7 @@ fn zz_trace() {
             let bars: Vec<(i32, i32)> = (-45..=-43).flat_map(|x| (78..=83).map(move |y| (x, y))).filter(|&(x, y)| sim.grid.kind(crate::world::BlockPos::new(x, y, -1)).is_solid()).collect();
             log += &format!("bars {bars:?}
 ");
-            log += &format!("arrows {} {t}: {:?} feet {:.1},{:.1},{:.1} blocks {} cr {:?}\n", act, sim.feet.x, sim.feet.y, sim.feet.z, sim.blocks, sim.crystals.iter().map(|c| c.id).collect::<Vec<_>>());
+            log += &format!("arrows {} {t}: {:?} feet {:.1},{:.1},{:.1} blocks {} cr {:?}\n", sim.arrows, act, sim.feet.x, sim.feet.y, sim.feet.z, sim.blocks, sim.crystals.iter().map(|c| c.id).collect::<Vec<_>>());
         }
         sim.apply(&act);
         sim.advance();
