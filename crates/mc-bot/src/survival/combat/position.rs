@@ -1,12 +1,15 @@
 //! Routes the decision asks for: toward a target, to a fighting position, out of sight.
 
-use super::escape::{escape_path, passable};
+use super::deadend::is_dead_end;
+use super::escape::{dark, escape_path, nearest, passable};
+use super::field::ledge;
 use super::field::Flood;
 use super::mobs::{Hostile, MobKind};
 use super::sight::{hit_point, mob_sees};
-use super::spot::{allowed, choose, creeper_trap};
+use super::spot::{allowed, choose, cover, creeper_trap};
 use super::view::{Memory, View};
 use crate::nav::{cell_feet, feet_cell, Cell};
+use crate::world::Vec3;
 
 /// Decisions a chosen spot is kept for while it stays acceptable.
 const SPOT_LIFE: u32 = 60;
@@ -55,6 +58,45 @@ pub fn take_spot(v: &View, mem: &mut Memory) -> Option<Vec<Cell>> {
     mem.spot = path.last().copied();
     mem.spot_age = 0;
     Some(path)
+}
+
+/// Melee mobs this near count toward a ring around the bot, and toward a way out of it.
+const RING_RANGE: f64 = 12.0;
+const SIDE_RANGE: f64 = 20.0;
+
+/// (melee mobs within `range`, whether two of them come from sides more than about 110 degrees
+/// apart).
+fn sides(feet: Vec3, mobs: &[Hostile], range: f64) -> (usize, bool) {
+    let bearings: Vec<(f64, f64)> = mobs
+        .iter()
+        .filter(|m| matches!(m.kind(), MobKind::Zombie | MobKind::Spider) && feet.horiz_dist(m.pos) < range)
+        .map(|m| {
+            let (dx, dz) = (m.pos.x - feet.x, m.pos.z - feet.z);
+            let d = dx.hypot(dz).max(1e-9);
+            (dx / d, dz / d)
+        })
+        .collect();
+    let apart = bearings.iter().enumerate().any(|(i, a)| bearings[i + 1..].iter().any(|b| a.0 * b.0 + a.1 * b.1 < -0.35));
+    (bearings.len(), apart)
+}
+
+/// Surrounded with no wall to cover the back: standing still lets the ring close. The way to the
+/// nearest safe cell from which they all come from one side.
+pub fn break_out(v: &View) -> Option<Vec<Cell>> {
+    let from = feet_cell(v.feet);
+    let (count, apart) = sides(v.feet, v.mobs, RING_RANGE);
+    if count < 3 || !apart || cover(v.grid, from, v.mobs).0 {
+        return None;
+    }
+    let flood = Flood::run(v.grid, from, 20, &|c| passable(from, c, v.mobs));
+    let goal = flood
+        .order
+        .iter()
+        .copied()
+        .filter(|&c| !sides(cell_feet(c), v.mobs, SIDE_RANGE).1 && nearest(c, v.mobs) >= 3.0 && !ledge(v.grid, c))
+        .take(8)
+        .find(|&c| !dark(v.grid, from, c) && !is_dead_end(v.grid, c) && escape_path(v.grid, c, v.mobs).is_some());
+    goal.map(|c| flood.path(c)).filter(|p| p.len() > 1)
 }
 
 /// The nearest cell that at most one skeleton sees (preferably the nearest skeleton alone).

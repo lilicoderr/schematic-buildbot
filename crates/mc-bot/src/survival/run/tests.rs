@@ -1,0 +1,115 @@
+//! The whole loop on synthetic worlds.
+
+use super::mock::Mock;
+use super::{Body, Outcome, Run, State};
+use crate::world::BlockPos;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+/// A tree near the start: trunk of four logs with a leaf cap.
+fn tree(p: BlockPos, at: (i32, i32), species: &'static str) -> Option<&'static str> {
+    let (dx, dz) = (p.x - at.0, p.z - at.1);
+    let (log, leaves) = match species {
+        "birch" => ("birch_log", "birch_leaves"),
+        _ => ("oak_log", "oak_leaves"),
+    };
+    if dx == 0 && dz == 0 && (64..68).contains(&p.y) {
+        return Some(log);
+    }
+    (dx.abs() <= 1 && dz.abs() <= 1 && (67..69).contains(&p.y)).then_some(leaves)
+}
+
+fn ground(p: BlockPos) -> &'static str {
+    match p.y {
+        y if y >= 64 => "air",
+        63 => "grass_block",
+        60..=62 => "dirt",
+        // a lava lake and gravel the miner has to work around
+        16..=18 if (5..9).contains(&p.x) && (-20..20).contains(&p.z) => "lava",
+        30 if p.x.rem_euclid(6) == 0 => "gravel",
+        48 if p.x.rem_euclid(5) == 2 && p.z.rem_euclid(5) == 2 => "coal_ore",
+        16 | 17 if p.x.rem_euclid(5) == 3 && p.z.rem_euclid(5) == 3 => "iron_ore",
+        y if y < -5 => "bedrock",
+        _ => "stone",
+    }
+}
+
+fn oaks(p: BlockPos) -> &'static str {
+    [(6, 3), (-8, 5), (3, -12)].iter().find_map(|&t| tree(p, t, "oak")).unwrap_or_else(|| ground(p))
+}
+
+fn far_birches(p: BlockPos) -> &'static str {
+    [(75, 10), (78, 4), (80, 14)].iter().find_map(|&t| tree(p, t, "birch")).unwrap_or_else(|| ground(p))
+}
+
+fn want(item: &str, n: u32) -> BTreeMap<String, u32> {
+    BTreeMap::from([(item.to_string(), n)])
+}
+
+fn run(mock: Mock, state: State) -> Run<Mock> {
+    let mut run = Run::new(mock, state);
+    // a hard limit: a loop that does not finish fails the test instead of hanging it
+    run.deadline = Some(Instant::now() + Duration::from_secs(150));
+    run.log = Box::new(|line| println!("{line}"));
+    run
+}
+
+#[test]
+fn from_nothing_to_iron_ingots() {
+    let mut r = run(Mock::new(oaks), State::default());
+    assert_eq!(r.run(&want("iron_ingot", 3)), Outcome::Done);
+    assert!(r.body.count("iron_ingot") >= 3);
+}
+
+#[test]
+fn another_wood_far_away_serves() {
+    let mut r = run(Mock::new(far_birches), State::default());
+    assert_eq!(r.run(&want("stone_pickaxe", 1)), Outcome::Done);
+}
+
+#[test]
+fn dies_recovers_and_finishes() {
+    let mut mock = Mock::new(oaks);
+    mock.die_at_dig = Some(40);
+    let mut r = run(mock, State::default());
+    assert_eq!(r.run(&want("iron_ingot", 3)), Outcome::Done);
+    assert_eq!(r.body.deaths, 1);
+}
+
+#[test]
+fn a_lost_connection_resumes_from_the_saved_state() {
+    let mut mock = Mock::new(oaks);
+    mock.lose_at_dig = Some(30);
+    let mut r = run(mock, State::default());
+    assert!(matches!(r.run(&want("iron_ingot", 3)), Outcome::Interrupted(_)));
+    let saved = State::parse(&r.state.to_text()).unwrap();
+    let mut again = run(r.body, saved);
+    assert_eq!(again.run(&want("iron_ingot", 3)), Outcome::Done);
+}
+
+#[test]
+fn a_full_inventory_goes_into_a_chest() {
+    let mut mock = Mock::new(oaks);
+    mock.slots = 12;
+    for junk in ["poppy", "dandelion", "oxeye_daisy", "cornflower", "allium", "fern"] {
+        mock.inv.add(junk, 1, None);
+    }
+    let mut r = run(mock, State::default());
+    assert_eq!(r.run(&want("cobblestone", 30)), Outcome::Done);
+    assert!(!r.state.chests.is_empty());
+    // mining on after storing: the chest stays where it is, with what it holds
+    assert_eq!(r.run(&want("stone_pickaxe", 1)), Outcome::Done);
+    for (c, items) in r.state.chests.clone() {
+        let at = BlockPos::new(c.0, c.1, c.2);
+        assert_eq!(r.body.block(at), Some("chest"), "the chest was broken");
+        let held = r.body.chests.get(&at).cloned().unwrap_or_default();
+        assert!(items.iter().all(|(i, n)| held.get(i).copied().unwrap_or(0) == *n), "{items:?} {held:?}");
+    }
+}
+
+#[test]
+fn what_needs_a_person_is_reported() {
+    let mut r = run(Mock::new(oaks), State::default());
+    let outcome = r.run(&want("white_wool", 1));
+    assert!(matches!(outcome, Outcome::NeedsPerson(_)), "{outcome:?}");
+}

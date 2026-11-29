@@ -83,6 +83,18 @@ fn a_distant_creeper_does_not_hide_the_zombies_already_on_the_bot() {
 }
 
 #[test]
+fn a_ring_closing_in_open_ground_is_left_not_waited_for() {
+    let g = TestGrid::flat(64);
+    let mobs = [mob(1, 124, 7.5, 0.5), mob(2, 124, -6.5, 0.5), mob(3, 124, 0.5, 7.5), mob(4, 124, 0.5, -6.5)];
+    let mut v = view(&g, &mobs, true);
+    v.me = Strength { weapon_damage: 5.0, armor_points: 0, ..IRON };
+    match decide(&v, &mut Memory::default()) {
+        Decision::Move { sprint: true, why: Why::Kite, path, .. } => assert!(path.len() > 3),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn an_arrow_on_the_way_raises_the_shield_toward_the_shooter() {
     let g = TestGrid::flat(64);
     let mut s = mob(1, 91, 10.5, 0.5);

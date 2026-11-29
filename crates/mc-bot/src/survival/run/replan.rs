@@ -1,0 +1,46 @@
+//! Planning anew from what the bot has, and naming what the plan says.
+
+use super::body::Body;
+use super::ctx::Run;
+use super::runner::Outcome;
+use crate::survival::plan::{plan, Action, Inventory, SurvivalPlan};
+use std::collections::BTreeMap;
+
+impl<B: Body> Run<B> {
+    pub fn current_plan(&self, wanted: &BTreeMap<String, u32>) -> SurvivalPlan {
+        let mut have: Inventory = self.woods.as_oak(self.body.carried());
+        for (_, items) in &self.state.chests {
+            for (item, &n) in items.iter().filter(|i| *i.1 > 0) {
+                have.add(item, n, None);
+            }
+        }
+        let mut wanted = wanted.clone();
+        for s in self.stations_near() {
+            have.add(&s, 1, None);
+            // a placed station is not one of the wanted ones
+            if let Some(n) = wanted.get_mut(&s) {
+                *n += 1;
+            }
+        }
+        plan(&wanted, &have)
+    }
+}
+
+pub(super) fn kind(a: &Action) -> &'static str {
+    match a {
+        Action::Gather { .. } => "gather",
+        Action::Craft { .. } => "craft",
+        Action::Smelt { .. } => "smelt",
+        Action::Smith { .. } => "smith",
+        Action::Manual { .. } => "manual",
+    }
+}
+
+pub(super) fn leftover(plan: &SurvivalPlan) -> Outcome {
+    let mut left: Vec<String> = plan.tasks.iter()
+        .map(|t| t.action.output())
+        .map(|(item, n)| format!("{n} x {item}"))
+        .collect();
+    left.extend(plan.unobtainable.iter().map(|b| format!("{} x {} (unobtainable)", b.count, b.item)));
+    if left.is_empty() { Outcome::Done } else { Outcome::NeedsPerson(left) }
+}

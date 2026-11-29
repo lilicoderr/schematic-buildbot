@@ -1,0 +1,110 @@
+//! Following a way move by move, re-planning when the world disagrees.
+
+use super::body::{soft, Body, Fail, Res};
+use super::ctx::Run;
+use super::ground::passable;
+use super::moves::{Kind, Move};
+use super::path::{find, Limits, NEAR};
+use super::safety::{at, safe_to_dig, View};
+use crate::nav::Cell;
+use std::collections::{HashMap, HashSet};
+
+const REPLANS: usize = 12;
+
+impl<B: Body> Run<B> {
+    pub fn plan_way(
+        &self,
+        goal: &dyn Fn(Cell) -> bool,
+        estimate: &dyn Fn(Cell) -> u32,
+        banned: &HashSet<Cell>,
+        limits: Limits,
+    ) -> Option<Vec<Move>> {
+        let view = |p| self.body.block(p);
+        find(&view, &self.gear(), self.body.feet(), goal, estimate, banned, limits)
+    }
+
+    pub fn do_move(&mut self, step: &Move) -> Res<()> {
+        let rules = self.rules();
+        for &p in &step.digs {
+            let body = &self.body;
+            let view: &View = &|q| body.block(q);
+            match view(p) {
+                Some(n) if passable(n) => continue,
+                _ if !safe_to_dig(view, &rules, p) => return soft(format!("digging {p:?} is no longer safe")),
+                _ => self.body.dig(p)?,
+            }
+            self.forget_placed(p);
+        }
+        match step.kind {
+            Kind::Walk | Kind::Up | Kind::Down => self.body.step(step.to)?,
+            Kind::Bridge => {
+                let Some(item) = self.scaffold_item() else { return soft("out of blocks to bridge with") };
+                let floor = (step.to.0, step.to.1 - 1, step.to.2);
+                self.body.bridge(item, at(floor))?;
+                self.state.placed.insert(floor);
+                self.body.step(step.to)?;
+            }
+            Kind::Pillar => {
+                let Some(item) = self.scaffold_item() else { return soft("out of blocks to pillar with") };
+                let under = self.body.feet();
+                self.body.pillar(item)?;
+                self.state.placed.insert(under);
+            }
+        }
+        if self.body.feet() != step.to {
+            return soft(format!("ended at {:?} instead of {:?}", self.body.feet(), step.to));
+        }
+        Ok(())
+    }
+
+    /// Go to a cell satisfying `goal`.
+    pub fn go(&mut self, goal: &dyn Fn(&B, Cell) -> bool, estimate: &dyn Fn(Cell) -> u32) -> Res<()> {
+        let mut banned = HashSet::new();
+        let mut failures: HashMap<Cell, u32> = HashMap::new();
+        let mut last = String::from("no safe way found");
+        for _ in 0..REPLANS {
+            if goal(&self.body, self.body.feet()) {
+                return Ok(());
+            }
+            let body = &self.body;
+            let Some(way) = self.plan_way(&|c| goal(body, c), estimate, &banned, NEAR) else { return soft(last) };
+            for step in &way {
+                if self.upkeep()? {
+                    break;
+                }
+                match self.do_move(step) {
+                    Ok(()) => {}
+                    Err(Fail::Soft(why)) => {
+                        last = why;
+                        let n = failures.entry(step.to).or_default();
+                        *n += 1;
+                        if *n >= 2 {
+                            banned.insert(step.to);
+                        }
+                        self.body.rest(300)?;
+                        break;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if goal(&self.body, self.body.feet()) {
+            return Ok(());
+        }
+        soft(format!("gave up walking: {last}"))
+    }
+
+    /// Get within `near` blocks (horizontally) of (x, z), in legs of the loaded area.
+    pub fn travel_to(&mut self, x: i32, z: i32, near: i32) -> Res<()> {
+        let dist = move |c: Cell| (c.0 - x).abs() + (c.2 - z).abs();
+        for _ in 0..64 {
+            let now = dist(self.body.feet());
+            if now <= near {
+                return Ok(());
+            }
+            let leg = (now - 24).max(near);
+            self.go(&|_, c| dist(c) <= leg, &|c| dist(c) as u32 * 10)?;
+        }
+        soft("the destination stays out of reach")
+    }
+}

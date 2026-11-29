@@ -1,0 +1,104 @@
+//! One gather task: pick up, mine the cheapest source in sight, otherwise look further.
+
+use super::body::{soft, Body, Fail, Res};
+use super::ctx::Run;
+use super::explore::{mining_level, Explorer};
+use crate::survival::plan::data::Data;
+use crate::survival::plan::tools::can_harvest;
+use std::collections::HashSet;
+
+/// Explore rounds without one more item before the task is given up.
+const PATIENCE: u32 = 120;
+/// Rounds one gather task may take at all; the runner then plans again or gives up.
+const MAX_ROUNDS: u32 = 1500;
+pub(super) const DROPS: f64 = 7.0;
+/// A chest is arranged while there is still room to gather its wood.
+const FULL_AT: usize = 4;
+
+#[derive(Debug, Clone)]
+pub struct Quarry<'a> {
+    /// The names that count toward the goal (and are picked up).
+    pub items: Vec<&'a str>,
+    pub blocks: Vec<&'a str>,
+    /// Stop once this many are carried.
+    pub total: u32,
+    /// The blocks drop nothing without the right tool.
+    pub needs_tool: bool,
+}
+
+impl<B: Body> Run<B> {
+    fn tally(&self, quarry: &Quarry) -> u32 {
+        quarry.items.iter().map(|i| self.body.count(i)).sum()
+    }
+
+    /// Whether a carried tool (or the bare hand) gets drops from one of the blocks.
+    fn equipped_for(&self, blocks: &[&str]) -> bool {
+        let tools = self.body.carried().tools;
+        blocks.iter().any(|b| {
+            let Some(facts) = Data::get().blocks.get(*b) else { return true };
+            can_harvest(b, facts, None) || tools.iter().any(|t| can_harvest(b, facts, Some(&t.0)))
+        })
+    }
+
+    pub fn gather(&mut self, quarry: &Quarry, explorer: &mut Explorer) -> Res<()> {
+        let mut banned = HashSet::new();
+        let mut idle = 0;
+        let mut misses = 0;
+        let mut best = self.tally(quarry);
+        let item = quarry.items.first().copied().unwrap_or("?");
+        for round in 0.. {
+            if self.tally(quarry) >= quarry.total {
+                break;
+            }
+            if round >= MAX_ROUNDS {
+                return soft(format!("gathering {item} took too many rounds"));
+            }
+            self.upkeep()?;
+            if self.body.free_slots() <= if self.squeeze { 0 } else { FULL_AT } {
+                return soft("inventory full");
+            }
+            if quarry.needs_tool && !self.equipped_for(&quarry.blocks) {
+                return soft("the tool is gone");
+            }
+            match self.body.collect(&quarry.items, DROPS) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+            let have = self.tally(quarry);
+            if have > best {
+                (best, idle, misses) = (have, 0, 0);
+                if have >= quarry.total {
+                    break;
+                }
+            }
+            idle += 1;
+            if idle > PATIENCE {
+                return soft(format!("no more {item} to be had ({have}/{})", quarry.total));
+            }
+            match if misses < 6 { self.mine_one(quarry, &mut banned) } else { Ok(false) } {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(Fail::Soft(why)) => {
+                    misses += 1;
+                    self.say(format!("{item}: {why}"));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+            misses = 0;
+            match quarry.blocks.iter().find_map(|b| mining_level(b)) {
+                Some(level) => match self.explore_underground(explorer, level) {
+                    Err(Fail::Soft(_)) => self.explore_surface(explorer)?,
+                    other => other?,
+                },
+                None => {
+                    let wood = quarry.blocks.iter().any(|b| b.ends_with("_log"));
+                    if !(wood && self.follow_wood_hint(explorer)?) {
+                        self.explore_surface(explorer)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

@@ -68,4 +68,6 @@ pub struct Memory {
     pub fleeing: bool,
     /// Decisions spent breaking archers' sight since the last swing.
     pub cover_ticks: u32,
+    /// Decisions spent getting out of a ring since the last swing.
+    pub ring_ticks: u32,
 }

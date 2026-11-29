@@ -3,7 +3,7 @@
 use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind};
-use super::position::{approach, cover_from_archers, take_spot};
+use super::position::{approach, break_out, cover_from_archers, take_spot};
 use super::sight::{hit_point, mob_sees};
 use super::spot::{backed, choose};
 use super::survive::{archers_on, blast, eat, flee};
@@ -20,6 +20,8 @@ const CREEPER_CLOSE: f64 = 6.0;
 const CROWD_CLOSE: f64 = 4.0;
 /// Decisions of taking cover before the bot goes after the archers anyway.
 const COVER_PATIENCE: u32 = 80;
+/// The same for running out of a ring: after this, they are fought where they are.
+const RING_PATIENCE: u32 = 100;
 
 /// The mobs of the fight, most urgent first.
 pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
@@ -124,7 +126,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         return d;
     }
     if let Some(d) = strike(v, &targets) {
-        mem.cover_ticks = 0;
+        (mem.cover_ticks, mem.ring_ticks) = (0, 0);
         return d;
     }
     if let Some(d) = archery(v, mem) {
@@ -139,6 +141,13 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     let crowd = targets.iter().filter(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 12.0).count();
     let careful = estimate(v.me, v.mobs, v.feet) == Verdict::Careful;
     let defend = crowd >= 2 || (careful && crowd >= 1);
+    if defend && mem.ring_ticks < RING_PATIENCE {
+        if let Some(path) = break_out(v) {
+            mem.spot = None;
+            mem.ring_ticks += 1;
+            return Decision::Move { path, face: None, sprint: true, why: Why::Kite };
+        }
+    }
     // too close with the weapon still charging: shield up, or step back without one
     if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, 0.9)) {
         if v.me.shield {

@@ -89,6 +89,14 @@ const RING: &[(i32, f64, f64)] = &[
     (ZOMBIE, 6.5, 6.5), (ZOMBIE, -5.5, 6.5), (ZOMBIE, 6.5, -5.5), (ZOMBIE, -5.5, -5.5),
 ];
 
+/// The live arena in which stone gear died by waiting for the ring to close.
+#[test]
+fn four_zombies_from_four_sides() {
+    const MOBS: &[(i32, f64, f64)] = &[(ZOMBIE, 9.5, 0.5), (ZOMBIE, -8.5, 0.5), (ZOMBIE, 0.5, 9.5), (ZOMBIE, 0.5, -8.5)];
+    won("4 sides iron", open(IRON, MOBS));
+    survived("4 sides stone", open(STONE, MOBS));
+}
+
 #[test]
 fn surrounded_in_open_ground() {
     // eight at once: alive by running or by walling itself in

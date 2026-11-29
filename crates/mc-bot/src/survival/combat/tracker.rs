@@ -56,9 +56,11 @@ impl Tracker {
         match id {
             wire::CB_ADD_ENTITY => {
                 let (eid, type_id, pos) = wire::add_entity(b)?;
-                // a reused id must never keep the old entity's right to be attacked
+                // a reused id (a proxy switching servers, say) must never inherit what the old
+                // entity was: a player must not become a target through a stale mob
                 self.mobs.remove(&eid);
                 self.others.remove(&eid);
+                self.loosed.remove(&eid);
                 match Hostile::new(eid, type_id, pos) {
                     Some(m) => drop(self.mobs.insert(eid, m)),
                     None if !LIFELESS.contains(&type_id) => drop(self.others.insert(eid, pos)),
@@ -167,6 +169,21 @@ mod tests {
             b.write_f64(v);
         }
         t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+    }
+
+    #[test]
+    fn a_player_reusing_a_mob_id_is_not_a_target() {
+        use crate::survival::combat::mobs::PLAYER_TYPE;
+        let mut t = Tracker::default();
+        add(&mut t, 9, 124);
+        add(&mut t, 9, PLAYER_TYPE);
+        assert!(t.mob(9).is_none() && t.mobs().is_empty());
+        assert_eq!(t.bystanders().len(), 1);
+        // and back: the player's old position must not linger as a bystander
+        add(&mut t, 9, 23);
+        assert!(t.mob(9).is_some() && t.bystanders().is_empty());
+        add(&mut t, 9, ARROW_TYPE);
+        assert!(t.mob(9).is_none() && t.bystanders().is_empty());
     }
 
     #[test]
