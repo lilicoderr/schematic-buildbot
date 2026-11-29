@@ -126,7 +126,15 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
             });
         }
     }
-    None
+    // the shield is lowered only to strike; a charged weapon may dash the last blocks unshielded
+    // while no arrow is flying and the next one is still far from loosed
+    let flying = !first.drawing && mem.arrow_hold > 0;
+    let dash = v.charged() && v.feet.dist(first.pos) < 4.5 && !flying && !(first.drawing && first.draw_ticks > BOW_DRAW_TICKS - 8);
+    let incoming = archers.len() >= 2 && (archers.iter().any(|a| a.drawing) || mem.arrow_hold > 0);
+    if !v.me.shield || !incoming || dash {
+        return None;
+    }
+    Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
 }
 
 /// A free, safe cell beside the bot, across the line to `from`.
@@ -164,9 +172,14 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>, Option<crat
     let side = from.and_then(|p| side_step(v, p));
     let arrows: Vec<Arrow> = list.iter().map(|l| l.0).collect();
     let mut verdict = dodge_or_block(&arrows, side.is_some(), v.me.shield);
-    // several archers cannot be timed one by one: the shield is up from the first draw
-    if v.me.shield && !arrows.is_empty() && archers_on(v, v.feet).len() >= 2 {
-        verdict = Evade::Block;
+    // several archers cannot be timed one by one: the shield is up from the first draw, and
+    // `archery` closes in behind it
+    let archers = archers_on(v, v.feet);
+    if archers.len() >= 2 {
+        verdict = Evade::Wait;
+        if let Some(a) = archers.iter().find(|a| a.drawing) {
+            mem.arrow_hold = mem.arrow_hold.max((flight_ticks(v.feet.dist(a.pos)) + HOLD_AFTER) as u32);
+        }
     }
     if verdict == Evade::Block {
         let hold = (arrows[0].arrival.max(0) + HOLD_AFTER) as u32;
@@ -177,6 +190,9 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>, Option<crat
 
 /// Out of the arrow's line, or the shield up just before it lands and a little after.
 fn evade(v: &View, mem: &Memory, verdict: Evade, from: Option<Vec3>, side: Option<crate::nav::Cell>) -> Option<Decision> {
+    if archers_on(v, v.feet).len() >= 2 {
+        return None;
+    }
     let from = from.or_else(|| archers_on(v, v.feet).first().map(|a| a.pos))?;
     let face = Vec3::new(from.x, from.y + 1.0, from.z);
     match verdict {
