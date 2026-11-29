@@ -147,13 +147,13 @@ fn hides_before_healing() {
     assert!(r.ate >= 1, "never healed: {r:?}");
 }
 
-/// Two archers from both sides in the open: one or two blocks cut their fire.
+/// A wounded bot between two archers in the open: one or two blocks cut their fire.
 #[test]
 fn places_a_wall_against_two_skeletons() {
     let mut deaths = 0;
     let mut placed = 0;
     for (a, b) in [(12.5, -12.5), (14.5, -10.5), (10.5, -14.5), (13.5, -13.5)] {
-        let r = run("2 skeletons wall", move || Sim::new(TestGrid::flat(64), STONE, (0.5, 0.5), &[(SKELETON, a, 0.5), (SKELETON, b, 0.5)]));
+        let r = run("2 skeletons wall", move || Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, a, 0.5), (SKELETON, b, 0.5)]));
         deaths += u32::from(r.end == End::Died);
         placed += r.placed;
     }

@@ -159,11 +159,9 @@ pub fn wall_up(v: &View, mem: &mut Memory) -> Option<Decision> {
     Some(Decision::Place { at })
 }
 
-/// In a fight: wall up when two archers or a wounded bot are under fire.
+/// In a fight: a wounded bot under archer fire puts up a wall.
 pub fn fire_cover(v: &View, mem: &mut Memory) -> Option<Decision> {
-    let archers = archers_on(v, v.feet);
-    archers.first()?;
-    if archers.len() >= 2 || v.me.health < 12.0 {
+    if v.me.health < 12.0 {
         return wall_up(v, mem);
     }
     None
