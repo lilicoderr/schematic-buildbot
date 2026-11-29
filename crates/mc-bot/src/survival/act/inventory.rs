@@ -78,6 +78,10 @@ impl Inventory {
             slots.push(read_stack(b)?);
         }
         let carried = read_stack(b)?;
+        // the player window has a fixed size that the rest of the bot indexes into
+        if id == 0 && slots.len() != PLAYER_SLOTS {
+            return None;
+        }
         self.state_id = state;
         self.carried = carried;
         self.cursor_reports += 1;
