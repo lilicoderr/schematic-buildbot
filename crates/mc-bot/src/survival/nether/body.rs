@@ -35,6 +35,11 @@ pub trait NetherBody: View {
     fn find(&self, names: &[&str], limit: usize) -> Vec<BlockPos>;
     /// Cells nobody may gather: the caller's protect list and the bot's own blocks.
     fn is_protected(&self, at: BlockPos) -> bool;
+    /// The name the gathering rules judge: like `block`, but leaves a player placed are
+    /// reported as [`crate::survival::run::protect::PLAYER_LEAVES`].
+    fn natural_name(&self, at: BlockPos) -> Option<&'static str> {
+        self.block(at)
+    }
     /// Where dropped stacks of `item` lie nearby.
     fn drops(&self, item: &str) -> Vec<Vec3>;
 }
@@ -148,6 +153,10 @@ impl NetherBody for Hands {
 
     fn is_protected(&self, at: BlockPos) -> bool {
         self.protected.contains(&at) || self.placed.contains(&at)
+    }
+
+    fn natural_name(&self, at: BlockPos) -> Option<&'static str> {
+        crate::survival::run::body::Body::block(self, at)
     }
 
     fn drops(&self, item: &str) -> Vec<Vec3> {

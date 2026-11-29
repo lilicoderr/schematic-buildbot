@@ -3,7 +3,7 @@
 
 use super::body::NetherBody;
 use super::bridge::{protected, BridgeStep};
-use super::frame::{inspect, Frame};
+use super::frame::{best_frame, inspect, Frame};
 use super::hazard::{at, safe_obsidian, safe_stand, safe_to_dig};
 use super::lava::{eye, fluid_aim, lava_reach, CastPlan, Scoop};
 use super::portal_build::{preflight, script, BuildStep, Supplies};
@@ -11,7 +11,7 @@ use super::route::route;
 use super::world::{is, open};
 use crate::nav::{cell_feet, Cell};
 use crate::survival::act::error::{fail, Result};
-use crate::survival::act::safety::gather_refusal;
+use crate::survival::act::safety::{gather_refusal, tree_refusal};
 use crate::survival::act::terrain::visible_face;
 use crate::world::{eye_to_box, BlockPos, Face, Vec3};
 
@@ -150,7 +150,10 @@ pub fn pick_up(body: &mut dyn NetherBody, item: &str) -> Result<()> {
 /// anything not natural or next to a build) and every block that is part of or touches a portal.
 fn may_gather(body: &dyn NetherBody, target: BlockPos) -> bool {
     let by_portal = (-1..=1).any(|x| (-1..=1).any(|y| (-1..=1).any(|z| is(body, at(target, x, y, z), "nether_portal"))));
-    !by_portal && gather_refusal(&|p| body.block(p), &|p| body.is_protected(p), target).is_none()
+    // obsidian standing like a frame (five or more of its ten places) may be an unlit portal
+    let frame = is(body, target, "obsidian") && best_frame(body, &[target], 5).is_some();
+    let names = |p| body.natural_name(p);
+    !by_portal && !frame && gather_refusal(&names, &|p| body.is_protected(p), target).is_none() && tree_refusal(&names, target).is_none()
 }
 
 /// Mine `blocks` until `count` more `item` are carried. Returns the blocks broken.

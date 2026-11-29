@@ -131,6 +131,14 @@ with the action layer, and the tests run it on a synthetic world.
   together with the loop.
 - **`--seed`** (your own world's seed) is only used to head for a forest when no tree is loaded.
 
+**Residual risk.** The rules judge blocks one by one; they cannot know who placed them. A build
+made only of blocks that also occur in nature is treated as terrain: dirt, stone, deepslate, sand
+or netherrack walls, huts and earthworks with no crafted block within 2 blocks; the dirt, water
+channel edges and natural parts of farms and villages farther than 2 blocks from farmland, paths
+or crafted blocks; and a log build on soil that stands within 2 blocks of a real tree's wild
+leaves. There is no automatic distance from structures. Near anybody's property, use `--protect`
+with a generous margin, or run the bot far away.
+
 Not covered: food gathering, the Nether and End, smithing, mob drops (reported as "a person is needed"),
 water crossings, and building.
 

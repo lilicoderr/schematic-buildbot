@@ -2,6 +2,7 @@
 //! that looks like somebody's work. Pure, over a "block name at" function (`None`: unloaded).
 
 use super::walk::rest_height;
+use crate::survival::run::protect::{wild_tree, PLAYER_LEAVES};
 use crate::world::{BlockPos, Face, Vec3};
 
 /// Falls up to this height do no damage.
@@ -104,6 +105,16 @@ pub fn gather_refusal(names: &Names, protected: &dyn Fn(BlockPos) -> bool, pos: 
     }
     let wet = [Face::Up, Face::North, Face::South, Face::West, Face::East].iter().any(|f| names(pos.offset(*f)).is_some_and(is_liquid));
     wet.then(|| format!("liquid touches {name} at {pos:?}"))
+}
+
+/// Why gathering must leave a log or leaves alone: leaves a player placed, or a log that is not
+/// part of a wild tree. `names` must report placed leaves as [`PLAYER_LEAVES`].
+pub fn tree_refusal(names: &Names, pos: BlockPos) -> Option<String> {
+    match names(pos)? {
+        PLAYER_LEAVES => Some(format!("the leaves at {pos:?} were placed by a player")),
+        n if n.ends_with("_log") && !wild_tree(names, pos) => Some(format!("{n} at {pos:?} is not part of a wild tree")),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

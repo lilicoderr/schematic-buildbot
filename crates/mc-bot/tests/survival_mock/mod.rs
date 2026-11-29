@@ -23,7 +23,12 @@ pub struct Seen {
 pub fn run(listener: TcpListener, log: i32, planks: i32) -> Seen {
     let state = version::DEFAULT.tables.default_state("oak_log").unwrap();
     let mut p = Peer::accept(listener, (0, -60, 0));
-    p.flat_world(GROUND, &[(LOG_AT, state)]);
+    // a wild tree to the gathering rules: soil under the log, natural leaves above it
+    let named = |n: &str| version::DEFAULT.tables.default_state(n).unwrap();
+    let leaves = named("oak_leaves");
+    let mut tree = vec![(LOG_AT, state), ((LOG_AT.0, GROUND, LOG_AT.2), named("grass_block"))];
+    tree.extend([(2, 0), (3, 0), (4, 0), (3, 1)].map(|(x, z)| ((x, LOG_AT.1 + 2, z), leaves)));
+    p.flat_world(GROUND, &tree);
     let mut inv = menu::Menu::new(log, planks);
     inv.send_all(&mut p);
     let (mut seen, mut started, mut lying, mut teleport) = (Seen::default(), None, false, 2);
