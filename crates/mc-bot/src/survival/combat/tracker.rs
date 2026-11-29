@@ -1,6 +1,7 @@
 //! Entities from the server's packets: the four mobs, everything else that lives (bystanders,
 //! never harmed) and the pushes the server gives the bot.
 
+use super::mobdata;
 use super::mobs::{Hostile, MobKind, ARROW_TYPE};
 use super::wire::{self, DataValue};
 use crate::world::Vec3;
@@ -45,7 +46,11 @@ impl Tracker {
 
     fn moved(&mut self, id: i32, to: impl Fn(Vec3) -> Vec3) {
         if let Some(m) = self.mobs.get_mut(&id) {
-            m.pos = to(m.pos);
+            let old = m.pos;
+            m.pos = to(old);
+            // mobs report every few ticks: spread the step over them for a blocks per tick estimate
+            let step = Vec3::new((m.pos.x - old.x) / 3.0, (m.pos.y - old.y) / 3.0, (m.pos.z - old.z) / 3.0);
+            m.vel = Vec3::new(m.vel.x * 0.5 + step.x * 0.5, m.vel.y * 0.5 + step.y * 0.5, m.vel.z * 0.5 + step.z * 0.5);
         } else if let Some(p) = self.others.get_mut(&id) {
             *p = to(*p);
         }
@@ -127,6 +132,14 @@ impl Tracker {
                     m.drawing = drawing || self.loosed.contains_key(&eid);
                 }
                 (9, DataValue::Float(h)) => m.health = h,
+                // slime and magma cube: size 1, 2 or 4 (index 16, after the mob flags)
+                (16, DataValue::Int(s)) if matches!(m.kind(), MobKind::Other(93 | 67)) => {
+                    m.size = s.clamp(1, 127);
+                    m.health = mobdata::slime_health(m.size);
+                }
+                // enderman: index 17 is "creepy", the open-mouthed screaming of an angry one
+                (17, DataValue::Bool(angry)) if m.kind() == MobKind::Other(33) => m.aggressive = angry,
+                (15, DataValue::Byte(_)) if m.kind() == MobKind::Other(33) => {}
                 (15, DataValue::Byte(f)) => m.aggressive = f & 4 != 0,
                 (16, DataValue::Int(dir)) if m.kind() == MobKind::Creeper => m.swelling = dir > 0,
                 (16, DataValue::Bool(baby)) if m.kind() == MobKind::Zombie => m.baby = baby,
@@ -138,6 +151,7 @@ impl Tracker {
     /// Advance the fuse and bow timers by one client tick.
     pub fn tick(&mut self) {
         for m in self.mobs.values_mut() {
+            m.vel = Vec3::new(m.vel.x * 0.97, m.vel.y * 0.97, m.vel.z * 0.97);
             m.swell_ticks = if m.swelling { (m.swell_ticks + 1).min(30) } else { (m.swell_ticks - 1).max(0) };
             if m.drawing {
                 m.draw_ticks += 1;
@@ -184,6 +198,37 @@ mod tests {
         assert!(t.mob(9).is_some() && t.bystanders().is_empty());
         add(&mut t, 9, ARROW_TYPE);
         assert!(t.mob(9).is_none() && t.bystanders().is_empty());
+    }
+
+    fn data(t: &mut Tracker, eid: i32, entries: &[(u8, u8, i32)]) {
+        let mut b = PacketBuf::new();
+        b.write_varint(eid);
+        for &(index, serializer, value) in entries {
+            b.write_u8(index);
+            b.write_varint(i32::from(serializer));
+            match serializer {
+                8 => b.write_bool(value != 0),
+                _ => b.write_varint(value),
+            }
+        }
+        b.write_u8(0xff);
+        t.on_packet(1, wire::CB_SET_ENTITY_DATA, &mut b).unwrap();
+    }
+
+    #[test]
+    fn slime_size_and_enderman_anger_come_from_entity_data() {
+        let mut t = Tracker::default();
+        add(&mut t, 3, 93);
+        add(&mut t, 4, 33);
+        assert!(!t.mob(4).unwrap().aggressive);
+        data(&mut t, 3, &[(16, 1, 4)]);
+        data(&mut t, 4, &[(17, 8, 1)]);
+        let s = t.mob(3).unwrap();
+        assert_eq!(s.size, 4);
+        assert!(s.health > 1.0 && s.height() > 2.0);
+        assert!(t.mob(4).unwrap().aggressive);
+        data(&mut t, 4, &[(17, 8, 0)]);
+        assert!(!t.mob(4).unwrap().aggressive);
     }
 
     #[test]

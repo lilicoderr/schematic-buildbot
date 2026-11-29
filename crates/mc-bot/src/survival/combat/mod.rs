@@ -5,13 +5,17 @@ pub mod deadend;
 pub mod escape;
 pub mod field;
 pub mod grid;
+pub mod mobdata;
 pub mod mobs;
+pub mod ranged;
 pub mod sight;
 pub mod spot;
 pub mod gear;
 pub mod position;
 #[cfg(test)]
 mod sim;
+#[cfg(test)]
+mod sim_bow;
 #[cfg(test)]
 mod sim_mobs;
 #[cfg(test)]
@@ -25,6 +29,9 @@ pub mod view;
 pub mod block_tactics;
 pub mod shelter;
 pub mod body;
+pub mod bowplay;
+pub mod ready;
+pub mod special;
 pub mod execute;
 pub mod fighter;
 pub mod kit;

@@ -19,6 +19,7 @@ pub fn berth(kind: MobKind) -> f64 {
         MobKind::Spider => 2.6,
         MobKind::Zombie => 2.2,
         MobKind::Skeleton => 2.2,
+        MobKind::Other(t) => super::mobdata::profile(t).map_or(2.2, |p| 2.2 + p.reach.max(1.0) - 1.0 + f64::from(p.danger) * 0.15),
     }
 }
 
