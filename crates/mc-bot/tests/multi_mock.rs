@@ -21,16 +21,18 @@ type World = Arc<Mutex<BTreeSet<(i32, i32, i32)>>>;
 
 /// One bot's connection: confirms placements and digs, bounces a bot that sinks below the ground,
 /// and hangs up at its `die_after`-th click. When one is to die, the others are held at their 5th
-/// click until it has, so none can finish its strip first, however slow the machine is.
+/// click until it has, so none can finish its strip first, however slow the machine is; and it
+/// hangs up only once another is held, so that one is already building and reports being stopped.
 fn serve(listener: TcpListener, die_after: Vec<Option<usize>>, world: World) {
     let mut conns = Vec::new();
     let someone_dies = die_after.iter().any(Option::is_some);
     let died = Arc::new(AtomicBool::new(false));
+    let held = Arc::new(AtomicBool::new(false));
     for die in die_after {
         let mut p = Peer::accept(listener.try_clone().unwrap(), SPAWN);
         let standing: Vec<_> = world.lock().unwrap().iter().map(|&c| (c, 1u32)).collect();
         p.flat_world(SPAWN.1 - 1, &standing);
-        let (world, died) = (world.clone(), died.clone());
+        let (world, died, held) = (world.clone(), died.clone(), held.clone());
         conns.push(thread::spawn(move || {
             let (mut moves, mut clicks) = (0, 0usize);
             while let Some((id, mut body)) = p.recv() {
@@ -45,10 +47,15 @@ fn serve(listener: TcpListener, die_after: Vec<Option<usize>>, world: World) {
                     let d = mock::FACES[face];
                     clicks += 1;
                     if die.is_some_and(|n| clicks > n) {
+                        let end = Instant::now() + Duration::from_secs(60);
+                        while !held.load(Ordering::SeqCst) && Instant::now() < end {
+                            thread::sleep(Duration::from_millis(10));
+                        }
                         died.store(true, Ordering::SeqCst);
                         return;
                     }
                     if someone_dies && die.is_none() && clicks == 5 {
+                        held.store(true, Ordering::SeqCst);
                         let end = Instant::now() + Duration::from_secs(60);
                         while !died.load(Ordering::SeqCst) && Instant::now() < end {
                             thread::sleep(Duration::from_millis(10));
