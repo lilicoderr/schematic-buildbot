@@ -1,6 +1,8 @@
 //! The thread of one bot of a cooperative run.
 
 use super::Shared;
+use crate::multi::gate::Gate;
+use crate::multi::{files, site};
 use crate::builder::PlayClient;
 use crate::exec::{self, Opts};
 use crate::exec_repair::{self, Offset};
@@ -10,12 +12,21 @@ use crate::nav::{feet_cell, Terrain};
 use crate::run_state;
 use crate::scaffold::Site;
 use crate::sim::World;
+use crate::site_check;
+use crate::tr;
+use crate::world::BlockPos;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn file(sh: &Shared, k: usize, bot: usize, ext: &str) -> PathBuf {
-    sh.cfg.state_dir.join(format!("phase{}-bot{bot}.{ext}", k + 1))
+    site::part_file(&sh.cfg.state_dir, k, bot, ext)
 }
 
 /// The part of `bot` in phase `k`.
@@ -24,7 +35,7 @@ fn part<'a>(sh: &'a Shared, k: usize, bot: usize) -> Option<&'a Part> {
 }
 
 fn saved(sh: &Shared, k: usize, bot: usize) -> Option<run_state::RunState> {
-    let p = part(sh, k, bot)?;
+    let p = part(sh, k, bot).filter(|_| !sh.cfg.fresh)?;
     run_state::load(&file(sh, k, bot, "progress"), run_state::fingerprint(&p.plan))
 }
 
@@ -66,21 +77,116 @@ fn walk_to(c: &mut PlayClient, goal: (i32, i32, i32)) -> Result<(), String> {
     }
 }
 
+/// Wait at `gate` while reading packets, so the server does not time this bot out.
+fn wait(sh: &Shared, gate: &Gate, bot: usize, client: &mut Option<PlayClient>) {
+    gate.wait(&mut || match client.as_mut() {
+        Some(c) if c.kicked.is_none() => {
+            if let Err(e) = c.idle(Duration::from_millis(100)) {
+                sh.fail(bot, format!("connection failed while waiting: {e}"));
+                *client = None;
+            }
+        }
+        Some(c) => {
+            // another bot failed or the survey refused: leaving is no failure of this one
+            if c.kicked.as_deref() != Some(crate::builder::STOPPED) {
+                sh.fail(bot, format!("removed from the server: {}", c.kicked.clone().unwrap_or_default()));
+            }
+            *client = None;
+        }
+        None => std::thread::sleep(Duration::from_millis(20)),
+    });
+}
+
+/// Walk to the start cell. A bot whose part already ran some steps stays where it is, because it
+/// may have rejoined up on the build (the executor walks back over what is built); only from open
+/// ground outside its strip, where that cannot find a way, it walks to the start first.
+fn to_start(sh: &Shared, bot: usize, c: &mut PlayClient, off: Offset) -> Result<(), String> {
+    let Some(p) = part(sh, 0, bot) else { return Ok(()) };
+    let start = off.cell(p.plan.header.start);
+    let (from, fresh) = (feet_cell(c.feet), saved(sh, 0, bot).is_none_or(|s| s.step == 0));
+    if !fresh && (from.1 != start.1 || p.fence.shifted(off.dx, off.dz).has(from.0, from.2)) {
+        return Ok(());
+    }
+    if let Some(origin) = sh.cfg.origin.filter(|_| fresh) {
+        site_check::origin_walk(from, start, origin)?;
+    }
+    walk_to(c, start)
+}
+
+/// Where the blueprint goes and what the whole build needs of the world there.
+fn lay_out(sh: &Shared, c: &PlayClient) -> Result<(), String> {
+    let off = decide_offset(sh, c);
+    let saved_part = |k: usize, bot: usize| saved(sh, k, bot).map(|s| (s.step, site::saved_extras(file(sh, k, bot, "extras"))));
+    let area = site::area(sh.multi, off, &saved_part)?;
+    let o = sh.multi.phases[0][0].plan.header.origin;
+    let o = off.pos(BlockPos::new(o.0, o.1, o.2));
+    println!("{}", tr!("blueprint origin in the world: {},{},{}", "설계도 원점(월드 좌표): {},{},{}", o.x, o.y, o.z));
+    *lock(&sh.area) = Some(Arc::new(area));
+    *lock(&sh.offset) = Some(off);
+    Ok(())
+}
+
+/// Survey this bot's strip of the whole build, from where it stands.
+fn look(sh: &Shared, bot: usize, c: &mut PlayClient, off: Offset) -> Result<(), String> {
+    let (Some(area), Some(p)) = (lock(&sh.area).clone(), part(sh, 0, bot)) else { return Ok(()) };
+    let fence = p.fence.shifted(off.dx, off.dz);
+    let found = site_check::check_where(c, &area, site_check::CHUNK_WAIT, &|x, z| fence.has(x, z)).map_err(|e| e.to_string())?;
+    lock(&sh.found).merge(found);
+    Ok(())
+}
+
+/// Judge the merged survey. Only a build that may start touches the saved state.
+fn judge(sh: &Shared) -> Result<(), String> {
+    let Some(area) = lock(&sh.area).clone() else { return Ok(()) };
+    let found = std::mem::take(&mut *lock(&sh.found));
+    if found.is_clear() {
+        println!("{}", tr!("site survey: clear", "부지 조사: 이상 없음"));
+    } else {
+        for line in found.report(&area) {
+            println!("{line}");
+        }
+        if !sh.cfg.force {
+            lock(&sh.out).refused = Some(site_check::refusal());
+            sh.stop.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
+        println!("{}", tr!("--force: building anyway", "--force: 그래도 건축합니다"));
+    }
+    if sh.cfg.fresh {
+        let dir = &sh.cfg.state_dir;
+        let io = |e: std::io::Error| format!("{}: {e}", dir.display());
+        std::fs::remove_dir_all(dir).map_err(io)?;
+        files::save(sh.multi, dir).map_err(io)?;
+    }
+    *lock(&sh.keep) = found.keep;
+    Ok(())
+}
+
 pub(super) fn bot_main(sh: &Shared, bot: usize) {
     let mut client = connect(sh, bot).map_err(|e| sh.fail(bot, e)).ok();
-    sh.joined.wait();
-    if let (0, Some(c)) = (bot, &client) {
-        *sh.offset.lock().unwrap_or_else(|e| e.into_inner()) = Some(decide_offset(sh, c));
-    }
-    sh.offset_known.wait();
-    let off = *sh.offset.lock().unwrap_or_else(|e| e.into_inner());
-    if let (Some(c), Some(off), false) = (client.as_mut(), off, sh.stopped()) {
-        let start = part(sh, 0, bot).map(|p| off.cell(p.plan.header.start));
-        if let Some(r) = start.map(|s| walk_to(c, s)).and_then(Result::err) {
-            sh.fail(bot, r);
+    wait(sh, &sh.joined, bot, &mut client);
+    if let (0, Some(c), false) = (bot, &client, sh.stopped()) {
+        if let Err(e) = lay_out(sh, c) {
+            sh.fail(bot, e);
         }
     }
-    sh.placed.wait();
+    wait(sh, &sh.offset_known, bot, &mut client);
+    let off = *lock(&sh.offset);
+    if let (Some(c), Some(off), false) = (client.as_mut(), off, sh.stopped()) {
+        if let Err(e) = to_start(sh, bot, c, off).and_then(|()| look(sh, bot, c, off)) {
+            // a walk cut short because another bot failed adds nothing
+            if !sh.stopped() {
+                sh.fail(bot, e);
+            }
+        }
+    }
+    wait(sh, &sh.looked, bot, &mut client);
+    if bot == 0 && !sh.stopped() {
+        if let Err(e) = judge(sh) {
+            sh.fail(bot, e);
+        }
+    }
+    wait(sh, &sh.judged, bot, &mut client);
     let phases = sh.multi.phases.len();
     for k in 0..phases {
         if let (Some(c), Some(off), Some(p), false) = (client.as_mut(), off, part(sh, k, bot), sh.stopped()) {
@@ -92,7 +198,7 @@ pub(super) fn bot_main(sh: &Shared, bot: usize) {
         if (k + 1..phases).all(|j| part(sh, j, bot).is_none()) {
             client = None;
         }
-        sh.phase_end.wait();
+        wait(sh, &sh.phase_end, bot, &mut client);
         if client.is_some() && part(sh, k + 1, bot).is_some() {
             if let Some(c) = client.as_mut() {
                 let _ = c.idle(Duration::from_millis(1500));
@@ -131,7 +237,7 @@ fn run_part(sh: &Shared, bot: usize, k: usize, p: &Part, c: &mut PlayClient, off
         offset: Some(off),
         extras_file: Some(file(sh, k, bot, "extras")),
         refit: Vec::new(),
-        keep: Default::default(),
+        keep: lock(&sh.keep).clone(),
         demolition: None,
         strip: Some((p.fence, prebuilt)),
     };
@@ -145,7 +251,7 @@ fn run_part(sh: &Shared, bot: usize, k: usize, p: &Part, c: &mut PlayClient, off
     let stopped = report.kicked.as_deref() == Some(crate::builder::STOPPED);
     let (steps, aborted, kicked) = (report.steps_done, report.aborted.clone(), report.kicked.clone());
     say(&format!("phase {}: {} placed, {} repaired, {} missing, {} differing, {:.0} s", k + 1, report.placed, report.repaired, report.missing.len(), report.differs.len(), report.elapsed.as_secs_f64()));
-    sh.out.lock().unwrap_or_else(|e| e.into_inner()).reports.push((k, bot, report));
+    lock(&sh.out).reports.push((k, bot, report));
     match (kicked, aborted) {
         (Some(_), _) if stopped => Ok(()),
         (Some(r), _) => Err(format!("removed from the server: {r}")),
