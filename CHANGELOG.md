@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Survival (planning only)
+- Breaking: `survival` and live `nether portal|cast` refuse to run without `--gather-area` or `--allow-gather-anywhere`.
+- More caution around natural-looking builds; guarded live nether actions; resume files are tied to server and goal.
 - `build-bot survival-plan <schematic> [--have file]`: offline plan of what to mine, craft and smelt (tools, durability,
   fuel, Nether materials, hand-work and unobtainable items reported). Task graph in docs/SURVIVAL.md.
 

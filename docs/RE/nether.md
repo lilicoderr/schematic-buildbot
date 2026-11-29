@@ -60,3 +60,12 @@ with solid ground below. Gathering also follows the survival loop's refusal rule
 nothing next to a build) and leaves portals alone. Routes step down at most 2. Bridges: sneaking, deck plus a curb and a
 rail on both sides before each step, at most 32 blocks, never with lava at deck level or higher.
 Rails do not protect against ghast knockback over the front end, fire or mobs.
+
+## Guards of the live commands
+
+`portal` and `cast` need `--gather-area x1,z1,x2,z2` or `--allow-gather-anywhere` (may damage builds);
+`--protect` areas are never dug or placed in. Walks are re-checked step by step, and before steps,
+digs and lava pours the combat guard runs and the job stops on fire, lava beside the bot, damage or
+health of 12 or less. A failed cast takes the lava back or covers it and walks away; if it cannot,
+the error says so. Temporary blocks are dug only if the bot placed them and they are unchanged.
+Still never run against a real server.
