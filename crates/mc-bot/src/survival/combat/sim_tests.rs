@@ -226,9 +226,9 @@ fn bow_kills_a_creeper_before_it_arrives() {
 }
 
 #[test]
-fn bow_then_sword_against_a_zombie_pair() {
+fn kiting_with_the_bow_kills_a_zombie_pair_unhurt() {
     let r = won("bow then sword", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), &[(ZOMBIE, 22.5, 0.5), (ZOMBIE, 22.5, 3.5)]).with_bow(30));
-    assert!(r.loosed >= 2 && r.swings >= 1, "{r:?}");
+    assert!(r.loosed >= 2 && r.health >= 18.0, "{r:?}");
 }
 
 #[test]
