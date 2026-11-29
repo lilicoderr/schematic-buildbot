@@ -43,7 +43,15 @@ impl Fighter {
             if Instant::now() >= end {
                 break if self.stats.walled_in { Outcome::Walled } else { Outcome::TimeUp };
             }
+            let clock = Instant::now();
             let decision = self.think();
+            let spent = clock.elapsed();
+            self.slowest = self.slowest.max(spent);
+            if spent > Duration::from_millis(25) {
+                // behind schedule the tick reads a single packet: give the connection a full tick
+                self.hands.tick()?;
+                self.hands.tick()?;
+            }
             let done = decision == Decision::Done;
             seen |= !done;
             quiet = if done { quiet + 1 } else { 0 };
