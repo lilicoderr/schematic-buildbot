@@ -19,6 +19,7 @@ pub mod ids;
 pub mod inventory;
 pub mod pickup;
 pub mod place;
+pub mod retry;
 pub mod safety;
 pub mod session;
 pub mod slot;

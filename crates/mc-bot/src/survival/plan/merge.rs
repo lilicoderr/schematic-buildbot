@@ -23,9 +23,11 @@ fn add(into: &mut Action, from: &Action) {
             *dig_ticks += d;
         }
         (Action::Craft { times, .. }, Action::Craft { times: t, .. }) => *times += t,
-        (Action::Smelt { count, fuel_count, .. }, Action::Smelt { count: c, fuel_count: f, .. }) => {
+        (Action::Smelt { count, fuel, fuel_count, .. }, Action::Smelt { count: c, .. }) => {
             *count += c;
-            *fuel_count += f;
+            // one batch rounds the fuel up once, not once per item
+            let burn = u64::from(super::data::Data::get().fuels.get(fuel.as_str()).copied().unwrap_or(1).max(1));
+            *fuel_count = (u64::from(*count) * 200).div_ceil(burn) as u32;
         }
         (Action::Smith { count, .. }, Action::Smith { count: c, .. }) => *count += c,
         (Action::Manual { count, inputs, .. }, Action::Manual { count: c, inputs: more, .. }) => {

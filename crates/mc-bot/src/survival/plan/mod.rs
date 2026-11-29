@@ -15,6 +15,7 @@ mod replay;
 pub mod report;
 pub mod solve;
 pub mod sources;
+pub mod time;
 pub mod tools;
 pub mod wanted;
 
@@ -28,7 +29,18 @@ use std::collections::BTreeMap;
 
 /// Plans how to end up holding `wanted` (item → count), starting from `have`. Deterministic.
 pub fn plan(wanted: &BTreeMap<String, u32>, have: &Inventory) -> SurvivalPlan {
-    let mut solver = Solver::default();
+    plan_with(wanted, have, Options::default())
+}
+
+/// What the planner may assume about the world.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    /// No coal ore is known nearby: furnaces burn logs and torches use charcoal.
+    pub no_coal: bool,
+}
+
+pub fn plan_with(wanted: &BTreeMap<String, u32>, have: &Inventory, options: Options) -> SurvivalPlan {
+    let mut solver = Solver { no_coal: options.no_coal, ..Solver::default() };
     for (item, &count) in &have.items {
         solver.add_lot(item, count, None);
     }
@@ -71,3 +83,5 @@ pub fn plan(wanted: &BTreeMap<String, u32>, have: &Inventory) -> SurvivalPlan {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod progression_tests;

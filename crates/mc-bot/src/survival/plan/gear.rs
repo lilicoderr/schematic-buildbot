@@ -115,7 +115,8 @@ impl Solver {
         let held = preferred
             .filter_map(|f| data.fuels.get(f).map(|&burn| (f, units(burn))))
             .find(|&(f, n)| data.durability(f) == 0 && f != "lava_bucket" && carried(self, f) >= n);
-        let (fuel, n) = held.unwrap_or(("coal", units(data.fuels.get("coal").copied().unwrap_or(1600))));
+        let spare = if self.no_coal { ("oak_log", 300) } else { ("coal", 1600) };
+        let (fuel, n) = held.unwrap_or((spare.0, units(data.fuels.get(spare.0).copied().unwrap_or(spare.1))));
         self.acquire(fuel, n, deps);
         (fuel.into(), n)
     }
