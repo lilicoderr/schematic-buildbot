@@ -3,8 +3,12 @@
 
 use super::body::NetherBody;
 use super::guarded::{danger, Host, Watched};
-use super::lava::{plan_cast, SPREAD_OVERWORLD};
+use super::cast_frame::{plan_frame_cast, CastStep};
+use super::frame::{Axis, Frame};
+use super::refill::SourceBook;
 use super::run;
+use super::run_frame::cast_frame;
+use super::travel::no_guard;
 use super::tests_build::Fake;
 use super::world::synth::Synth;
 use super::world::View;
@@ -84,15 +88,24 @@ fn digging_stays_where_allowed_and_only_own_blocks_are_taken_back() {
 
 #[test]
 fn a_failed_cast_takes_the_lava_back_and_retreats() {
-    let w = Synth::flat("stone");
-    let target = BlockPos::new(0, 64, 0);
-    let plan = plan_cast(&w, target).expect("a plan");
-    let mut body = Fake::new(w, plan.stand, &[("cobblestone", 20), ("lava_bucket", 1), ("water_bucket", 1)]);
+    let mut w = Synth::flat("stone");
+    w.fill((15, 20), (63, 63), (-3, 4), "lava");
+    let frame = Frame { origin: BlockPos::new(0, 64, 0), axis: Axis::X, front: 1 };
+    let start = (1, 64, 8);
+    let plan = plan_frame_cast(&w, &frame, start).expect("a plan");
+    let pack = [("cobblestone", 640), ("bucket", 1), ("water_bucket", 1), ("flint_and_steel", 1)];
+    let mut body = Fake::new(w, start, &pack);
     body.dry_water = true;
-    let error = run::cast(&mut body, &plan, "cobblestone", SPREAD_OVERWORLD).unwrap_err().to_string();
+    let first = plan.steps.iter().find_map(|s| match s {
+        CastStep::Cast(c) => Some(c.target),
+        _ => None,
+    });
+    let target = first.expect("a cast");
+    let mut book = SourceBook::default();
+    let error = cast_frame(&mut body, &frame, &plan, "cobblestone", &mut book, &mut no_guard).unwrap_err().to_string();
     assert!(error.contains("lava secured, retreated"), "{error}");
     assert_ne!(body.block(target), Some("lava"));
-    assert_eq!(body.count("lava_bucket"), 1);
+    assert_eq!(body.count("lava_bucket"), 1, "the lava is back in the bucket");
     let c = body.cell();
     assert!((c.0 - target.x).abs().max((c.2 - target.z).abs()) >= 5, "{c:?}");
 }

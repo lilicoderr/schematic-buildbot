@@ -3,7 +3,7 @@
 
 use super::ground::{liquid, passable};
 use super::safety::{View, SIDES};
-use crate::world::BlockPos;
+use crate::world::{BlockPos, Face};
 
 /// How far (sideways, up and down) a sign of people shields the ground.
 const REACH: i32 = 6;
@@ -108,7 +108,8 @@ pub fn built_near(view: &View, own: &dyn Fn(BlockPos) -> bool, p: BlockPos) -> O
         if !own(q) && thin_wall(view, q) {
             return Some("a flat wall");
         }
-        if room(view, q) {
+        // a line from one cell may leave through the doorway; its neighbours' lines do not
+        if empty(view, q) && (room(view, q) || Face::HORIZONTAL.iter().any(|&s| room(view, q.offset(s)))) {
             return Some("a room");
         }
     }
