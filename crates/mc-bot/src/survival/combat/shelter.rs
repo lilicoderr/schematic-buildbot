@@ -47,7 +47,7 @@ fn hold_or_strike(v: &View, at: &Hostile) -> Decision {
     if v.charged() {
         let hit = v.mobs.iter().filter(|m| !v.sweeping || super::gear::sweep_safe(m.pos, v.bystanders)).find_map(|m| super::sight::hit_point(v.grid, v.feet, m).map(|aim| (m, aim)));
         if let Some((m, aim)) = hit {
-            return Decision::Strike { id: m.id(), aim, sprint: false };
+            return Decision::Strike { id: m.id(), aim, sprint: false, path: Vec::new() };
         }
     }
     if v.me.shield && at.in_melee_of(v.feet, 0.9) {

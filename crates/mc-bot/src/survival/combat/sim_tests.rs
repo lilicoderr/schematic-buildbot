@@ -185,6 +185,8 @@ fn heals_in_the_shelter_then_fights_at_the_door() {
 fn the_shelter_stays_shut_against_ranged_mobs() {
     let r = survived("shelter creeper skeleton", || Sim::new(sheltered(), STONE, (0.5, 0.5), &[(CREEPER, 6.5, 0.5), (SKELETON, -9.5, 0.5)]));
     assert!(r.health >= 19.0, "{r:?}");
+}
+
 /// Hit and run: the bot swings when charged and walks out of reach in that same tick, so a lone
 /// zombie never gets more than one blow in.
 #[test]
