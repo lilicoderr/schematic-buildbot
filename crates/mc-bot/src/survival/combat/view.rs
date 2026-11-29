@@ -22,6 +22,8 @@ pub struct View<'a> {
     /// Blocks in the inventory that can be placed.
     pub blocks: i32,
     pub bow: Bow,
+    /// Ticks since the meal in progress began (0: not eating).
+    pub eating: i32,
 }
 
 /// The bow side of the inventory and the draw in progress.
@@ -54,7 +56,10 @@ pub enum Decision {
     Shoot { yaw: f32, pitch: f32, release: bool },
     /// Stand and watch `face`.
     Hold { face: Vec3 },
+    /// Start eating, or go on with the meal.
     Eat,
+    /// Let go of the food: nothing is consumed before the meal is finished.
+    StopEat,
     /// Put one block of the hotbar into the free cell `at` (block_tactics.rs).
     Place { at: BlockPos },
     /// Break one of the bot's own blocks (the door of its shelter, shelter.rs).

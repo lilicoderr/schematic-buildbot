@@ -58,6 +58,8 @@ pub struct Outcome {
     pub ate: u32,
     pub exposed_ticks: u32,
     pub placed: u32,
+    /// Meals let go of before they were finished.
+    pub aborted: u32,
     /// Health lost to every hit, and how many of the hits were arrows.
     pub taken: f64,
     pub arrow_hits: u32,
@@ -157,7 +159,7 @@ impl Sim {
         let mut memory = Memory::default();
         let (mut since_swing, mut swings, mut kills) = (100, 0, 0);
         let (mut entries, mut inside, mut worst) = (0, false, 0);
-        let (mut eating, mut walled, mut busy) = (0u32, false, 0u32);
+        let (mut ticks_eating, mut aborted, mut walled, mut busy) = (0u32, 0u32, false, 0u32);
         let (mut tick, mut quiet) = (0u32, true);
         let (mut ate, mut exposed_ticks, mut placed, mut last_place) = (0u32, 0u32, 0u32, 0u32);
         let (mut drawn, mut in_hand, mut loosed) = (0, false, 0u32);
@@ -174,26 +176,18 @@ impl Sim {
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
             let me = Strength { health: self.health as f32, ..self.me };
             let counted = Counted(&self.grid, Default::default());
-            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: self.food, blocks: self.blocks, bow: bow_view };
+            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: self.food, blocks: self.blocks, bow: bow_view, eating: ticks_eating as i32 };
             let f = self.body.feet;
-            let mut decision = if busy > 0 {
+            let decision = if busy > 0 {
                 busy -= 1;
                 Decision::Hold { face: Vec3::new(f.x + 1.0, f.y + 1.6, f.z) }
             } else {
                 decide(&view, &mut memory)
             };
             worst = worst.max(counted.1.get());
-            let continuing = eating > 0;
-            if continuing {
-                eating -= 1;
-                decision = Decision::Eat;
-            }
-            if decision == Decision::Eat {
-                exposed_ticks += u32::from(self.exposed());
-                if continuing && eating == 0 {
-                    self.health = (self.health + 6.0).min(20.0);
-                    self.me.food = (self.me.food + 6).min(20);
-                }
+            // a meal goes on only while the bot keeps eating; anything else lets go: nothing eaten
+            if ticks_eating > 0 && decision != Decision::Eat {
+                (ticks_eating, aborted) = (0, aborted + 1);
             }
             if self.trace && tick % 10 == 0 {
                 let near: Vec<String> = self.mobs.iter().map(|a| format!("({:.1},{:.1})", a.mob.pos.x, a.mob.pos.z)).collect();
@@ -283,10 +277,18 @@ impl Sim {
                     busy = 3;
                 }
                 Decision::Eat => {
-                    if !continuing {
-                        (ate, eating) = (ate + 1, 31);
+                    if ticks_eating == 0 {
+                        ate += 1;
+                    }
+                    ticks_eating += 1;
+                    exposed_ticks += u32::from(self.exposed());
+                    if ticks_eating >= 32 {
+                        ticks_eating = 0;
+                        self.health = (self.health + 6.0).min(20.0);
+                        self.me.food = (self.me.food + 6).min(20);
                     }
                 }
+                Decision::StopEat => {}
                 Decision::Open { at } => {
                     assert!(self.grid.kind(at) == Kind::Build, "opened something that is not a placed block: {at:?}");
                     assert!(eye(self.body.feet).dist(Vec3::new(f64::from(at.x) + 0.5, f64::from(at.y) + 0.5, f64::from(at.z) + 0.5)) <= 4.5, "door out of reach");
@@ -327,7 +329,7 @@ impl Sim {
         } else {
             End::TimeUp
         };
-        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, loosed, shield_total: self.shield_total, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed }
+        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, loosed, shield_total: self.shield_total, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed, aborted }
     }
 
     fn face(&mut self, point: Vec3) {

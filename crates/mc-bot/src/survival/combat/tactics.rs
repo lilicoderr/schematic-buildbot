@@ -245,6 +245,9 @@ fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
 }
 
 pub fn decide(v: &View, mem: &mut Memory) -> Decision {
+    if v.eating > 0 {
+        return super::block_tactics::meal(v);
+    }
     let targets = ranked(v);
     let Some(&top) = targets.first() else {
         *mem = Memory::default();

@@ -325,3 +325,19 @@ fn three_skeletons_around_a_shelter() {
     let r = run("siege 3 skeletons sword", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS));
     assert!(r.end == End::Won, "{r:?}");
 }
+
+/// A zombie walks into the meal: the food is let go of (not eaten) and the bot fights.
+#[test]
+fn a_zombie_interrupts_the_meal_and_is_fought() {
+    let r = survived("zombie at the meal", || Sim::new(TestGrid::flat(64), IRON_HURT, (0.5, 0.5), &[(ZOMBIE, 9.5, 0.5)]).with_food());
+    assert!(r.aborted >= 1 && r.kills == 1, "{r:?}");
+}
+
+/// A creeper begins to swell during the meal: let go and get away.
+#[test]
+fn a_creeper_fuse_interrupts_the_meal() {
+    let r = survived("creeper at the meal", || Sim::new(TestGrid::flat(64), IRON_HURT, (0.5, 0.5), &[(CREEPER, 10.5, 0.5)]).with_food());
+    assert!(r.aborted >= 1 && r.blasts == 0, "{r:?}");
+}
+
+const IRON_HURT: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 9.0, food: 12 };
