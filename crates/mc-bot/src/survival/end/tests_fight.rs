@@ -95,7 +95,7 @@ fn zz_trace() {
     let mut fight = Fight::new(Exit::Stay);
     let mut log = String::new();
     let mut last = String::new();
-    for t in 0..14000 {
+    for t in 0..9000 {
         let charged = sim.swing_cooldown == 0;
         let act: EndAct = sim.observe_with(|o| fight.step(o, charged));
         if sim.crystals.len() == 1 && t % 20 == 0 {
@@ -119,5 +119,5 @@ fn zz_trace() {
         sim.apply(&act);
         sim.advance();
     }
-    panic!("{}", &log[..log.len().min(6000)]);
+    panic!("{}", &log[log.len().saturating_sub(5000)..]);
 }
