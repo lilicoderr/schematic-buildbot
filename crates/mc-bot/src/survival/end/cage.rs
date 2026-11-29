@@ -73,14 +73,14 @@ impl CageJob {
 
     /// Climb the tower at `col` to standing height `y`: walk to the column, then jump and place.
     fn climb(&self, o: &Obs, col: Vec3, y: i32) -> Option<EndAct> {
-        if o.feet.horiz_dist(col) > 0.6 && o.feet.y < f64::from(y) - 0.5 {
+        if o.feet.horiz_dist(col) > 0.3 && o.feet.y < f64::from(y) - 0.5 {
             return Some(EndAct::Walk { to: col });
         }
         if o.feet.y < f64::from(y) - 0.05 {
             if o.blocks <= 0 {
                 return Some(EndAct::Idle);
             }
-            return Some(EndAct::Rise { place: BlockPos::new(col.x.floor() as i32, o.feet.y.floor() as i32, col.z.floor() as i32) });
+            return Some(EndAct::Rise { place: BlockPos::new(o.feet.x.floor() as i32, o.feet.y.floor() as i32, o.feet.z.floor() as i32) });
         }
         None
     }
