@@ -85,7 +85,7 @@ impl Actor {
     /// Start the bow cooldown at an index-dependent point of its cycle.
     pub fn stagger(&mut self, i: i32) {
         if self.mob.kind() == MobKind::Skeleton {
-            self.cooldown = (i * 7) % SKELETON_INTERVAL;
+            self.cooldown = (i * 13) % SKELETON_INTERVAL;
         }
     }
 
