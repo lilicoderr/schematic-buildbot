@@ -54,7 +54,7 @@ fn surface_work_is_logs_sand_cane_crops() {
 }
 
 fn rock(p: BlockPos) -> Option<&'static str> {
-    Some(if p.y < 60 { "stone" } else if p.y < 64 { "stone" } else { "air" })
+    Some(if p.y < 64 { "stone" } else { "air" })
 }
 
 #[test]
