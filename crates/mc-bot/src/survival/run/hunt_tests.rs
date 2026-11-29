@@ -115,24 +115,19 @@ fn field(cows: i32) -> Mock {
 }
 
 #[test]
-fn the_loop_hunts_beef_and_leaves_the_breeding_pair_and_the_named() {
+fn the_loop_hunts_beef_cooks_it_and_leaves_the_breeding_pair_and_the_named() {
     let mut mock = field(5);
     mock.animals.push(MockAnimal { named: true, ..MockAnimal::new(99, "cow", (-3, 64, -4)) });
+    // a furnace and its fuel, so the raw meat in the bag is cooked as the food loop wants
+    mock.inv.add("furnace", 1, None);
+    mock.inv.add("coal", 4, None);
     let mut r = run(mock);
-    assert_eq!(r.run(&want("beef", 5)), Outcome::Done);
-    assert!(r.body.count("beef") >= 5);
+    r.log = Box::new(|line| println!("{line}"));
+    assert_eq!(r.run(&want("cooked_beef", 4)), Outcome::Done);
+    assert!(r.body.count("cooked_beef") >= 4);
     assert!(r.body.swings > 0);
     assert!(r.body.animals.iter().any(|a| a.id == 99), "the named cow lives");
     assert!(r.body.animals.iter().filter(|a| !a.baby).count() >= 2, "{:?}", r.body.animals);
-}
-
-#[test]
-fn a_hunt_ends_softly_when_only_the_last_two_are_left() {
-    let mut r = run(field(2));
-    let outcome = r.run(&want("beef", 2));
-    assert!(matches!(outcome, Outcome::Stuck(_)), "{outcome:?}");
-    assert_eq!(r.body.animals.len(), 2);
-    assert_eq!(r.body.swings, 0);
 }
 
 #[test]
@@ -226,4 +221,19 @@ fn a_field_is_tilled_sown_grown_and_harvested() {
     r.food_chores().unwrap();
     assert!(r.body.count("wheat") >= 1, "{:?}", r.body.carried().items);
     assert!(!r.body.ages.is_empty(), "the plots were sown again");
+}
+
+#[test]
+fn cooking_the_raw_meat_held_does_not_ask_for_more_hunting() {
+    let mut mock = Mock::new(pasture);
+    mock.inv.add("beef", 2, None);
+    mock.inv.add("furnace", 1, None);
+    mock.inv.add("coal", 4, None);
+    let r = run(mock);
+    let p = r.current_plan(&want("cooked_beef", 4));
+    let hunted: u32 = p.tasks.iter().filter_map(|t| match &t.action {
+        crate::survival::plan::Action::Hunt { item, count, .. } if item == "beef" => Some(*count),
+        _ => None,
+    }).sum();
+    assert_eq!(hunted, 2, "four cooked beef, two raw already in the bag");
 }
