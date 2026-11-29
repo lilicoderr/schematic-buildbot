@@ -40,9 +40,8 @@ fn main() -> Result<()> {
             Ok(line) => line,
             Err(TryRecvError::Disconnected) => break,
             Err(TryRecvError::Empty) => {
-                f.sense();
-                // a death while waiting is handled by the next command
-                let _ = f.hands.pump();
+                // a death while waiting is handled by the next command; a waiting bot still falls
+                let _ = f.hold();
                 continue;
             }
         };
