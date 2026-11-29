@@ -191,6 +191,11 @@ pub fn funnel(v: &View, mem: &mut Memory) -> Option<Decision> {
     }
     let n = zombies.len() as f64;
     let (dx, dz) = (zombies.iter().map(|m| m.pos.x).sum::<f64>() / n - v.feet.x, zombies.iter().map(|m| m.pos.z).sum::<f64>() / n - v.feet.z);
+    // a ring is no funnel case: every zombie must come from the same quarter
+    let len = dx.hypot(dz).max(1e-9);
+    if zombies.iter().any(|m| ((m.pos.x - v.feet.x) * dx + (m.pos.z - v.feet.z) * dz) / (len * v.feet.horiz_dist(m.pos).max(1e-9)) < 0.5) {
+        return None;
+    }
     let (front, side) = if dx.abs() >= dz.abs() { ((dx.signum() as i32, 0), (0, 1)) } else { ((0, dz.signum() as i32), (1, 0)) };
     let cells = [(side.0, side.1), (-side.0, -side.1), (-front.0, -front.1)];
     let at = cells.iter().map(|d| BlockPos::new(from.0 + d.0, from.1, from.2 + d.1)).find(|p| {
