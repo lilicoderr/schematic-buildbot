@@ -76,9 +76,12 @@ pub fn visible_face(solid: &dyn Fn(BlockPos) -> bool, eye: Vec3, target: BlockPo
         if toward <= 0.0 || solid(target.offset(face)) {
             return None;
         }
-        // the middle of the face, else a spot nearer one of its corners
+        // the middle of the face, else a spot nearer one of its corners, else any of a fine grid:
+        // a player can aim at whatever part of a face shows, however narrow
         const SPOTS: [(f64, f64); 5] = [(0.0, 0.0), (0.35, 0.35), (-0.35, 0.35), (0.35, -0.35), (-0.35, -0.35)];
-        SPOTS.iter().find_map(|&(a, b)| {
+        const STEPS: [f64; 7] = [-0.45, -0.3, -0.15, 0.0, 0.15, 0.3, 0.45];
+        let grid = STEPS.into_iter().flat_map(|a| STEPS.map(|b| (a, b)));
+        SPOTS.into_iter().chain(grid).find_map(|(a, b)| {
             let spot = match (dx, dy) {
                 (0, 0) => Vec3::new(point.x + a, point.y + b, point.z),
                 (0, _) => Vec3::new(point.x + a, point.y, point.z + b),
