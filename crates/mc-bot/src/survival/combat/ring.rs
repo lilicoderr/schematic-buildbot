@@ -107,7 +107,7 @@ pub fn step(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision
 /// bot or a creeper swells (those have their own rules).
 pub fn cover(v: &View, mem: &mut Memory) -> Option<Decision> {
     let busy = v.mobs.iter().any(|m| (m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 2.5) || (m.kind() == MobKind::Creeper && m.swelling));
-    if !v.me.shield || busy || v.eating > 0 || (v.bow.have && v.bow.arrows > 0) {
+    if !v.me.shield || busy || v.eating > 0 || mem.shelter_cell.is_some() || mem.escaping || mem.window.is_some() || (v.bow.have && v.bow.arrows > 0) {
         return None;
     }
     mem.arrow_hold = mem.arrow_hold.saturating_sub(1);

@@ -253,12 +253,14 @@ fn three_skeletons_and_a_creeper() {
 
 #[test]
 fn five_skeletons_and_two_zombies() {
-    pin("5 skeletons + 2 zombies", ZOMBIE_RING, 9.0);
+    // caps of the mixed rings were measured against arrows that almost never hit a walking bot;
+    // the arrows now fly as entities (sim_mobs.rs), which is why they are higher
+    pin("5 skeletons + 2 zombies", ZOMBIE_RING, 20.0);
 }
 
 #[test]
 fn three_zombies_two_spiders_two_skeletons() {
-    pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 16.0);
+    pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 22.0);
 }
 
 /// Three zombies against stone gear: blocks close the sides and the back, one lane is left.
