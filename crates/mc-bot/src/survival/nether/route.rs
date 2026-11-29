@@ -67,3 +67,36 @@ pub fn route(v: &dyn View, start: Cell, goal: &dyn Fn(Cell) -> bool) -> Option<V
     }
     None
 }
+
+/// The route to the reachable cell with the lowest `score`, if any cell scores below the start.
+pub fn closest(v: &dyn View, start: Cell, score: &dyn Fn(Cell) -> i64) -> Option<Vec<Cell>> {
+    let mut best = (score(start), start);
+    let mut came: HashMap<Cell, Cell> = HashMap::from([(start, start)]);
+    let mut queue = VecDeque::from([start]);
+    while let Some(cur) = queue.pop_front() {
+        if came.len() > MAX_NODES {
+            break;
+        }
+        for next in steps(v, cur, &|_| false) {
+            let far = (next.0 - start.0).abs().max((next.2 - start.2).abs()) > RADIUS;
+            if !far && !came.contains_key(&next) {
+                came.insert(next, cur);
+                queue.push_back(next);
+                if score(next) < best.0 {
+                    best = (score(next), next);
+                }
+            }
+        }
+    }
+    if best.1 == start {
+        return None;
+    }
+    let mut path = vec![best.1];
+    let mut here = best.1;
+    while here != start {
+        here = came[&here];
+        path.push(here);
+    }
+    path.reverse();
+    Some(path)
+}

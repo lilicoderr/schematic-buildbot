@@ -4,6 +4,7 @@
 
 pub mod body;
 pub mod bridge;
+pub mod cast_frame;
 pub mod crossing;
 pub mod dimension;
 pub mod frame;
@@ -13,13 +14,19 @@ pub mod lava;
 pub mod live;
 pub mod materials;
 pub mod memory;
+pub mod overlay;
 pub mod portal_build;
+pub mod refill;
 pub mod route;
 pub mod run;
+pub mod run_frame;
+pub mod travel;
 pub mod world;
 
 #[cfg(test)]
 mod tests_build;
+#[cfg(test)]
+mod tests_cast;
 #[cfg(test)]
 mod tests_lava;
 #[cfg(test)]

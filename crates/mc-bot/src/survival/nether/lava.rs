@@ -90,8 +90,13 @@ pub struct Scoop {
 /// A source block and a safe cell to fill a bucket from: the feet are above the lava level,
 /// no lava within one block, and outside everything the visible lava could flood.
 pub fn plan_scoop(v: &dyn View, sources: &[BlockPos], spread: i32) -> Option<Scoop> {
+    plan_fluid_scoop(v, "lava", sources, spread)
+}
+
+/// [`plan_scoop`] for any fluid; the same standing rules apply to water.
+pub fn plan_fluid_scoop(v: &dyn View, fluid: &str, sources: &[BlockPos], spread: i32) -> Option<Scoop> {
     let sources: Vec<BlockPos> =
-        sources.iter().copied().filter(|&p| is(v, p, "lava") && v.fluid_level(p) == Some(0)).take(64).collect();
+        sources.iter().copied().filter(|&p| is(v, p, fluid) && v.fluid_level(p) == Some(0)).take(64).collect();
     for &source in &sources {
         let reach = lava_reach(v, &[source], spread);
         for r in 2..=4i32 {
