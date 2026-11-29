@@ -5,6 +5,7 @@ use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind};
 use super::position::{approach, cover_from_archers, take_spot};
 use super::sight::{hit_point, mob_sees};
+use super::spot::{backed, choose};
 use super::survive::{archers_on, blast, eat, flee};
 use super::threat::{estimate, priority, Verdict};
 use super::view::{Decision, Memory, View, Why};
@@ -14,6 +15,11 @@ use crate::nav::feet_cell;
 pub const ENGAGE: f64 = 24.0;
 /// A creeper starts to swell inside 3 blocks; the bot stays outside this.
 const CREEPER_STANDOFF: f64 = 3.15;
+/// A creeper this close gets the whole attention.
+const CREEPER_CLOSE: f64 = 6.0;
+const CROWD_CLOSE: f64 = 4.0;
+/// Decisions of taking cover before the bot goes after the archers anyway.
+const COVER_PATIENCE: u32 = 80;
 
 /// The mobs of the fight, most urgent first.
 pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
@@ -59,6 +65,12 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
             return Decision::Block { face: c.center(), path: Vec::new() };
         }
     }
+    // waiting with a wall behind leaves no room to back away
+    if d < 9.0 && backed(v.grid, feet_cell(v.feet), std::slice::from_ref(c)) {
+        if let Some(path) = choose(v.grid, feet_cell(v.feet), v.mobs, 10).filter(|p| p.len() > 1) {
+            return Decision::Move { path, face: Some(c.center()), sprint: false, why: Why::Kite };
+        }
+    }
     if v.charged() && d > 4.2 {
         if let Some(path) = approach(v, c) {
             return Decision::Move { path, face: None, sprint: false, why: Why::Approach };
@@ -75,9 +87,11 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     if pressed {
         return None;
     }
-    if archers.len() >= 2 {
+    // ducking in and out forever never ends the fight: out of patience, close in behind the shield
+    if archers.len() >= 2 && mem.cover_ticks < COVER_PATIENCE {
         if let Some(path) = cover_from_archers(v) {
             mem.spot = None;
+            mem.cover_ticks += 1;
             return Some(if v.me.shield && first.drawing {
                 Decision::Block { face: first.center(), path }
             } else {
@@ -110,12 +124,15 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         return d;
     }
     if let Some(d) = strike(v, &targets) {
+        mem.cover_ticks = 0;
         return d;
     }
     if let Some(d) = archery(v, mem) {
         return d;
     }
-    if top.kind() == MobKind::Creeper {
+    // a creeper still some way off must not make the bot ignore the mobs already on it
+    let others_close = targets.iter().any(|m| m.kind() != MobKind::Creeper && v.feet.dist(m.pos) < CROWD_CLOSE);
+    if top.kind() == MobKind::Creeper && (v.feet.horiz_dist(top.pos) < CREEPER_CLOSE || !others_close) {
         return creeper(v, top);
     }
     let from = feet_cell(v.feet);

@@ -4,7 +4,7 @@ use super::escape::{escape_path, passable};
 use super::field::Flood;
 use super::mobs::{Hostile, MobKind};
 use super::sight::{hit_point, mob_sees};
-use super::spot::{allowed, choose};
+use super::spot::{allowed, choose, creeper_trap};
 use super::view::{Memory, View};
 use crate::nav::{cell_feet, feet_cell, Cell};
 
@@ -29,7 +29,9 @@ pub fn approach(v: &View, target: &Hostile) -> Option<Vec<Cell>> {
         cells.sort_by(|a, b| gap(a).total_cmp(&gap(b)));
         cells.into_iter().take(6).find(|&c| allowed(v.grid, from, c, v.mobs))
     };
-    goal.or_else(near).map(|c| flood.path(c)).filter(|p| p.len() > 1)
+    // inside the goal cell but off its middle still has a way to go: reach is measured from there
+    let off_centre = cell_feet(from).horiz_dist(v.feet) > 0.12;
+    goal.or_else(near).map(|c| flood.path(c)).filter(|p| p.len() > 1 || off_centre)
 }
 
 /// The route to the fighting position, remembered so the bot does not dither. A spot is dropped
@@ -39,7 +41,7 @@ pub fn take_spot(v: &View, mem: &mut Memory) -> Option<Vec<Cell>> {
     mem.spot_age += 1;
     if let Some(spot) = mem.spot {
         let keep = mem.spot_age < SPOT_LIFE;
-        if spot == from && escape_path(v.grid, from, v.mobs).is_some() && (keep || allowed(v.grid, from, from, v.mobs)) {
+        if spot == from && !creeper_trap(v.grid, from, v.mobs) && escape_path(v.grid, from, v.mobs).is_some() && (keep || allowed(v.grid, from, from, v.mobs)) {
             return Some(vec![from]);
         }
         if keep && spot != from {

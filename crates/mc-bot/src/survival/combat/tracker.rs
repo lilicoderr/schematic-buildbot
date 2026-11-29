@@ -56,6 +56,9 @@ impl Tracker {
         match id {
             wire::CB_ADD_ENTITY => {
                 let (eid, type_id, pos) = wire::add_entity(b)?;
+                // a reused id must never keep the old entity's right to be attacked
+                self.mobs.remove(&eid);
+                self.others.remove(&eid);
                 match Hostile::new(eid, type_id, pos) {
                     Some(m) => drop(self.mobs.insert(eid, m)),
                     None if !LIFELESS.contains(&type_id) => drop(self.others.insert(eid, pos)),
@@ -174,6 +177,9 @@ mod tests {
         add(&mut t, 7, ARROW_TYPE);
         assert!(t.mob(5).is_none() && t.mob(6).is_some());
         assert_eq!(t.bystanders().len(), 1);
+        add(&mut t, 9, 124);
+        add(&mut t, 9, crate::survival::combat::mobs::PLAYER_TYPE);
+        assert!(t.mob(9).is_none(), "the id now belongs to a player");
         let mut data = PacketBuf::new();
         data.write_varint(6);
         data.write_u8(16);

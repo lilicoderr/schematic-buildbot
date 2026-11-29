@@ -70,6 +70,19 @@ fn a_creeper_is_hit_from_outside_its_range_with_a_sprint_then_left() {
 }
 
 #[test]
+fn a_distant_creeper_does_not_hide_the_zombies_already_on_the_bot() {
+    let g = TestGrid::flat(64);
+    let mobs = [mob(1, 23, -10.5, 0.5), mob(2, 124, 2.4, 0.5), mob(3, 124, 0.5, 2.4)];
+    let mut v = view(&g, &mobs, false);
+    v.has_food = false;
+    match decide(&v, &mut Memory::default()) {
+        Decision::Block { face, .. } => assert!((face.x + 10.5).abs() > 5.0, "faced the far creeper"),
+        Decision::Move { why: Why::Kite | Why::TakeSpot, .. } => {}
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn an_arrow_on_the_way_raises_the_shield_toward_the_shooter() {
     let g = TestGrid::flat(64);
     let mut s = mob(1, 91, 10.5, 0.5);

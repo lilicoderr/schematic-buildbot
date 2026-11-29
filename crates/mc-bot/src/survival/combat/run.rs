@@ -33,6 +33,8 @@ impl Fighter {
     /// Fight until nothing is left, the bot dies or `limit` passes.
     pub fn fight(&mut self, limit: Duration) -> Result<Report> {
         let end = Instant::now() + limit;
+        // a second bound next to the clock, for a decision that returns without taking a tick
+        let mut turns = limit.as_millis() / 25 + 200;
         let mut quiet = 0;
         let mut seen = false;
         let outcome = loop {
@@ -40,7 +42,8 @@ impl Fighter {
             if self.tracker.died {
                 break Outcome::Died;
             }
-            if Instant::now() >= end {
+            turns = turns.saturating_sub(1);
+            if Instant::now() >= end || turns == 0 {
                 break if self.stats.walled_in { Outcome::Walled } else { Outcome::TimeUp };
             }
             let clock = Instant::now();

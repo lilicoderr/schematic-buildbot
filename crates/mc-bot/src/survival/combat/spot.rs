@@ -4,14 +4,15 @@
 use super::deadend::is_dead_end;
 use super::escape::{dark, escape_path, passable};
 use super::field::{at, ledge, near_build, Flood};
-use super::grid::Grid;
+use super::grid::{Grid, Kind};
 use super::mobs::{Hostile, MobKind};
 use super::sight::mob_sees;
 use crate::nav::{cell_feet, Cell};
 
 fn wall(grid: &dyn Grid, c: Cell, d: (i32, i32)) -> bool {
     let n = (c.0 + d.0, c.1, c.2 + d.1);
-    at(grid, n, 0).is_solid() && at(grid, n, 1).is_solid()
+    // unloaded blocks are not a wall to lean on
+    (0..2).all(|dy| matches!(at(grid, n, dy), Kind::Solid | Kind::Build))
 }
 
 /// The dominant cardinal direction from `c` to the middle of the mobs.
@@ -34,9 +35,14 @@ pub fn cover(grid: &dyn Grid, c: Cell, mobs: &[Hostile]) -> (bool, u32) {
     (wall(grid, c, (-tx, -tz)), sides.iter().filter(|s| wall(grid, c, **s)).count() as u32)
 }
 
-/// A wall right behind the cell on any side (used by the creeper rule).
+/// A wall right behind the cell, seen from any one creeper (not from the middle of the crowd).
 pub fn backed(grid: &dyn Grid, c: Cell, mobs: &[Hostile]) -> bool {
-    cover(grid, c, mobs).0
+    mobs.iter().filter(|m| m.kind() == MobKind::Creeper).any(|m| cover(grid, c, std::slice::from_ref(m)).0)
+}
+
+/// A place no creeper may catch the bot in: against a wall or beside somebody's build.
+pub fn creeper_trap(grid: &dyn Grid, c: Cell, mobs: &[Hostile]) -> bool {
+    mobs.iter().any(|m| m.kind() == MobKind::Creeper) && (backed(grid, c, mobs) || near_build(grid, c, 4))
 }
 
 fn score(grid: &dyn Grid, c: Cell, mobs: &[Hostile], walk: u32) -> f64 {
@@ -59,8 +65,7 @@ pub fn allowed(grid: &dyn Grid, from: Cell, c: Cell, mobs: &[Hostile]) -> bool {
     if ledge(grid, c) || dark(grid, from, c) {
         return false;
     }
-    let creeper = mobs.iter().any(|m| m.kind() == MobKind::Creeper);
-    if creeper && (backed(grid, c, mobs) || near_build(grid, c, 4)) {
+    if creeper_trap(grid, c, mobs) {
         return false;
     }
     !is_dead_end(grid, c) && escape_path(grid, c, mobs).is_some()
@@ -77,7 +82,7 @@ pub fn choose(grid: &dyn Grid, from: Cell, mobs: &[Hostile], max_steps: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::survival::combat::grid::{Kind, TestGrid};
+    use crate::survival::combat::grid::TestGrid;
     use crate::world::Vec3;
 
     fn mob(type_id: i32, x: f64, z: f64) -> Hostile {
@@ -96,7 +101,7 @@ mod tests {
         let mobs = [mob(124, 9.5, 0.5), mob(124, 9.5, 2.5)];
         let path = choose(&g, (0, 64, 0), &mobs, 10).unwrap();
         let spot = *path.last().unwrap();
-        assert!(backed(&g, spot, &mobs), "{spot:?}");
+        assert!(cover(&g, spot, &mobs).0, "{spot:?}");
         assert!(escape_path(&g, spot, &mobs).is_some());
     }
 
@@ -108,6 +113,15 @@ mod tests {
             let path = choose(&g, start, &mobs, 10).unwrap();
             assert!(!backed(&g, *path.last().unwrap(), &mobs));
         }
+    }
+
+    #[test]
+    fn zombies_on_the_far_side_do_not_hide_a_wall_behind_a_creeper_fight() {
+        let g = walled();
+        let creeper = mob(23, 9.5, 0.5);
+        let mobs = [creeper.clone(), mob(124, -20.5, 0.5), mob(124, -20.5, 2.5)];
+        assert!(backed(&g, (-3, 64, 0), &mobs));
+        assert!(!allowed(&g, (0, 64, 0), (-3, 64, 0), &mobs));
     }
 
     #[test]
@@ -127,7 +141,7 @@ mod tests {
         g.fill((3, 64, 0), (3, 65, 0), Kind::Air);
         let mobs = [mob(124, 9.5, 0.5)];
         let spot = *choose(&g, (0, 64, 0), &mobs, 8).unwrap().last().unwrap();
-        assert!(cover(&g, spot, &mobs).1 == 2 || backed(&g, spot, &mobs), "{spot:?}");
+        assert!(cover(&g, spot, &mobs).1 == 2 || cover(&g, spot, &mobs).0, "{spot:?}");
         // the end of a closed 1-wide alley is never chosen
         let mut g = TestGrid::flat(64);
         g.fill((-6, 64, -1), (2, 66, 1), Kind::Solid);
