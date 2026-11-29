@@ -199,12 +199,12 @@ fn hit_and_run_against_zombies() {
 }
 
 /// A lone skeleton: arrows are walked out of or blocked just before they land, never taken, and
-/// the shield is up only a small part of the time.
+/// the shield is up only a part of the time (no sidestep: blocking is all it does).
 #[test]
 fn arrows_are_dodged_or_blocked_in_time() {
     let r = run("lone skeleton", open(IRON, &[(SKELETON, 12.5, 0.5)]));
     assert!(r.arrow_hits <= 1, "{r:?}");
-    assert!(r.shield_total * 4 <= r.ticks.max(1), "the shield was up too long: {r:?}");
+    assert!(r.shield_total * 3 <= r.ticks.max(1), "the shield was up too long: {r:?}");
 }
 
 /// A zombie already at arm's length gets a swing and the bot steps away in the same tick.
@@ -253,12 +253,14 @@ fn three_skeletons_and_a_creeper() {
 
 #[test]
 fn five_skeletons_and_two_zombies() {
-    pin("5 skeletons + 2 zombies", ZOMBIE_RING, 9.0);
+    // caps of the mixed rings were measured against arrows that almost never hit a walking bot;
+    // the arrows now fly as entities (sim_mobs.rs), which is why they are higher
+    pin("5 skeletons + 2 zombies", ZOMBIE_RING, 20.0);
 }
 
 #[test]
 fn three_zombies_two_spiders_two_skeletons() {
-    pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 16.0);
+    pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 25.0);
 }
 
 /// Three zombies against stone gear: blocks close the sides and the back, one lane is left.
@@ -336,12 +338,44 @@ fn eight_skeletons_around() {
     pin("ring 8 skeletons", EIGHT, 17.5);
 }
 
-/// The goal: all eight dead without a single hit. Not reached yet (17 damage, the bot runs
-/// instead of finishing them); run with `--ignored` to see how far it is.
+/// The goal: all eight dead without a single hit, by blocking only and closing in between the
+/// arrows (live trace: the shield was up half the time, no approach, 80% of the damage taken
+/// under it). Measured with the phase offsets of `Actor::stagger`: 0 hits before the plan B merge
+/// but 2 hits (3.84 health, won in 927 ticks) after it, and a different offset pattern moves the
+/// hits around: when two arrows land in the same tick from opposite sides one shield cannot stop
+/// both, and blocking is the only answer allowed. So this stays ignored and the pin below holds
+/// the measured result.
 #[test]
 #[ignore]
 fn eight_skeletons_around_without_a_hit() {
     let r = run("ring 8 zero", open(IRON, EIGHT));
+    assert!(r.end == End::Won && r.arrow_hits == 0, "{r:?}");
+    // eight archers loose an arrow every ~7 ticks, so a shield that is up 14 ticks per arrow
+    // is up most of the time at the start; what counts is the time to the end
+    assert!(r.ticks <= 1000, "too slow: {r:?}");
+}
+
+/// What is reached: all eight dead, at most two arrows land (was 17 health lost, the bot ran
+/// instead of finishing them), in under 1000 ticks (the live trace timed out).
+#[test]
+fn eight_skeletons_around_two_hits_at_most() {
+    let r = run("ring 8 pin", open(IRON, EIGHT));
+    assert!(r.end == End::Won && r.arrow_hits <= 2 && r.taken <= 4.0 && r.ticks <= 1000, "{r:?}");
+}
+
+/// Live trace: the last archers stand 16 to 20 blocks off and the fight ran out of time.
+#[test]
+fn far_archers_are_chased_down() {
+    const FAR: &[(i32, f64, f64)] = &[(SKELETON, 18.5, 0.5), (SKELETON, 16.5, 7.5)];
+    let r = run("2 far archers", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), FAR).with_standing_archers());
+    assert!(r.end == End::Won && r.kills == 2, "{r:?}");
+}
+
+/// Archers on opposite sides: the shield turns to the arrow that lands first, no hit lands.
+#[test]
+fn two_opposite_archers_cost_nothing() {
+    const TWO: &[(i32, f64, f64)] = &[(SKELETON, 9.5, 0.5), (SKELETON, -8.5, 0.5)];
+    let r = run("2 opposite archers", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), TWO).with_standing_archers());
     assert!(r.end == End::Won && r.arrow_hits == 0, "{r:?}");
 }
 

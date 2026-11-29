@@ -5,6 +5,7 @@ pub mod deadend;
 pub mod dodge;
 pub mod exposure;
 pub mod projectile;
+pub mod ring;
 pub mod escape;
 pub mod field;
 pub mod grid;

@@ -4,17 +4,69 @@ use super::field::{standable, Flood};
 use super::grid::{Grid, TestGrid};
 use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS, BOW_RANGE, FUSE_TICKS, SHIELD_WARMUP_TICKS, SWELL_CANCEL, SWELL_START};
 use super::sight::{mob_sees, shield_covers};
+use super::projectile::{Kind, Projectile};
 use super::sim::Sim;
 use crate::nav::{cell_feet, feet_cell};
-use crate::world::Vec3;
+use crate::world::{BlockPos, Vec3};
 
 pub struct Actor {
     pub mob: Hostile,
     cooldown: i32,
-    /// Ticks until a loosed arrow arrives.
-    arrow: Option<i32>,
-    /// Where the bot stood when the arrow was loosed: an arrow flies straight on.
-    aim: Vec3,
+    /// Stands still where it is (live skeletons keep their distance instead of closing in).
+    pub holds: bool,
+}
+
+// Vanilla 1.21.1 skeleton: the bow is drawn 20 ticks (`BOW_DRAW_TICKS`), then the next draw may
+// start `SKELETON_INTERVAL` ticks after the shot (40 on Easy to Normal, 20 on Hard), so a shot
+// leaves every 60 (40 on Hard) ticks. The arrow leaves at 1.6 blocks per tick, aimed at the
+// target's lower body plus 0.2 per block of distance upward, then gravity 0.05 per tick and
+// drag 0.99 per tick act on it. The inaccuracy (spread 10 on Normal) is not simulated: every
+// arrow flies at the spot where the bot stood at the loosing.
+pub const SKELETON_INTERVAL: i32 = 40;
+pub const ARROW_SPEED: f64 = 1.6;
+
+/// The arrow a skeleton at `from` looses at `target` (the bot's feet).
+fn loose_arrow(id: i32, from: Vec3, target: Vec3) -> Projectile {
+    let pos = Vec3::new(from.x, from.y + 1.64, from.z);
+    let (dx, dz) = (target.x - pos.x, target.z - pos.z);
+    let dy = target.y + 0.6 - pos.y + dx.hypot(dz) * 0.2;
+    let l = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-9);
+    let k = ARROW_SPEED / l;
+    Projectile { id, kind: Kind::Arrow, pos, vel: Vec3::new(dx * k, dy * k, dz * k) }
+}
+
+/// Fly every arrow one tick; arrows that hit the bot do damage (the shield may stop them).
+fn fly(sim: &mut Sim) {
+    let feet = sim.body.feet;
+    let mut hits = Vec::new();
+    let arrows = std::mem::take(&mut sim.flying);
+    for (mut p, age) in arrows {
+        let before = p.pos;
+        let mut gone = age > 120;
+        for i in 1..=4 {
+            let f = f64::from(i) / 4.0;
+            let q = Vec3::new(before.x + p.vel.x * f, before.y + p.vel.y * f, before.z + p.vel.z * f);
+            let block = BlockPos::new(q.x.floor() as i32, q.y.floor() as i32, q.z.floor() as i32);
+            if crate::survival::combat::grid::Grid::kind(&sim.grid, block).is_solid() || q.y < f64::from(sim.grid.floor) {
+                gone = true;
+                break;
+            }
+            let inside = (q.x - feet.x).abs() < 0.55 && (q.z - feet.z).abs() < 0.55 && q.y > feet.y - 0.25 && q.y < feet.y + 2.05;
+            if inside {
+                hits.push(before);
+                gone = true;
+                break;
+            }
+        }
+        if !gone {
+            p.pos = Vec3::new(before.x + p.vel.x, before.y + p.vel.y, before.z + p.vel.z);
+            p.vel = Vec3::new(p.vel.x * 0.99, p.vel.y * 0.99 - 0.05, p.vel.z * 0.99);
+            sim.flying.push((p, age + 1));
+        }
+    }
+    for source in hits {
+        damage(sim, source, 4.0, false);
+    }
 }
 
 /// Move `pos` by (dx, dz) when the bot-sized column there can be stood in.
@@ -42,7 +94,14 @@ fn climb(grid: &TestGrid, pos: &mut Vec3, feet: Vec3) {
 
 impl Actor {
     pub fn new(mob: Hostile) -> Actor {
-        Actor { mob, cooldown: 0, arrow: None, aim: Vec3::new(0.0, 0.0, 0.0) }
+        Actor { mob, cooldown: 0, holds: false }
+    }
+
+    /// Start the bow cooldown at an index-dependent point of its cycle.
+    pub fn stagger(&mut self, i: i32) {
+        if self.mob.kind() == MobKind::Skeleton {
+            self.cooldown = (i * 7) % SKELETON_INTERVAL;
+        }
     }
 
     /// An arrow hit; true when it kills.
@@ -74,6 +133,9 @@ fn damage(sim: &mut Sim, source: Vec3, raw: f64, push: bool) {
         }
         return;
     }
+    if !push {
+        println!("HIT t{} shield_ticks {} yaw {:.0} source ({:.1},{:.1}) bot ({:.1},{:.1}) decision {:?}", sim.last.0, sim.shield_ticks, sim.yaw, source.x, source.z, sim.body.feet.x, sim.body.feet.z, sim.last.1);
+    }
     let a = f64::from(sim.me.armor_points.min(20));
     let loss = raw * (1.0 - (a - 4.0 * raw / 8.0).max(a / 5.0) / 25.0);
     sim.health -= loss;
@@ -101,6 +163,7 @@ pub fn act(sim: &mut Sim) {
     let paths = Flood::run(&sim.grid, feet_cell(feet), 40, &|_| true);
     let mut hits: Vec<(Vec3, f64, bool)> = Vec::new();
     let mut gone = Vec::new();
+    let mut shots = Vec::new();
     for (i, a) in sim.mobs.iter_mut().enumerate() {
         a.cooldown -= 1;
         let kind = a.mob.kind();
@@ -116,24 +179,16 @@ pub fn act(sim: &mut Sim) {
                 walks = d > 0.9;
             }
             MobKind::Skeleton => {
-                walks = !(sees && d < BOW_RANGE);
-                if let Some(left) = a.arrow {
-                    a.arrow = (left > 1).then_some(left - 1);
-                    if left <= 1 {
-                        a.mob.drawing = false;
-                        if sees && feet.horiz_dist(a.aim) < 0.8 {
-                            hits.push((a.mob.pos, 4.0, false));
-                        }
-                    }
-                } else if walks {
+                walks = !a.holds && !(sees && d < BOW_RANGE);
+                if !sees || d >= BOW_RANGE {
                     (a.mob.drawing, a.mob.draw_ticks) = (false, 0);
                 } else if a.cooldown <= 0 {
                     a.mob.draw_ticks = if a.mob.drawing { a.mob.draw_ticks + 1 } else { 0 };
                     a.mob.drawing = true;
                     if a.mob.draw_ticks >= BOW_DRAW_TICKS {
-                        a.arrow = Some((d / 1.6).ceil() as i32 + 1);
-                        a.cooldown = 40;
-                        a.aim = feet;
+                        shots.push(loose_arrow(0, a.mob.pos, feet));
+                        (a.mob.drawing, a.mob.draw_ticks) = (false, 0);
+                        a.cooldown = SKELETON_INTERVAL;
                     }
                 }
             }
@@ -182,6 +237,13 @@ pub fn act(sim: &mut Sim) {
     sim.mobs.retain(|a| a.mob.health > 0.0);
     for (source, raw, push) in hits {
         damage(sim, source, raw, push);
+    }
+    // arrows loosed this tick start to fly next tick
+    fly(sim);
+    for mut p in shots {
+        sim.next_arrow += 1;
+        p.id = sim.next_arrow;
+        sim.flying.push((p, 0));
     }
     // mobs do not stand inside one another
     for i in 0..sim.mobs.len() {

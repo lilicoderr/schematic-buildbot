@@ -83,7 +83,7 @@ fn the_breakout_goes_away_from_a_creeper() {
 }
 
 fn view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile], charged: bool) -> View<'a> {
-    View { grid, feet: Vec3::new(0.5, 64.0, 0.5), mobs, bystanders: &[], me: IRON, since_swing: if charged { 20 } else { 0 }, charge: 13, sweeping: true, has_food: false, blocks: 32, bow: Default::default(), wear: Default::default(), eating: 0 }
+    View { grid, feet: Vec3::new(0.5, 64.0, 0.5), mobs, bystanders: &[], projectiles: &[], me: IRON, since_swing: if charged { 20 } else { 0 }, charge: 13, sweeping: true, has_food: false, blocks: 32, bow: Default::default(), wear: Default::default(), eating: 0 }
 }
 
 #[test]
