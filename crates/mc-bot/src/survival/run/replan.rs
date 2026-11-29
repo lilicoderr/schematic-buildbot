@@ -26,6 +26,12 @@ impl<B: Body> Run<B> {
             let wish = wanted.entry(cooked).or_default();
             *wish = (*wish).max(n + held);
         }
+        if let Some((pick, n)) = super::care::spare_pickaxe(&have) {
+            // nearly spent pickaxes do not count: a whole spare is made before one breaks
+            have.tools.retain(|t| !(t.0.ends_with("_pickaxe") && super::care::worn_out(&t.0, t.1)));
+            let wish = wanted.entry(pick.to_string()).or_default();
+            *wish = (*wish).max(n);
+        }
         for s in self.stations_near() {
             have.add(&s, 1, None);
             // a placed station is not one of the wanted ones

@@ -33,7 +33,13 @@ pub fn engages(seen: &[(i32, f64)], given_up: &GivenUp, now: Instant, health: f3
 pub struct CombatGuard {
     /// Mobs a fight could not get at (or get away from the bot).
     given_up: GivenUp,
+    /// The cells the bot stood in, oldest first: the way back from a creeper.
+    trail: Vec<Cell>,
+    /// Where the bot last walled a creeper off.
+    sealed: Option<Cell>,
 }
+
+const TRAIL: usize = 48;
 
 impl CombatGuard {
     /// After a fight that landed no blow and left them there, stop starting fights over these.
@@ -50,6 +56,20 @@ fn seen(fighter: &Fighter) -> Vec<(i32, f64)> {
 impl Guard<Fighter> for CombatGuard {
     fn watch(&mut self, fighter: &mut Fighter) -> Res<bool> {
         fighter.sense();
+        let feet = Body::feet(fighter);
+        if self.trail.last() != Some(&feet) {
+            self.trail.push(feet);
+            if self.trail.len() > TRAIL {
+                self.trail.remove(0);
+            }
+        }
+        // creepers alone: keep the gap rather than start a fight (a bow or a strike and back
+        // is the fight code's, when the plan says so)
+        let all = seen(fighter);
+        let creepers = fighter.creepers().len();
+        if creepers > 0 && all.iter().filter(|s| s.1 < ENGAGE).count() == creepers && super::creeper::keep_away(fighter, &mut self.trail, &mut self.sealed)? {
+            return Ok(true);
+        }
         if !engages(&seen(fighter), &self.given_up, Instant::now(), fighter.hands.vitals.health) {
             return Ok(false);
         }
@@ -103,6 +123,30 @@ impl Body for Fighter {
         self.tracker.mobs().iter().filter(|m| m.pos.dist(at) <= radius).count() as u32
     }
     fn wear_best(&mut self) -> Res<()> { Body::wear_best(&mut self.hands) }
+    fn armor_points(&self) -> u32 { crate::survival::combat::kit::armor_points(&self.hands) }
+    fn has_shield(&self) -> bool { crate::survival::combat::kit::has_shield(&self.hands) }
+    fn has_bow(&self) -> bool { crate::survival::combat::kit::carried(&self.hands).contains(&"bow") }
+    fn creepers(&self) -> Vec<Cell> {
+        use crate::survival::combat::mobs::MobKind;
+        self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Creeper).map(|m| crate::nav::feet_cell(m.pos)).collect()
+    }
+    fn wall_off(&mut self, toward: Cell) -> Res<()> {
+        let feet = Body::feet(&self.hands);
+        let mut placed = 0;
+        for at in super::care::wall_cells(feet, toward) {
+            if self.hands.is_solid(at) {
+                placed += 1;
+                continue;
+            }
+            let Some(item) = crate::survival::combat::kit::FILLERS.iter().copied().find(|f| self.hands.count_of(f) > 0) else { break };
+            let r = self.hands.place_block(item, at);
+            if sorted(&self.hands, r).is_ok() {
+                self.wall_blocks.push(at);
+                placed += 1;
+            }
+        }
+        if placed == 0 { super::body::soft("no block could be placed") } else { Ok(()) }
+    }
     fn toss(&mut self, item: &str, count: u32) -> Res<u32> { Body::toss(&mut self.hands, item, count) }
     fn animals(&self, radius: f64) -> Vec<super::body::Animal> { Body::animals(&self.hands, radius) }
     fn attack(&mut self, id: i32) -> Res<()> { Body::attack(&mut self.hands, id) }

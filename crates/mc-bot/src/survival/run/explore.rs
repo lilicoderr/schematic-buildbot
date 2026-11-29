@@ -58,6 +58,9 @@ pub fn mining_level(block: &str) -> Option<i32> {
 impl<B: Body> Run<B> {
     /// A few steps of stairs down to `level`, or of tunnel once there.
     pub fn explore_underground(&mut self, explorer: &mut Explorer, level: i32) -> Res<()> {
+        if !super::care::may_dig_down(self.body.health()) {
+            return soft("too hurt to dig down or explore caves");
+        }
         let mut taken = 0;
         let mut turns = 0;
         let mut seen = HashSet::new();

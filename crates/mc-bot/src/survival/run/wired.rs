@@ -53,9 +53,9 @@ impl<B: Body> Run<B> {
     }
 
     /// Whether the bot is below solid ground.
-    fn underground(&self) -> bool {
+    pub(super) fn underground(&self) -> bool {
         let (x, y, z) = self.body.feet();
-        (2..=SKY).any(|d| self.body.block(BlockPos::new(x, y + d, z)).is_some_and(|b| !super::ground::passable(b)))
+        (2..=SKY).any(|d| self.body.block(BlockPos::new(x, y + d, z)).is_some_and(|b| !super::ground::passable(b) && !b.ends_with("_leaves") && !b.ends_with("_log")))
     }
 
     /// After a block was dug underground: a torch every few blocks, if one is carried.

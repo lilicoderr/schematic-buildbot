@@ -8,6 +8,10 @@ const LEG: i32 = 40;
 
 impl<B: Body> Run<B> {
     pub fn explore_surface(&mut self, explorer: &mut Explorer) -> Res<()> {
+        if self.hurt && self.body.is_night() {
+            self.body.rest(1000)?;
+            return super::body::soft("too hurt to travel over land at night");
+        }
         let here = self.body.feet();
         let home = *self.state.home.get_or_insert(here);
         explorer.waypoint += 1;

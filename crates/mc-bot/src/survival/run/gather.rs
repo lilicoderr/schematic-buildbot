@@ -54,6 +54,10 @@ impl<B: Body> Run<B> {
                 return soft(format!("gathering {item} took too many rounds"));
             }
             self.upkeep()?;
+            if super::care::surface_work(&quarry.blocks) && self.underground() {
+                self.say("going up to the surface first");
+                self.surface_first()?;
+            }
             if self.body.free_slots() <= if self.squeeze { 0 } else { FULL_AT } {
                 return soft("inventory full");
             }

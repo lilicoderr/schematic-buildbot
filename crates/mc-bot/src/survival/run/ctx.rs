@@ -45,6 +45,13 @@ pub struct Run<B: Body> {
     pub(super) bred_at: Option<Instant>,
     /// Tunnel blocks dug since the last torch.
     pub(super) dark: u32,
+    /// Hurt: no risky work until healed (see `care`).
+    pub(super) hurt: bool,
+    /// The last cell seen under the open sky: the way out of a cave.
+    pub(super) surface: Option<crate::nav::Cell>,
+    /// The cell whose sides were sealed for the rest, and what the last death cost (items).
+    pub(super) niche: Option<crate::nav::Cell>,
+    pub(super) lost_items: u32,
 }
 
 impl<B: Body> Run<B> {
@@ -66,6 +73,10 @@ impl<B: Body> Run<B> {
             chores_at: None,
             bred_at: None,
             dark: 0,
+            hurt: false,
+            surface: None,
+            niche: None,
+            lost_items: 0,
         }
     }
 
@@ -118,6 +129,9 @@ impl<B: Body> Run<B> {
             return Err(Fail::Lost("time limit reached".into()));
         }
         self.expire_placed();
+        if !self.underground() {
+            self.surface = Some(self.body.feet());
+        }
         let moved = self.guard.watch(&mut self.body)?;
         if self.body.food() <= HUNGRY {
             match self.body.eat() {

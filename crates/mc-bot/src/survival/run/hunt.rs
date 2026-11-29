@@ -94,7 +94,9 @@ impl<B: Body> Run<B> {
     /// Hungry with nothing to eat and game in sight: hunt before anything else (the plan is
     /// just that meal, cooked). `None`: carry on with the real plan.
     pub(super) fn food_first(&self) -> Option<BTreeMap<String, u32>> {
-        if self.body.food() > 12 {
+        // hurt and not fed enough to regenerate: food is the top task
+        let starving = self.body.food() <= 12 || (self.hurt && self.body.food() < super::care::FIT_FOOD);
+        if !starving {
             return None;
         }
         let inv = self.body.carried();
