@@ -14,6 +14,7 @@ impl Body for Mock {
         self.feet
     }
     fn block(&self, p: BlockPos) -> Option<&'static str> {
+        self.looks.set(self.looks.get() + 1);
         let near = (p.x - self.feet.0).abs() <= 64 && (p.z - self.feet.2).abs() <= 64;
         near.then(|| self.get(p))
     }

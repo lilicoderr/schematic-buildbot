@@ -12,6 +12,11 @@ impl<B: Body> Run<B> {
             self.body.rest(1000)?;
             return super::body::soft("too hurt to travel over land at night");
         }
+        let armed = super::gear_pick::best_sword(&self.body.carried()).is_some();
+        if !super::care::may_go_out(self.body.is_night(), armed) {
+            self.body.rest(1000)?;
+            return super::body::soft("no sword: not travelling over land at night");
+        }
         let here = self.body.feet();
         let home = *self.state.home.get_or_insert(here);
         explorer.waypoint += 1;

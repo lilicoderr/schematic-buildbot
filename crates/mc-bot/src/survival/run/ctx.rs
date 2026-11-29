@@ -57,6 +57,8 @@ pub struct Run<B: Body> {
     /// The cell whose sides were sealed for the rest, and what the last death cost (items).
     pub(super) niche: Option<crate::nav::Cell>,
     pub(super) lost_items: u32,
+    /// Answers of the dig rules for one gather task (the bot's own tunnels change nothing in them).
+    pub(super) dig_ok: std::collections::HashMap<crate::world::BlockPos, bool>,
 }
 
 impl<B: Body> Run<B> {
@@ -85,6 +87,7 @@ impl<B: Body> Run<B> {
             surface: None,
             niche: None,
             lost_items: 0,
+            dig_ok: std::collections::HashMap::new(),
         }
     }
 

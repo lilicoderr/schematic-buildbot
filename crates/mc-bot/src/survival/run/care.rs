@@ -30,6 +30,24 @@ pub fn may_dig_down(health: f32) -> bool {
     health >= DIG_HEALTH
 }
 
+/// Below this height (or out at night) the bot goes only with a sword in hand.
+pub const SWORD_DEPTH: i32 = 50;
+
+/// Going down to `to` is allowed: never below [`SWORD_DEPTH`] unarmed.
+pub fn may_descend_to(to: i32, armed: bool) -> bool {
+    armed || to >= SWORD_DEPTH
+}
+
+/// Leaving shelter at night is allowed only armed.
+pub fn may_go_out(night: bool, armed: bool) -> bool {
+    armed || !night
+}
+
+/// Eat first when the bar is not fit and the way leads below [`SWORD_DEPTH`] + 10.
+pub fn eat_before_descent(to: i32, food: i32) -> bool {
+    to < SWORD_DEPTH + 10 && food < FIT_FOOD
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Creeper {
     /// Far enough, or nothing to do about it.

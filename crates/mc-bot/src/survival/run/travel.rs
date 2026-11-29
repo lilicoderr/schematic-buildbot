@@ -12,6 +12,18 @@ use std::collections::{HashMap, HashSet};
 const REPLANS: usize = 12;
 
 impl<B: Body> Run<B> {
+    /// [`Self::plan_way`] with a given gear, whose dig-rule answers may already be cached.
+    pub fn plan_way_with(
+        &self,
+        gear: &super::moves::Gear,
+        goal: &dyn Fn(Cell) -> bool,
+        estimate: &dyn Fn(Cell) -> u32,
+        limits: Limits,
+    ) -> Option<Vec<Move>> {
+        let view = |p| self.body.block(p);
+        find(&view, gear, self.body.feet(), goal, estimate, &HashSet::new(), limits)
+    }
+
     pub fn plan_way(
         &self,
         goal: &dyn Fn(Cell) -> bool,

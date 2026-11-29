@@ -61,6 +61,18 @@ impl<B: Body> Run<B> {
         if !super::care::may_dig_down(self.body.health()) {
             return soft("too hurt to dig down or explore caves");
         }
+        let armed = super::gear_pick::best_sword(&self.body.carried()).is_some();
+        if !super::care::may_go_out(self.body.is_night(), armed) {
+            self.body.rest(1000)?;
+            return soft("no sword: not mining out at night");
+        }
+        let low = self.body.feet().1 - 1;
+        if !super::care::may_descend_to(low.min(level), armed) {
+            return soft("no sword: not going below y 50");
+        }
+        if super::care::eat_before_descent(level, self.body.food()) {
+            self.eat_up()?;
+        }
         let mut taken = 0;
         let mut turns = 0;
         let mut seen = HashSet::new();

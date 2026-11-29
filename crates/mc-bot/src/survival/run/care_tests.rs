@@ -102,3 +102,10 @@ fn a_spare_pickaxe_is_wanted_before_the_last_one_wears_out() {
     iron.add("stick", 4, None);
     assert_eq!(spare_pickaxe(&iron), None, "iron is not cheap");
 }
+
+#[test]
+fn depth_night_and_hunger_rules() {
+    assert!(!may_descend_to(49, false) && may_descend_to(49, true) && may_descend_to(50, false));
+    assert!(!may_go_out(true, false) && may_go_out(true, true) && may_go_out(false, false));
+    assert!(eat_before_descent(55, 10) && !eat_before_descent(55, 18) && !eat_before_descent(70, 3));
+}
