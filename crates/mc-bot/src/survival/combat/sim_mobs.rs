@@ -51,11 +51,24 @@ impl Actor {
 /// Damage from `source`, unless the raised shield faces it.
 fn damage(sim: &mut Sim, source: Vec3, raw: f64, push: bool) {
     if sim.shield_ticks >= SHIELD_WARMUP_TICKS as u32 && shield_covers(sim.body.feet, sim.yaw, source) {
+        if let Some(s) = sim.wear.shield.as_mut() {
+            s.left -= super::supply::shield_wear(raw as f32);
+            if s.left <= 0 {
+                (sim.wear.shield, sim.me.shield) = (None, false);
+            }
+        }
         return;
     }
     let a = f64::from(sim.me.armor_points.min(20));
     let loss = raw * (1.0 - (a - 4.0 * raw / 8.0).max(a / 5.0) / 25.0);
     sim.health -= loss;
+    if let Some(a) = sim.wear.armor.as_mut() {
+        a.left -= 1;
+        if a.left <= 0 {
+            sim.wear.armor = None;
+            sim.me.armor_points = sim.me.armor_points * 3 / 4;
+        }
+    }
     sim.taken += loss;
     sim.arrow_hits += u32::from(!push);
     if push {

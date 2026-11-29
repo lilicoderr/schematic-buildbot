@@ -138,7 +138,7 @@ fn wall_cell(feet: Vec3, from: Vec3, head: bool) -> BlockPos {
 /// One block of a wall between the bot and the archer that has it in sight: first the cell at
 /// foot height, then the one above (the eye line). Never with a melee mob at the bot.
 pub fn wall_up(v: &View, mem: &mut Memory) -> Option<Decision> {
-    if v.blocks < 1 || mem.placed_count >= WALL_BUDGET || v.mobs.iter().any(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 3.5) {
+    if !super::supply::may_place(v, 1) || mem.placed_count >= WALL_BUDGET || v.mobs.iter().any(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 3.5) {
         return None;
     }
     let archer = *archers_on(v, v.feet).first()?;

@@ -272,6 +272,10 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     if let Some(d) = super::shelter::step(v, mem) {
         return d;
     }
+    if let Some(d) = super::supply_live::withdraw(v, &targets) {
+        mem.spot = None;
+        return d;
+    }
     if let Some(d) = flee(v, mem) {
         mem.spot = None;
         return d;

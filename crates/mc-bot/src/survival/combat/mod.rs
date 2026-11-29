@@ -37,6 +37,12 @@ pub mod special;
 pub mod execute;
 pub mod fighter;
 pub mod kit;
+pub mod supply;
+pub mod supply_live;
+#[cfg(test)]
+mod supply_tests;
+#[cfg(test)]
+mod sim_supply;
 pub mod run;
 pub mod tracker;
 pub mod wallin;

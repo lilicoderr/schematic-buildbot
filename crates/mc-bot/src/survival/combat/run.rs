@@ -71,6 +71,8 @@ impl Fighter {
         if outcome == Outcome::Won {
             // hook: block_tactics takes its own blocks down again
             let _ = self.clean_up_blocks();
+            // hook: supply_live picks the arrows up again
+            self.recover_arrows();
         }
         if outcome != Outcome::Died {
             self.lower_shield()?;

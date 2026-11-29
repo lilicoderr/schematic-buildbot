@@ -115,13 +115,14 @@ impl Fighter {
             feet: self.body.feet,
             mobs: &mobs,
             bystanders: &bystanders,
-            me: kit::strength(h),
+            me: super::supply::adjust(kit::strength(h), &super::supply_live::wear(h)),
             since_swing: self.since_swing,
             charge: charge_ticks(weapon),
             sweeping: weapon.is_some_and(|w| w.ends_with("_sword")),
             has_food: h.food_available().is_some(),
             blocks: kit::blocks(h),
             bow: kit::bow(h, self.drawn),
+            wear: super::supply_live::wear(h),
         };
         let clock = std::time::Instant::now();
         let decision = decide(&view, &mut self.memory);
