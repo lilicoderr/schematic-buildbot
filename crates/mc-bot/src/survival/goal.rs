@@ -168,12 +168,14 @@ mod tests {
     fn unfinished_stages_say_not_implemented() {
         use crate::survival::dragon;
         let mut run = Run::new(Mock::new(world), State::default());
-        for goal in [Goal::NetherReady, Goal::BlazeRods(7), Goal::EyesOfEnder(12), Goal::StrongholdPortal, Goal::KillDragon] {
+        for goal in [Goal::BlazeRods(7), Goal::EyesOfEnder(12), Goal::StrongholdPortal, Goal::KillDragon] {
             let out = dragon::run_stage(&mut run, &goal);
             assert!(matches!(out, Outcome::NotImplemented(ref m) if !m.is_empty()), "{goal:?}: {out:?}");
         }
         // pearls have a module now: with no gold and no endermen about there is no way to get them
         assert!(matches!(dragon::run_stage(&mut run, &Goal::EnderPearls(12)), Outcome::Stuck(_)));
+        // the portal stage needs hands that can work near lava, which the mock body lacks
+        assert!(matches!(dragon::run_stage(&mut run, &Goal::NetherReady), Outcome::NeedsPerson(_)));
         assert_eq!(dragon::run_stage(&mut run, &Goal::IronGear), Outcome::Done);
     }
 

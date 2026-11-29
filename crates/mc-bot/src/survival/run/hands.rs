@@ -24,6 +24,9 @@ pub(super) fn sorted<T>(h: &Hands, result: io::Result<T>) -> Res<T> {
 }
 
 impl Body for Hands {
+    fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> {
+        Some(self)
+    }
     fn feet(&self) -> Cell {
         self.cell()
     }
