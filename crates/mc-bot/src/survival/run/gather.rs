@@ -54,7 +54,11 @@ impl<B: Body> Run<B> {
             if round >= MAX_ROUNDS {
                 return soft(format!("gathering {item} took too many rounds"));
             }
+            #[cfg(test)]
+            self.say(format!("LOOK round {round} start {}", super::mock::LOOKS.with(std::cell::Cell::get)));
             self.upkeep()?;
+            #[cfg(test)]
+            self.say(format!("LOOK after upkeep {}", super::mock::LOOKS.with(std::cell::Cell::get)));
             if super::care::surface_work(&quarry.blocks) && self.underground() {
                 self.say("going up to the surface first");
                 self.surface_first()?;
@@ -80,6 +84,8 @@ impl<B: Body> Run<B> {
             if idle > PATIENCE {
                 return soft(format!("no more {item} to be had ({have}/{})", quarry.total));
             }
+            #[cfg(test)]
+            self.say(format!("LOOK before mine {}", super::mock::LOOKS.with(std::cell::Cell::get)));
             match if misses < 6 { self.mine_one(quarry, &mut banned) } else { Ok(false) } {
                 Ok(true) => continue,
                 Ok(false) => {}

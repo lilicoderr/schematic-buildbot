@@ -78,3 +78,18 @@ fn digging_stays_inside_the_allowed_areas() {
     rules.areas.push(Area::new((0, 0), (0, 0)));
     assert!(!may(open, &rules, (0, 63, 0)), "protected wins");
 }
+
+#[test]
+fn the_cell_question_gives_the_same_answer_as_the_full_scan() {
+    use super::structure::{built_near, built_near_with, CELL};
+    let world = |p: BlockPos| Some(if (p.x, p.y, p.z) == (3, 1, -2) { "torch" } else { "stone" });
+    let own = |_: BlockPos| false;
+    let at = BlockPos::new(0, 0, 0);
+    let truth = |c: (i32, i32, i32)| {
+        (0..CELL).any(|x| (0..CELL).any(|y| (0..CELL).any(|z| world(BlockPos::new(c.0 * CELL + x, c.1 * CELL + y, c.2 * CELL + z)) == Some("torch"))))
+    };
+    assert_eq!(built_near_with(&world, &own, at, &truth), built_near(&world, &own, at));
+    assert!(built_near_with(&world, &own, at, &truth).is_some());
+    assert!(built_near_with(&world, &own, at, &|_| false).is_none());
+    assert!(built_near_with(&world, &own, BlockPos::new(30, 0, 0), &truth).is_none());
+}

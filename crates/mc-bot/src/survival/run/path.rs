@@ -15,6 +15,15 @@ pub struct Limits {
 
 pub const NEAR: Limits = Limits { nodes: 30_000, radius: 48 };
 
+thread_local! {
+    static EXPANDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Nodes expanded by [`find`] so far on this thread (a cost measure for the tests).
+pub fn nodes_expanded() -> u64 {
+    EXPANDED.with(std::cell::Cell::get)
+}
+
 /// `estimate` is a lower guess of the cost left (0 for a plain nearest-goal search).
 pub fn find(
     view: &View,
@@ -44,6 +53,7 @@ pub fn find(
             return Some(path);
         }
         expanded += 1;
+        EXPANDED.with(|e| e.set(e.get() + 1));
         if expanded > limits.nodes {
             return None;
         }

@@ -3,7 +3,7 @@
 
 use super::ground::{carries, falls, liquid, passable};
 use super::protect::Rules;
-use super::safety::{at, no_lava_near, safe_to_dig, View};
+use super::safety::{at, no_lava_near, safe_to_dig_with, View};
 use crate::nav::Cell;
 use crate::survival::plan::tools::{dig_ticks, DigMods};
 use crate::world::BlockPos;
@@ -46,6 +46,8 @@ pub struct Gear {
     pub rules: Rules,
     /// Answers of the dig rules; a `Gear` lives for one search over an unchanging view.
     pub checked: RefCell<HashMap<BlockPos, bool>>,
+    /// Whether a block of space holds any sign of people (see `built_near_with`).
+    pub signs: RefCell<HashMap<(i32, i32, i32), bool>>,
 }
 
 impl Gear {
@@ -55,7 +57,15 @@ impl Gear {
     }
 
     pub fn diggable(&self, view: &View, p: BlockPos) -> bool {
-        *self.checked.borrow_mut().entry(p).or_insert_with(|| safe_to_dig(view, &self.rules, p))
+        *self.checked.borrow_mut().entry(p).or_insert_with(|| {
+            let has_sign = |c: (i32, i32, i32)| {
+                *self.signs.borrow_mut().entry(c).or_insert_with(|| {
+                    let k = super::structure::CELL;
+                    (0..k).any(|x| (0..k).any(|y| (0..k).any(|z| view(BlockPos::new(c.0 * k + x, c.1 * k + y, c.2 * k + z)).is_some_and(super::structure::sign_of_people))))
+                })
+            };
+            safe_to_dig_with(view, &self.rules, p, &has_sign)
+        })
     }
 
     /// Adds to `digs` what must go so that the cells are free; the cost, or `None` if blocked.

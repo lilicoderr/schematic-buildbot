@@ -198,7 +198,8 @@ fn gathering_cobblestone_costs_little_per_block() {
     let mut r = run(mock, State::default());
     assert_eq!(r.run(&want("cobblestone", 10)), Outcome::Done);
     let looks = r.body.looks.get();
-    // A regression guard, not a target: CI measured 12.9M looks (1.3M per block) after the ring scan
-    // and the dig-rule cache, so the path searches (6000 nodes each) are what is left to cut.
-    assert!(looks < 16_000_000, "{looks} looks for 10 blocks");
+    let nodes = super::path::nodes_expanded();
+    println!("cobblestone x10: {looks} looks, {nodes} A* nodes ({} per block)", nodes / 10);
+    // Was 12.9M (1.3M per block) when every block was planned for; blocks within reach are now just broken.
+    assert!(looks < 3_000_000, "{looks} looks for 10 blocks");
 }

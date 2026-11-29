@@ -3,7 +3,6 @@
 use super::ctx::SCAFFOLD;
 use super::ground::{falls, liquid, natural, passable};
 use super::protect::{near_crafted, wild_tree, Rules};
-use super::structure::built_near;
 use crate::nav::Cell;
 use crate::world::{BlockPos, Face};
 
@@ -19,6 +18,11 @@ pub fn at(c: Cell) -> BlockPos {
 /// Whether breaking `p` is safe: natural terrain, no liquid held back by it, nothing that
 /// would fall into the hole, and every neighbour known.
 pub fn safe_to_dig(view: &View, rules: &Rules, p: BlockPos) -> bool {
+    safe_to_dig_with(view, rules, p, &|_| true)
+}
+
+/// [`safe_to_dig`] with the answer of `has_sign` for blocks of space (see `built_near_with`).
+pub fn safe_to_dig_with(view: &View, rules: &Rules, p: BlockPos, has_sign: &dyn Fn((i32, i32, i32)) -> bool) -> bool {
     let Some(name) = view(p) else { return false };
     if passable(name) || rules.protected(p) {
         return false;
@@ -34,7 +38,7 @@ pub fn safe_to_dig(view: &View, rules: &Rules, p: BlockPos) -> bool {
     let tree = || !name.ends_with("_log") || wild_tree(view, p);
     let own = |q: BlockPos| rules.own.contains(&q);
     own_scaffold
-        || (rules.may_dig_in(p) && tree() && !near_crafted(view, rules, p) && built_near(view, &own, p).is_none())
+        || (rules.may_dig_in(p) && tree() && !near_crafted(view, rules, p) && super::structure::built_near_with(view, &own, p, has_sign).is_none())
 }
 
 /// No lava beside the feet, the head or the floor of cell `c`, nor right above the head.
