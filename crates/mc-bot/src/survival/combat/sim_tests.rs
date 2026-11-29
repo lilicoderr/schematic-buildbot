@@ -16,6 +16,7 @@ const IRON: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: 
 const STONE: Strength = Strength { weapon_damage: 5.0, armor_points: 0, shield: true, health: 20.0, food: 20 };
 
 /// Run in its own thread so that a hang fails the test instead of stalling the suite.
+#[allow(clippy::result_large_err)]
 fn run(name: &str, make: impl FnOnce() -> Sim + Send + 'static) -> Outcome {
     let (send, receive) = mpsc::channel();
     let worker = std::thread::spawn(move || send.send(make().run(1500)));
