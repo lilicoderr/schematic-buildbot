@@ -3,6 +3,7 @@
 
 pub mod deadend;
 pub mod dodge;
+pub mod dodge_move;
 pub mod exposure;
 pub mod projectile;
 pub mod ring;
@@ -26,6 +27,8 @@ mod sim_bow;
 mod sim_mobs;
 #[cfg(test)]
 mod sim_tests;
+#[cfg(test)]
+mod sim_dodge_tests;
 pub mod survive;
 pub mod tactics;
 #[cfg(test)]

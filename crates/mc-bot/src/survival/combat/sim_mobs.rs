@@ -16,14 +16,15 @@ pub struct Actor {
     pub holds: bool,
     /// Blaze: ticks left of the volley being loosed (a fireball leaves every 6).
     volley: i32,
+    /// Takes no damage (tests that measure a long exchange of arrows).
+    pub immortal: bool,
 }
 
 // Vanilla 1.21.1 skeleton: the bow is drawn 20 ticks (`BOW_DRAW_TICKS`), then the next draw may
 // start `SKELETON_INTERVAL` ticks after the shot (40 on Easy to Normal, 20 on Hard), so a shot
 // leaves every 60 (40 on Hard) ticks. The arrow leaves at 1.6 blocks per tick, aimed at the
 // target's lower body plus 0.2 per block of distance upward, then gravity 0.05 per tick and
-// drag 0.99 per tick act on it. The inaccuracy (spread 10 on Normal) is not simulated: every
-// arrow flies at the spot where the bot stood at the loosing.
+// drag 0.99 per tick act on it. The inaccuracy (spread 10 on Normal) is simulated by `spread`.
 pub const SKELETON_INTERVAL: i32 = 40;
 pub const ARROW_SPEED: f64 = 1.6;
 
@@ -35,6 +36,22 @@ fn loose_arrow(id: i32, from: Vec3, target: Vec3) -> Projectile {
     let l = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-9);
     let k = ARROW_SPEED / l;
     Projectile { id, kind: Kind::Arrow, pos, vel: Vec3::new(dx * k, dy * k, dz * k) }
+}
+
+/// Vanilla inaccuracy (Normal difficulty, 10): every component of the unit aim gets a gaussian of
+/// 0.075 before the speed is applied. Deterministic per arrow id so that runs repeat.
+fn spread(p: &mut Projectile, id: i32) {
+    let mut state = (id as u64).wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let mut gauss = || {
+        let mut sum = 0.0;
+        for _ in 0..12 {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            sum += (state >> 33) as f64 / f64::from(1u32 << 31);
+        }
+        (sum - 6.0) * 0.075
+    };
+    let k = 1.0 / ARROW_SPEED;
+    p.vel = Vec3::new((p.vel.x * k + gauss()) * ARROW_SPEED, (p.vel.y * k + gauss()) * ARROW_SPEED, (p.vel.z * k + gauss()) * ARROW_SPEED);
 }
 
 /// Blaze fireball speed in blocks per tick; it flies straight at the chest (no gravity).
@@ -112,7 +129,7 @@ fn climb(grid: &TestGrid, pos: &mut Vec3, feet: Vec3) {
 
 impl Actor {
     pub fn new(mob: Hostile) -> Actor {
-        Actor { mob, cooldown: 0, holds: false, volley: 0 }
+        Actor { mob, cooldown: 0, holds: false, volley: 0, immortal: false }
     }
 
     /// Start the bow cooldown at an index-dependent point of its cycle.
@@ -124,12 +141,18 @@ impl Actor {
 
     /// An arrow hit; true when it kills.
     pub fn shot(&mut self, damage: f32) -> bool {
+        if self.immortal {
+            return false;
+        }
         self.mob.health -= damage;
         self.mob.health <= 0.0
     }
 
     /// A full-charge sword hit; true when it kills. Sprinting adds knockback.
     pub fn hurt(&mut self, grid: &TestGrid, from: Vec3, sprint: bool) -> bool {
+        if self.immortal {
+            return false;
+        }
         self.mob.health -= if self.mob.kind() == MobKind::Zombie { 5.6 } else { 6.0 };
         let (dx, dz) = (self.mob.pos.x - from.x, self.mob.pos.z - from.z);
         let d = dx.hypot(dz).max(1e-9);
@@ -274,6 +297,10 @@ pub fn act(sim: &mut Sim) {
     for mut p in shots {
         sim.next_arrow += 1;
         p.id = sim.next_arrow;
+        if p.kind == Kind::Arrow {
+            let id = p.id;
+            spread(&mut p, id);
+        }
         sim.flying.push((p, 0));
     }
     // mobs do not stand inside one another
