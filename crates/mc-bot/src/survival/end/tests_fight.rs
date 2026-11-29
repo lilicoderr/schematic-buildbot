@@ -87,3 +87,37 @@ fn the_driver_leaves_through_the_portal() {
     assert_eq!(drive(&mut sim, Exit::Portal, MAX_TICKS), Outcome::Done);
     assert!(sim.exited);
 }
+
+#[test]
+fn zz_trace() {
+    use crate::survival::combat::grid::Grid;
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Stay);
+    let mut log = String::new();
+    let mut last = String::new();
+    for t in 0..14000 {
+        let charged = sim.swing_cooldown == 0;
+        let act: EndAct = sim.observe_with(|o| fight.step(o, charged));
+        if sim.crystals.len() == 1 && t % 20 == 0 {
+            let e = crate::world::Vec3::new(sim.feet.x, sim.feet.y + 1.62, sim.feet.z);
+            let c = sim.crystals[0].centre();
+            let mut blocked = String::new();
+            for i in 0..=100 {
+                let f = f64::from(i) / 100.0;
+                let b = crate::world::BlockPos::new((e.x + (c.x - e.x) * f).floor() as i32, (e.y + (c.y - e.y) * f).floor() as i32, (e.z + (c.z - e.z) * f).floor() as i32);
+                if sim.grid.kind(b).is_solid() {
+                    blocked = format!("{b:?}");
+                    break;
+                }
+            }
+            let s = format!("arrows {} {t}: {:?} feet {:.1},{:.1},{:.1} first solid on ray {blocked}\n", sim.arrows, act, sim.feet.x, sim.feet.y, sim.feet.z);
+            if s[s.find(':').unwrap_or(0)..] != last[last.find(':').unwrap_or(0)..] {
+                log += &s;
+            }
+            last = s;
+        }
+        sim.apply(&act);
+        sim.advance();
+    }
+    panic!("{}", &log[..log.len().min(6000)]);
+}
