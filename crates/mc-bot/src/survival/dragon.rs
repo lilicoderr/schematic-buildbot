@@ -26,8 +26,8 @@ pub fn run_stage<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
 
 /// Stage 2: obsidian portal built and lit; `Done` when the bot stands ready to step through.
 /// Owner: `nether/obsidian.rs`.
-pub fn nether_ready<B: Body>(_run: &mut Run<B>) -> Outcome {
-    pending("NetherReady", "nether/obsidian.rs")
+pub fn nether_ready<B: Body>(run: &mut Run<B>) -> Outcome {
+    crate::survival::nether::obsidian_run::stage(run)
 }
 
 /// Stage 3: `n` blaze rods in the inventory. Owner: `nether/fortress.rs` and `nether/blaze.rs`.
