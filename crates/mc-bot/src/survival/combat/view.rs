@@ -12,6 +12,8 @@ pub struct View<'a> {
     pub mobs: &'a [Hostile],
     /// Every living entity that is not one of the four mobs: never harmed.
     pub bystanders: &'a [Vec3],
+    /// Arrows and other projectiles in flight (velocity per tick).
+    pub projectiles: &'a [super::projectile::Projectile],
     pub me: Strength,
     /// Ticks since the last swing or weapon change, and ticks a full charge needs.
     pub since_swing: i32,

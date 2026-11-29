@@ -3,6 +3,7 @@
 
 use super::mobdata;
 use super::mobs::{Hostile, MobKind, ARROW_TYPE};
+use super::projectile::{Kind, Projectile};
 use super::wire::{self, DataValue};
 use crate::world::Vec3;
 use mc_proto::buf::PacketBuf;
@@ -12,12 +13,17 @@ use std::collections::HashMap;
 const ARROW_FLIGHT: i32 = 14;
 /// Entity types that are not alive: item, experience orb, arrow, area effect cloud.
 const LIFELESS: [i32; 4] = [58, 36, ARROW_TYPE, 3];
+/// Ticks an arrow is followed after it appeared (a 15 block shot flies about 10): one that was
+/// stuck in a block is not extrapolated forever.
+const ARROW_LIFE: i32 = 40;
 
 #[derive(Default)]
 pub struct Tracker {
     mobs: HashMap<i32, Hostile>,
     others: HashMap<i32, Vec3>,
     loosed: HashMap<i32, i32>,
+    /// Arrows in flight and the ticks they have been followed.
+    arrows: HashMap<i32, (Projectile, i32)>,
     /// A velocity (blocks per tick) the server just gave the bot.
     pub push: Option<Vec3>,
     /// Added velocity from explosions.
@@ -37,6 +43,10 @@ impl Tracker {
     pub fn mob(&self, id: i32) -> Option<&Hostile> {
         self.mobs.get(&id)
     }
+    /// The arrows flying about, extrapolated with the flight model between the server's updates.
+    pub fn projectiles(&self) -> Vec<Projectile> {
+        self.arrows.values().map(|a| a.0).collect()
+    }
     pub fn bystanders(&self) -> Vec<Vec3> {
         self.others.values().copied().collect()
     }
@@ -53,6 +63,8 @@ impl Tracker {
             m.vel = Vec3::new(m.vel.x * 0.5 + step.x * 0.5, m.vel.y * 0.5 + step.y * 0.5, m.vel.z * 0.5 + step.z * 0.5);
         } else if let Some(p) = self.others.get_mut(&id) {
             *p = to(*p);
+        } else if let Some(a) = self.arrows.get_mut(&id) {
+            a.0.pos = to(a.0.pos);
         }
     }
 
@@ -66,6 +78,11 @@ impl Tracker {
                 self.mobs.remove(&eid);
                 self.others.remove(&eid);
                 self.loosed.remove(&eid);
+                self.arrows.remove(&eid);
+                if type_id == ARROW_TYPE {
+                    let vel = wire::trailing_motion(b).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
+                    self.arrows.insert(eid, (Projectile { id: eid, kind: Kind::Arrow, pos, vel }, 0));
+                }
                 match Hostile::new(eid, type_id, pos) {
                     Some(m) => drop(self.mobs.insert(eid, m)),
                     None if !LIFELESS.contains(&type_id) => drop(self.others.insert(eid, pos)),
@@ -85,6 +102,7 @@ impl Tracker {
                 for eid in wire::id_list(b)? {
                     self.mobs.remove(&eid);
                     self.others.remove(&eid);
+                    self.arrows.remove(&eid);
                 }
             }
             wire::CB_ENTITY_EVENT => {
@@ -103,6 +121,9 @@ impl Tracker {
                 let (eid, v) = wire::motion(b)?;
                 if eid == own {
                     self.push = Some(v);
+                }
+                if let Some(a) = self.arrows.get_mut(&eid) {
+                    a.0.vel = v;
                 }
             }
             wire::CB_EXPLODE => {
@@ -157,6 +178,12 @@ impl Tracker {
                 m.draw_ticks += 1;
             }
         }
+        self.arrows.retain(|_, a| {
+            a.1 += 1;
+            a.0.pos = Vec3::new(a.0.pos.x + a.0.vel.x, a.0.pos.y + a.0.vel.y, a.0.pos.z + a.0.vel.z);
+            a.0.vel = Vec3::new(a.0.vel.x * 0.99, a.0.vel.y * 0.99 - 0.05, a.0.vel.z * 0.99);
+            a.1 < ARROW_LIFE
+        });
         let mobs = &mut self.mobs;
         self.loosed.retain(|eid, left| {
             *left -= 1;

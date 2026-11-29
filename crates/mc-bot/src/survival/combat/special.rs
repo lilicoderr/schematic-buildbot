@@ -119,7 +119,7 @@ mod tests {
     const IRON: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 20.0, food: 20 };
 
     fn view<'a>(g: &'a TestGrid, mobs: &'a [Hostile], bow: Bow, blocks: i32) -> View<'a> {
-        View { grid: g, feet: Vec3::new(0.5, 64.0, 0.5), mobs, bystanders: &[], me: IRON, since_swing: 100, charge: 13, sweeping: true, has_food: false, blocks, bow, wear: Default::default(), eating: 0 }
+        View { grid: g, feet: Vec3::new(0.5, 64.0, 0.5), mobs, bystanders: &[], projectiles: &[], me: IRON, since_swing: 100, charge: 13, sweeping: true, has_food: false, blocks, bow, wear: Default::default(), eating: 0 }
     }
 
     fn mob(id: i32, t: i32, x: f64) -> Hostile {
