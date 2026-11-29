@@ -76,7 +76,13 @@ impl Hands {
             let start = self.cell();
             let t = self.terrain_within(radius);
             let ok = |c: Cell| (c == start || t.can_stand(c)) && goal(self, c);
-            let Some(route) = t.route(start, &ok, radius - 1, nodes) else { return Ok(false) };
+            let route = match self.navx_route(start, nodes, &ok) {
+                Some(r) => r,
+                None => match t.route(start, &ok, radius - 1, nodes) {
+                    Some(r) => r,
+                    None => return Ok(false),
+                },
+            };
             if route.len() == 1 {
                 return Ok(true);
             }
@@ -84,7 +90,7 @@ impl Hands {
             // from the middle of the start cell, so no corner is clipped
             let centre = cell_feet(start);
             self.client.walk_to(centre.x, centre.z)?;
-            self.client.walk_cells(&route)?;
+            self.walk_route(&route)?;
             self.apply();
             self.alive()?;
             if self.cell() == end {
@@ -94,6 +100,66 @@ impl Hands {
             self.settle()?;
         }
         fail("walking keeps failing (the server pushes the bot back)")
+    }
+
+    /// A ground route from the cost-based planner (`navx`) to a cell satisfying `ok`, if it finds
+    /// one whose first part the walker can do. None: flag off, or no such route (use the old search).
+    fn navx_route(&self, start: Cell, nodes: usize, ok: &dyn Fn(Cell) -> bool) -> Option<Vec<Cell>> {
+        use crate::navx;
+        if !navx::flag_from(std::env::var("MCBOT_NAVX").ok().as_deref()) {
+            return None;
+        }
+        let grid = super::navgrid::ChunkGrid { tables: self.client.ver.tables, chunks: &self.client.chunks };
+        let cfg = navx::Cfg { max_nodes: nodes, ..Default::default() };
+        let plan = navx::plan_with(&grid, &cfg, start, ok, &|_| 0);
+        if !plan.complete {
+            return None;
+        }
+        let cells = navx::ground_prefix(&grid, start, &plan);
+        // only a route the walker can do all the way (the caller checks it arrived)
+        (cells.len() == plan.moves.len() + 1).then_some(cells)
+    }
+
+    /// Walk a route, sprinting along long straight level runs when fed well enough.
+    fn walk_route(&mut self, route: &[Cell]) -> Result<()> {
+        use crate::navx::sprint_chunks;
+        let may_sprint = self.vitals.food > 6;
+        for (a, b, sprint) in sprint_chunks(route) {
+            self.client.set_sprint(sprint && may_sprint)?;
+            self.client.walk_cells(&route[a..=b])?;
+        }
+        self.client.set_sprint(false)?;
+        if route.len() < 2 {
+            self.client.walk_cells(route)?;
+        }
+        Ok(())
+    }
+
+    /// Walk toward a possibly far goal in segments: plan with a node budget, walk the ground part of
+    /// the best (maybe partial) path, plan again from where we stand. False when a segment makes no progress.
+    pub fn walk_toward(&mut self, goal: &crate::navx::Goal, segments: usize) -> Result<bool> {
+        use crate::navx;
+        for _ in 0..segments {
+            self.idle(std::time::Duration::from_millis(60))?;
+            let start = self.cell();
+            if goal.reached(start) {
+                return Ok(true);
+            }
+            let route = {
+                let grid = super::navgrid::ChunkGrid { tables: self.client.ver.tables, chunks: &self.client.chunks };
+                let plan = navx::plan(&grid, &navx::Cfg::default(), start, goal);
+                navx::ground_prefix(&grid, start, &plan)
+            };
+            if route.len() < 2 {
+                return Ok(false);
+            }
+            self.client.walk_to(cell_feet(start).x, cell_feet(start).z)?;
+            self.walk_route(&route)?;
+            self.apply();
+            self.alive()?;
+            self.settle()?;
+        }
+        Ok(goal.reached(self.cell()))
     }
 
     /// Fall onto whatever carries the bot if nothing is under its feet.
