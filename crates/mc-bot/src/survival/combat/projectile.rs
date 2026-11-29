@@ -68,6 +68,17 @@ pub fn arrival_within(p: &Projectile, feet: Vec3, reach: f64) -> Option<i32> {
     None
 }
 
+/// Where the projectile is after `ticks` more ticks of flight: just before it lands, this is
+/// the side the shield has to face (an arrow that passes close by changes its bearing fast).
+pub fn position_after(p: &Projectile, ticks: i32) -> Vec3 {
+    let (mut pos, mut vel) = (p.pos, p.vel);
+    for _ in 0..ticks.max(0) {
+        pos = Vec3::new(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
+        vel = Vec3::new(vel.x * p.kind.drag(), vel.y * p.kind.drag() - p.kind.gravity(), vel.z * p.kind.drag());
+    }
+    pos
+}
+
 /// What the shield must do: face `from` and be up by `raise_at` ticks from now.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cover {

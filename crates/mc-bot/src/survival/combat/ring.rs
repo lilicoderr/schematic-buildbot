@@ -5,7 +5,7 @@
 use super::dodge::{arrival, HOLD_AFTER, RAISE_LEAD};
 use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS};
 use super::position::approach;
-use super::projectile::arrival_within;
+use super::projectile::{arrival_within, position_after};
 use super::survive::archers_on;
 use super::view::{Decision, Memory, View, Why};
 use crate::world::Vec3;
@@ -33,7 +33,7 @@ pub struct Incoming {
 /// soonest first.
 pub fn incoming(v: &View) -> Vec<Incoming> {
     let mut out: Vec<Incoming> =
-        v.projectiles.iter().filter_map(|p| arrival_within(p, v.feet, WALK_REACH).map(|t| Incoming { arrives: t, from: p.pos })).collect();
+        v.projectiles.iter().filter_map(|p| arrival_within(p, v.feet, WALK_REACH).map(|t| Incoming { arrives: t, from: position_after(p, t - 1) })).collect();
     for a in archers_on(v, v.feet).iter().filter(|a| a.drawing && a.draw_ticks <= BOW_DRAW_TICKS) {
         out.push(Incoming { arrives: arrival(a.draw_ticks, v.feet.dist(a.pos)), from: a.pos });
     }
