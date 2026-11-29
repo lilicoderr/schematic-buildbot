@@ -99,6 +99,8 @@ pub struct PlayClient {
     pub(crate) entity_id: i32,
     /// Ground distance per tick for level walking: walking, or sprinting after [`PlayClient::set_sprint`].
     stride: f64,
+    guard: motion::MoveGuard,
+    epoch: Instant,
 }
 
 impl PlayClient {
@@ -131,6 +133,8 @@ impl PlayClient {
             teleports: 0,
             next_tick: Instant::now(),
             stop: None,
+            guard: Default::default(),
+            epoch: Instant::now(),
             tap,
             entity_id: 0,
             stride: WALK_STEP,
@@ -217,6 +221,7 @@ impl PlayClient {
                         let health = body.read_f32().unwrap_or(20.0);
                         if health <= 0.0 {
                             self.kicked = Some(tr!("died", "사망"));
+                            self.guard.died();
                         }
                     }
                     _ => {}
@@ -246,6 +251,7 @@ impl PlayClient {
         let confirm = codec::accept_teleport(self.ver.layout, t.id, (self.feet, self.yaw, self.pitch));
         self.conn.send(p.sb_play_accept_teleportation, confirm.as_slice())?;
         self.teleports += 1;
+        self.guard.teleported();
         // Newer releases ignore movement and clicks until the client says it has loaded
         // (or 60 server ticks pass).
         if self.teleports == 1 && p.sb_play_player_loaded >= 0 {
@@ -268,6 +274,9 @@ impl PlayClient {
     }
 
     pub(crate) fn send_pos(&mut self, on_ground: bool) -> io::Result<()> {
+        if !self.admit_move()? {
+            return Ok(());
+        }
         let mut b = PacketBuf::new();
         b.write_f64(self.feet.x);
         b.write_f64(self.feet.y);
@@ -277,6 +286,9 @@ impl PlayClient {
     }
 
     pub(crate) fn send_pos_look(&mut self, on_ground: bool) -> io::Result<()> {
+        if !self.admit_move()? {
+            return Ok(());
+        }
         let mut b = PacketBuf::new();
         b.write_f64(self.feet.x);
         b.write_f64(self.feet.y);
@@ -285,6 +297,57 @@ impl PlayClient {
         b.write_f32(self.pitch);
         b.write_bool(on_ground);
         self.send_move(self.ver.packets().sb_play_move_player_pos_rot, b.as_slice())
+    }
+
+    /// The choke point for every position packet: at most one per tick, none while dead (from the
+    /// death until the server has placed the bot again and the teleport is confirmed).
+    fn admit_move(&mut self) -> io::Result<bool> {
+        loop {
+            let now = self.epoch.elapsed().as_millis() as u64;
+            match self.guard.admit(self.feet, now) {
+                motion::Admit::Send(p) => {
+                    self.feet = p;
+                    return Ok(true);
+                }
+                motion::Admit::Dead => return Ok(false),
+                motion::Admit::Wait(ms) => {
+                    let end = Instant::now() + Duration::from_millis(ms);
+                    while Instant::now() < end && self.kicked.is_none() {
+                        self.pump_once()?;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Debug counters of the move guard (sent, deferred, while_dead).
+    pub fn move_stats(&self) -> motion::MoveStats {
+        self.guard.stats
+    }
+
+    /// True from the death until the server has placed the bot again.
+    pub fn is_dead(&self) -> bool {
+        self.guard.is_dead()
+    }
+
+    /// Ask for the respawn (client_command 0) and wait for the server's new position, which
+    /// [`Self::on_teleport`] confirms. Only asks while dead: a request from a live player is
+    /// ignored by the server, so it would never answer with a position. The request is repeated
+    /// every `each` up to `tries` times. Returns whether the bot is placed again.
+    pub fn respawn(&mut self, tries: u32, each: Duration) -> io::Result<bool> {
+        for _ in 0..tries {
+            if !self.is_dead() {
+                break;
+            }
+            self.kicked = None;
+            self.conn.send(9, &[0])?; // client_command, action 0 = perform respawn
+            let end = Instant::now() + each;
+            while self.is_dead() && Instant::now() < end {
+                self.pump_once()?;
+                self.kicked = None;
+            }
+        }
+        Ok(!self.is_dead())
     }
 
     /// A movement packet, closed with client_tick_end where the release has it: 26.3 disconnects

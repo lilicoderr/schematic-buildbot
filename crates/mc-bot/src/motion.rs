@@ -21,7 +21,11 @@ pub fn advance(from: Vec3, path: &[Vec3], next: &mut usize, step: f64) -> Vec3 {
             left -= d;
             *next += 1;
         } else {
-            return Vec3::new(at.x + (t.x - at.x) / d * left, at.y, at.z + (t.z - at.z) / d * left);
+            return Vec3::new(
+                at.x + (t.x - at.x) / d * left,
+                at.y,
+                at.z + (t.z - at.z) / d * left,
+            );
         }
     }
     at
@@ -42,8 +46,16 @@ pub fn jump_ticks(from: Vec3, to: Vec3, stride: f64) -> Vec<Vec3> {
     let mut out = Vec::new();
     let mut gone = 0.0;
     for (k, rise) in JUMP_ARC.into_iter().enumerate() {
-        let limit = if k + 1 < JUMP_ARC.len() { EDGE_ROOM.min(dist) } else { dist };
-        let share = if k + 1 < JUMP_ARC.len() { EDGE_ROOM / (JUMP_ARC.len() - 1) as f64 } else { stride };
+        let limit = if k + 1 < JUMP_ARC.len() {
+            EDGE_ROOM.min(dist)
+        } else {
+            dist
+        };
+        let share = if k + 1 < JUMP_ARC.len() {
+            EDGE_ROOM / (JUMP_ARC.len() - 1) as f64
+        } else {
+            stride
+        };
         gone = (gone + share).min(limit);
         out.push(at(gone, from.y + rise));
     }
@@ -52,6 +64,73 @@ pub fn jump_ticks(from: Vec3, to: Vec3, stride: f64) -> Vec<Vec3> {
         out.push(at(gone, from.y + JUMP_ARC[JUMP_ARC.len() - 1]));
     }
     out
+}
+
+/// A client tick. At most one move packet goes out per tick.
+pub const TICK_MS: u64 = 50;
+
+/// What the guard decided about one move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Admit {
+    /// Send this position now.
+    Send(Vec3),
+    /// A move went out less than a tick ago: wait this many ms, then ask again.
+    Wait(u64),
+    /// The bot is dead (or waiting for the respawn position): send nothing.
+    Dead,
+}
+
+/// Debug counters of the guard.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MoveStats {
+    pub sent: u64,
+    /// Moves delayed to keep to one per tick.
+    pub deferred: u64,
+    /// Moves not sent because the bot was dead. The server measures a move from where the dead
+    /// player lies, so anything sent after a respawn from a stale spot is a huge jump.
+    pub while_dead: u64,
+}
+
+/// The single choke point for position packets: one per tick, none while dead.
+#[derive(Debug, Default)]
+pub struct MoveGuard {
+    last_ms: Option<u64>,
+    dead: bool,
+    pub stats: MoveStats,
+}
+
+impl MoveGuard {
+    /// The bot died: no move goes out until the server has placed it again ([`Self::teleported`]).
+    pub fn died(&mut self) {
+        self.dead = true;
+    }
+
+    pub fn is_dead(&self) -> bool {
+        self.dead
+    }
+
+    /// The server set our position and we confirmed: alive again, and the resync may go at once.
+    pub fn teleported(&mut self) {
+        self.dead = false;
+        self.last_ms = None;
+    }
+
+    pub fn admit(&mut self, to: Vec3, now_ms: u64) -> Admit {
+        if self.dead {
+            self.stats.while_dead += 1;
+            return Admit::Dead;
+        }
+        if let Some(at) = self.last_ms {
+            let age = now_ms.saturating_sub(at);
+            if age < TICK_MS {
+                self.stats.deferred += 1;
+                return Admit::Wait(TICK_MS - age);
+            }
+        }
+        self.last_ms = Some(now_ms);
+        self.stats.sent += 1;
+        Admit::Send(to)
+    }
 }
 
 #[cfg(test)]
@@ -71,11 +150,18 @@ mod tests {
             assert!(at.horiz_dist(n) <= WALK_STEP + 1e-9, "no speeding");
             assert_eq!(n.y, 65.0, "level walking never changes height");
             // on one of the two straight legs
-            assert!((n.z - 0.5).abs() < 1e-9 || (n.x - 2.5).abs() < 1e-9, "{n:?} left the path");
+            assert!(
+                (n.z - 0.5).abs() < 1e-9 || (n.x - 2.5).abs() < 1e-9,
+                "{n:?} left the path"
+            );
             at = n;
             ticks += 1;
         }
-        assert_eq!(ticks, (4.0 / WALK_STEP).ceil() as i32, "no time lost at the cells in between");
+        assert_eq!(
+            ticks,
+            (4.0 / WALK_STEP).ceil() as i32,
+            "no time lost at the cells in between"
+        );
         assert!((at.x - 2.5).abs() < 1e-9 && (at.z - 2.5).abs() < 1e-9);
     }
 
@@ -83,16 +169,136 @@ mod tests {
     fn a_jump_drifts_while_rising_without_entering_the_block_or_speeding() {
         let (from, to) = (p(0.5, 0.5), Vec3::new(1.5, 66.0, 0.5));
         let ticks = jump_ticks(from, to, SPRINT_STEP);
-        assert_eq!(ticks.len(), 5, "5 ticks in the air plus the landing: {ticks:?}");
+        assert_eq!(
+            ticks.len(),
+            5,
+            "5 ticks in the air plus the landing: {ticks:?}"
+        );
         let mut last = from;
         for t in &ticks {
             assert!(last.horiz_dist(*t) <= SPRINT_STEP + 1e-9, "no speeding");
             // the box reaches 0.3 ahead; the block fills x 1..2 below y 66
-            assert!(t.x + 0.3 <= 1.0 + 1e-9 || t.y >= 66.0, "{t:?} is inside the block");
+            assert!(
+                t.x + 0.3 <= 1.0 + 1e-9 || t.y >= 66.0,
+                "{t:?} is inside the block"
+            );
             last = *t;
         }
         assert!((last.x - to.x).abs() < 1e-9 && last.y > to.y);
         assert_eq!(jump_ticks(from, to, WALK_STEP).len(), 6);
+    }
+
+    /// Vanilla handleMovePlayer model (docs/RE/movement.md section 2 step 6): distance from the
+    /// position at the start of the server tick, squared, against 100 per packet since that tick.
+    fn vanilla_violations(sent: &[(u64, Vec3)], start: Vec3) -> usize {
+        let (mut good, mut accepted, mut tick, mut n, mut bad) = (start, start, 0u64, 0u32, 0);
+        for &(t, p) in sent {
+            while t / TICK_MS > tick {
+                tick += 1;
+                good = accepted;
+                n = 0;
+            }
+            n += 1;
+            let k = if n > 5 { 1 } else { n };
+            let d2 = (p.x - good.x).powi(2) + (p.y - good.y).powi(2) + (p.z - good.z).powi(2);
+            if d2 > 100.0 * f64::from(k) {
+                bad += 1;
+            } else {
+                accepted = p;
+            }
+        }
+        bad
+    }
+
+    /// Feed wanted positions at the given times through the guard, waiting as the caller would.
+    fn replay(wants: &[(u64, Vec3)], _start: Vec3) -> (Vec<(u64, Vec3)>, MoveGuard) {
+        let mut g = MoveGuard::default();
+        let mut out: Vec<(u64, Vec3)> = Vec::new();
+        let mut clock = 0;
+        for &(t, want) in wants {
+            clock = clock.max(t);
+            loop {
+                match g.admit(want, clock) {
+                    Admit::Send(p) => {
+                        out.push((clock, p));
+                        break;
+                    }
+                    Admit::Wait(ms) => clock += ms,
+                    Admit::Dead => break,
+                }
+            }
+        }
+        (out, g)
+    }
+
+    fn assert_once_per_tick(sent: &[(u64, Vec3)]) {
+        for w in sent.windows(2) {
+            assert!(
+                w[1].0 - w[0].0 >= TICK_MS,
+                "two moves within one tick: {w:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_300ms_lag_spike_never_sends_a_burst_or_a_jump() {
+        let start = p(0.0, 0.0);
+        // 10 ticks of sprinting, then the decision loop stalls 300 ms and wants 6 steps at once
+        let mut wants: Vec<(u64, Vec3)> = (1..=10)
+            .map(|i| (i * 50, p(f64::from(i as i32) * 0.28, 0.0)))
+            .collect();
+        wants.extend((11..=16).map(|i| (800, p(f64::from(i) * 0.28, 0.0))));
+        let (sent, g) = replay(&wants, start);
+        assert_once_per_tick(&sent);
+        assert_eq!(vanilla_violations(&sent, start), 0);
+        assert!(g.stats.deferred >= 5, "burst was spread over ticks");
+    }
+
+    #[test]
+    fn sprint_jump_three_block_fall_and_knockback_pass_the_vanilla_check() {
+        let start = Vec3::new(0.0, 70.0, 0.0);
+        let mut wants = Vec::new();
+        let mut t = 50;
+        for dy in [0.42, 0.33, 0.25, 0.0] {
+            wants.push((t, Vec3::new(wants.len() as f64 * 0.35, 70.0 + dy, 0.0)));
+            t += 50;
+        }
+        // 3-block fall integrated with gravity
+        let (mut y, mut vy): (f64, f64) = (70.0, 0.0);
+        for _ in 0..8 {
+            vy = (vy - 0.08) * 0.98;
+            y = (y + vy).max(67.0);
+            wants.push((t, Vec3::new(1.4, y, 0.0)));
+            t += 50;
+        }
+        // knockback 0.8 plus sprint
+        wants.push((t, Vec3::new(1.4 + 1.08, 67.0, 0.0)));
+        let (sent, _) = replay(&wants, start);
+        assert_once_per_tick(&sent);
+        assert_eq!(vanilla_violations(&sent, start), 0);
+    }
+
+    #[test]
+    fn nothing_is_sent_from_death_until_the_respawn_position_is_confirmed() {
+        let mut g = MoveGuard::default();
+        assert!(matches!(g.admit(p(5.0, 5.0), 0), Admit::Send(_)));
+        g.died();
+        // the loops keep running from the spot of death for seconds
+        for t in (50..3000).step_by(50) {
+            assert_eq!(g.admit(p(5.0, 5.0), t), Admit::Dead);
+        }
+        assert_eq!(g.stats.while_dead, 59);
+        // the server placed the bot at spawn 280 blocks away and the teleport was confirmed
+        g.teleported();
+        assert_eq!(
+            g.admit(p(-274.0, 0.0), 3000),
+            Admit::Send(p(-274.0, 0.0)),
+            "the resync goes at once"
+        );
+        assert!(
+            matches!(g.admit(p(-274.0, 0.0), 3010), Admit::Wait(_)),
+            "then one per tick"
+        );
     }
 
     #[test]

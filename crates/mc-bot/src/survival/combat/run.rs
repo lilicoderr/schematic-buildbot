@@ -2,7 +2,6 @@
 
 use super::fighter::{Fighter, Stats};
 use super::view::Decision;
-use super::wire;
 use crate::nav::{cell_feet, feet_cell};
 use crate::survival::act::error::Result;
 use crate::world::Vec3;
@@ -87,13 +86,11 @@ impl Fighter {
     /// Returns how many stacks of drops were collected.
     pub fn recover(&mut self, death: Vec3) -> Result<i32> {
         self.hands.client.kicked = None;
-        let teleports = self.hands.client.teleports;
         self.hands.client.chunks.clear();
-        self.hands.client.conn.send(wire::SB_CLIENT_COMMAND, &[0])?;
         self.tracker.forget_all();
         self.memory = Default::default();
         (self.blocking, self.sprinting) = (false, false);
-        if !self.hands.wait(Duration::from_secs(8), |h| h.client.teleports > teleports)? {
+        if !self.hands.client.respawn(3, Duration::from_secs(8))? {
             return Err(std::io::Error::other("the server did not respawn the bot"));
         }
         self.hands.idle(Duration::from_millis(2000))?;
