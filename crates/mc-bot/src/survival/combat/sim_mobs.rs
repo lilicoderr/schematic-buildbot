@@ -13,6 +13,8 @@ pub struct Actor {
     cooldown: i32,
     /// Ticks until a loosed arrow arrives.
     arrow: Option<i32>,
+    /// Where the bot stood when the arrow was loosed: an arrow flies straight on.
+    aim: Vec3,
 }
 
 /// Move `pos` by (dx, dz) when the bot-sized column there can be stood in.
@@ -25,7 +27,7 @@ fn shift(grid: &TestGrid, pos: &mut Vec3, dx: f64, dz: f64) {
 
 impl Actor {
     pub fn new(mob: Hostile) -> Actor {
-        Actor { mob, cooldown: 0, arrow: None }
+        Actor { mob, cooldown: 0, arrow: None, aim: Vec3::new(0.0, 0.0, 0.0) }
     }
 
     /// An arrow hit; true when it kills.
@@ -91,7 +93,7 @@ pub fn act(sim: &mut Sim) {
                     a.arrow = (left > 1).then_some(left - 1);
                     if left <= 1 {
                         a.mob.drawing = false;
-                        if sees {
+                        if sees && feet.horiz_dist(a.aim) < 0.8 {
                             hits.push((a.mob.pos, 4.0, false));
                         }
                     }
@@ -103,6 +105,7 @@ pub fn act(sim: &mut Sim) {
                     if a.mob.draw_ticks >= BOW_DRAW_TICKS {
                         a.arrow = Some((d / 1.6).ceil() as i32 + 1);
                         a.cooldown = 40;
+                        a.aim = feet;
                     }
                 }
             }

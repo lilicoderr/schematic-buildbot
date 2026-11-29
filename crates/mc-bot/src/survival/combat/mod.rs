@@ -2,6 +2,7 @@
 //! targets. Server rules behind every constant: docs/RE/combat.md.
 
 pub mod deadend;
+pub mod dodge;
 pub mod escape;
 pub mod field;
 pub mod grid;
