@@ -116,6 +116,9 @@ fn damage(sim: &mut Sim, source: Vec3, raw: f64, push: bool) {
         }
         return;
     }
+    if !push {
+        println!("HIT t{} shield_ticks {} yaw {:.0} source ({:.1},{:.1}) bot ({:.1},{:.1}) decision {:?}", sim.last.0, sim.shield_ticks, sim.yaw, source.x, source.z, sim.body.feet.x, sim.body.feet.z, sim.last.1);
+    }
     let a = f64::from(sim.me.armor_points.min(20));
     let loss = raw * (1.0 - (a - 4.0 * raw / 8.0).max(a / 5.0) / 25.0);
     sim.health -= loss;

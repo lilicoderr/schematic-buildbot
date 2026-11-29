@@ -86,6 +86,8 @@ pub struct Sim {
     /// Arrows in flight with the ticks they have flown, and the last id given out.
     pub flying: Vec<(super::projectile::Projectile, u32)>,
     pub next_arrow: i32,
+    /// The decision of this tick and the tick number, for the report of a hit.
+    pub last: (u32, String),
     pub blasts: u32,
     /// The bot carries food (a meal heals 6 and feeds 6).
     pub food: bool,
@@ -118,7 +120,7 @@ impl Sim {
             })
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, flying: Vec::new(), next_arrow: 1000, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0, trace: false, shield_total: 0, wear: Wear::default() }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, flying: Vec::new(), next_arrow: 1000, last: (0, String::new()), blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0, trace: false, shield_total: 0, wear: Wear::default() }
     }
 
     /// The archers stand where they are, as live skeletons do at their distance.
@@ -240,6 +242,7 @@ impl Sim {
                 let short: String = format!("{decision:?}").chars().take(60).collect();
                 println!("TRACE t{tick} {} hp{:.0} ({:.1},{:.1}) {} {short}", memory.phase, self.health, self.body.feet.x, self.body.feet.z, near.join(""));
             }
+            self.last = (tick, format!("{decision:?}").chars().take(90).collect());
             quiet = decision == Decision::Done;
             if !matches!(decision, Decision::Shoot { .. }) {
                 if in_hand {
