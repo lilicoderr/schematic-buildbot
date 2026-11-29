@@ -88,7 +88,7 @@ fn a_vulnerable_bot_at_depth_shelters_and_heals_instead_of_going_on() {
     let mut r = gated(mock);
     assert!(r.underground());
     assert!(why(&mut r, -54).is_some_and(|s| s.contains("vulnerable")));
-    assert!(r.hurt, "resting until healed");
+    assert!(r.body.health > 9.0 || r.hurt, "rested (the mock heals while resting)");
     assert_eq!(r.body.dug, 0);
 }
 
