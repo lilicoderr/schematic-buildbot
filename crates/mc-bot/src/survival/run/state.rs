@@ -38,7 +38,7 @@ impl State {
         let mut out = format!("{HEADER}\n");
         out.extend(self.world.as_ref().map(|w| format!("world {w}\n")));
         out.extend(self.home.map(|c| format!("home {}\n", show(c))));
-        out.extend(self.death.map(|c| format!("death {}\n", show(c))));
+        out.extend(self.death.map(|c| format!("death {} {}\n", show(c), self.death_at.unwrap_or(0))));
         out.extend(self.stations.iter().map(|(n, &c)| format!("station {n} {}\n", show(c))));
         out.extend(self.placed.iter().map(|&c| format!("placed {}\n", show(c))));
         for (at, items) in &self.chests {
