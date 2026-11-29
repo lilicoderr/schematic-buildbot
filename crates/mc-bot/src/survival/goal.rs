@@ -151,10 +151,15 @@ mod tests {
     }
 
     fn world(p: BlockPos) -> &'static str {
-        let (dx, dz) = (p.x - 4, p.z - 3);
+        let tree = [(6, 3), (-8, 5), (3, -12), (12, 9), (-5, -6)].iter().find_map(|&(x, z)| {
+            let (dx, dz) = (p.x - x, p.z - z);
+            if dx == 0 && dz == 0 && (64..68).contains(&p.y) {
+                return Some("oak_log");
+            }
+            (dx.abs() <= 1 && dz.abs() <= 1 && (68..70).contains(&p.y)).then_some("oak_leaves")
+        });
         match p.y {
-            64..=67 if dx == 0 && dz == 0 => "oak_log",
-            68..=69 if dx.abs() <= 1 && dz.abs() <= 1 => "oak_leaves",
+            _ if tree.is_some() => tree.unwrap_or("air"),
             y if y >= 64 => "air",
             63 => "grass_block",
             60..=62 => "dirt",
