@@ -105,7 +105,13 @@ pub fn bridge(f: &mut Fighter, dir: (i32, i32), n: i32, opts: Opts, up: bool, di
     let mut report = Report::default();
     let trace = TRACE.load(std::sync::atomic::Ordering::Relaxed);
     let mut last = (0, f.body.feet, 0u32, std::time::Instant::now());
+    if trace {
+        eprintln!("start item={item} blocks={} feet={:?} dead={}", kit::blocks(&f.hands), f.body.feet, f.hands.client.is_dead());
+    }
     hold_blocks(f, item)?;
+    if trace {
+        eprintln!("held ok");
+    }
     while b.stop() == Stop::Running && report.ticks < 20 * (n as u32 + 10) * 4 {
         f.sense();
         f.hands.alive()?;

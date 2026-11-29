@@ -74,6 +74,9 @@ fn main() -> Result<()> {
                 continue;
             }
         };
+        if trace {
+            eprintln!("cmd: {line} dead={} health={:.1}", died(&f), f.hands.vitals.health);
+        }
         let w: Vec<&str> = line.split_whitespace().collect();
         match w.first().copied() {
             Some("bridge") => {
