@@ -115,7 +115,8 @@ impl Pillar {
             if grounded {
                 return Some(Decision::Rise { place: None });
             }
-            let ready = v.feet.y >= f64::from(top) + 1.0 + CLEAR;
+            // knocked off the tower and falling beside it: nothing to place on within reach
+            let ready = v.feet.y >= f64::from(top) + 1.0 + CLEAR && v.feet.y < f64::from(top) + 1.6;
             let place = ready.then(|| BlockPos::new(c.0, top, c.2));
             return Some(Decision::Rise { place });
         }
