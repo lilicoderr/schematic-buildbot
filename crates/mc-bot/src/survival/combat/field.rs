@@ -82,7 +82,7 @@ impl Flood {
         let mut queue = VecDeque::from([start]);
         while let Some(c) = queue.pop_front() {
             let d = seen[&c].0;
-            if d >= max_steps || order.len() > 4000 {
+            if d >= max_steps || order.len() > 900 {
                 continue;
             }
             for n in steps(grid, c) {

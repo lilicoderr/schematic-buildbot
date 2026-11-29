@@ -60,7 +60,7 @@ pub fn escape_path(grid: &dyn Grid, from: Cell, mobs: &[Hostile]) -> Option<Vec<
             && nearest(c, mobs) >= (now + 3.0).min(8.0)
             && !ledge(grid, c)
     });
-    goal.take(40).find(|&c| !is_dead_end(grid, c)).map(|c| flood.path(c))
+    goal.take(12).find(|&c| !is_dead_end(grid, c)).map(|c| flood.path(c))
 }
 
 /// A route that gains the most distance from the mobs, up to `max_steps`, ending somewhere with
@@ -75,7 +75,7 @@ pub fn retreat_path(grid: &dyn Grid, from: Cell, mobs: &[Hostile], max_steps: u3
     cells.sort_by(|a, b| b.0.total_cmp(&a.0));
     cells
         .into_iter()
-        .take(25)
+        .take(12)
         .map(|c| c.1)
         .find(|&c| !is_dead_end(grid, c) && escape_path(grid, c, mobs).is_some())
         .map(|c| flood.path(c))

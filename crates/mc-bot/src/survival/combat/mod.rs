@@ -10,6 +10,12 @@ pub mod sight;
 pub mod spot;
 pub mod gear;
 pub mod position;
+#[cfg(test)]
+mod sim;
+#[cfg(test)]
+mod sim_mobs;
+#[cfg(test)]
+mod sim_tests;
 pub mod survive;
 pub mod tactics;
 #[cfg(test)]
@@ -24,3 +30,4 @@ pub mod run;
 pub mod tracker;
 pub mod wallin;
 pub mod wire;
+pub mod world_grid;

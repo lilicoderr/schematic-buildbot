@@ -61,8 +61,8 @@ fn main() -> Result<()> {
                 death = r.death;
                 let s = r.stats;
                 say(format!(
-                    "result outcome={:?} health={:.1} taken={:.1} kills={} swings={} ticks={} flights={} blasts={} deadends={} walled={}",
-                    r.outcome, r.health, s.damage_taken, s.kills, s.swings, s.ticks, s.flights, s.blasts_fled, s.dead_end_entries, s.walled_in
+                    "result outcome={:?} health={:.1} taken={:.1} kills={} swings={} ticks={} flights={} blasts={} deadends={} walled={} slowest_ms={}",
+                    r.outcome, r.health, s.damage_taken, s.kills, s.swings, s.ticks, s.flights, s.blasts_fled, s.dead_end_entries, s.walled_in, f.slowest.as_millis()
                 ));
             }
             Some("recover") => match death.take() {
