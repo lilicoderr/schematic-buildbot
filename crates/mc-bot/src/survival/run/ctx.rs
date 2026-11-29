@@ -163,7 +163,10 @@ impl<B: Body> Run<B> {
         }
         self.heartbeat();
         let moved = self.guard.watch(&mut self.body)?;
-        if self.body.food() <= HUNGRY {
+        if let Some(note) = self.guard.take_note() {
+            self.say(note);
+        }
+        if self.body.food() <= HUNGRY && self.guard.allows_eating() {
             match self.body.eat() {
                 Ok(()) | Err(Fail::Soft(_)) => {}
                 Err(e) => return Err(e),

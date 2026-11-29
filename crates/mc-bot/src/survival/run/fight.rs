@@ -126,6 +126,39 @@ impl Body for Fighter {
     fn armor_points(&self) -> u32 { crate::survival::combat::kit::armor_points(&self.hands) }
     fn has_shield(&self) -> bool { crate::survival::combat::kit::has_shield(&self.hands) }
     fn has_bow(&self) -> bool { crate::survival::combat::kit::carried(&self.hands).contains(&"bow") }
+    fn threat(&self) -> super::arbiter::Threat {
+        use crate::survival::combat::mobs::{MobKind, BOW_RANGE, FUSE_TICKS};
+        let feet = self.hands.client.feet;
+        let mut t = super::arbiter::Threat { sword_damage: crate::survival::combat::kit::strength(&self.hands).weapon_damage, ..Default::default() };
+        let mut nearest = f64::MAX;
+        for m in self.tracker.mobs() {
+            let d = m.pos.dist(feet);
+            match m.kind() {
+                MobKind::Creeper if d < ENGAGE => {
+                    t.creeper = true;
+                    if m.swelling {
+                        t.fuse = t.fuse.max(m.swell_ticks as f32 / FUSE_TICKS as f32);
+                    }
+                    continue;
+                }
+                MobKind::Creeper => continue,
+                MobKind::Skeleton => {
+                    t.aimed |= m.drawing && d < BOW_RANGE;
+                    if d >= super::arbiter::ARCHER_RANGE {
+                        continue;
+                    }
+                }
+                MobKind::Other(120) if d < 6.0 => t.wither = true,
+                _ if d >= super::arbiter::NEAR => continue,
+                _ => {}
+            }
+            t.hostiles += 1;
+            if d < nearest {
+                (nearest, t.nearest) = (d, Some(crate::nav::feet_cell(m.pos)));
+            }
+        }
+        t
+    }
     fn creepers(&self) -> Vec<Cell> {
         use crate::survival::combat::mobs::MobKind;
         self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Creeper).map(|m| crate::nav::feet_cell(m.pos)).collect()
