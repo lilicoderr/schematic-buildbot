@@ -102,7 +102,12 @@ impl BedStrike {
         let stand = lay.stand();
         let wall = lay.wall();
         let bed_c = lay.bed.center();
-        let at_stand = o.feet.horiz_dist(stand) <= 0.5;
+        // on the island floor only (a tower top is the fight's own business), and close enough to
+        // be inside the reach of the bed
+        if (o.feet.y - f64::from(lay.bed.y)).abs() > 0.6 {
+            return None;
+        }
+        let at_stand = o.feet.horiz_dist(stand) <= 0.25;
         let cover = if at_stand { cover_on(o.grid, bed_c, Vec3::new(o.feet.x, o.feet.y + 0.2, o.feet.z)).min(cover_on(o.grid, bed_c, Vec3::new(o.feet.x, o.feet.y + 0.9, o.feet.z))) } else { 0 };
         let s = Situation {
             health: o.health,
@@ -118,7 +123,7 @@ impl BedStrike {
             return None;
         }
         if !at_stand {
-            return Some(EndAct::Walk { to: stand });
+            return Some(EndAct::Walk { to: super::route::next_step(o.grid, o.feet, stand) });
         }
         if !self.placed {
             self.placed = true;
