@@ -128,6 +128,13 @@ impl Fighter {
             EndAct::Shield { face } => self.execute(Decision::Block { face: *face, path: Vec::new() }),
             EndAct::PlaceBed { at } => self.lay_bed(*at),
             EndAct::UseBed { at } => self.click_bed(*at),
+            EndAct::Cross { goal } => {
+                let dim = crate::survival::moves::clutch::Dim::End;
+                if let Err(e) = crate::survival::moves::live::cross_gap(self, *goal, false, false, dim) {
+                    eprintln!("end: cross the gap: {e}");
+                }
+                self.execute(Decision::Done)
+            }
             EndAct::Idle => self.execute(Decision::Done),
         }
     }
@@ -161,13 +168,16 @@ impl EndBody for Fighter {
             charged: self.since_swing >= 12,
             dragon_dead: end.dragon_dead(),
             beds: bed_count(&self.hands),
-            armor: (0.0, 0.0),
+            armor: kit::armor_stats(&self.hands),
             portal: self.portal_cell(),
             exited: self.portal_cell().is_some_and(|p| self.body.feet.horiz_dist(p) < 0.5),
         }
     }
 
     fn act(&mut self, a: &EndAct) -> std::result::Result<(), Fail> {
+        if self.hands.vitals.health <= 0.0 {
+            return Err(Fail::Died);
+        }
         self.dim = crate::survival::moves::clutch::Dim::End;
         // endermen about: the pumpkin goes on first (inventory work, no game tick)
         let bow_act = matches!(a, EndAct::Shoot { .. });

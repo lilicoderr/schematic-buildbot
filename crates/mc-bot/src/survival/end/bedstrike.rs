@@ -131,7 +131,11 @@ impl BedStrike {
         if (!perched && !self.placed) || !o.crystals.is_empty() || !o.on_ground || !o.enders.is_empty() {
             return None;
         }
-        if o.health < crate::survival::speedrun::bed::MIN_HEALTH || (beds == 0 && !self.placed) {
+        // too hurt now: wait for the heart bar to refill (regeneration, food) instead of giving up
+        if o.health < crate::survival::speedrun::bed::MIN_HEALTH {
+            return None;
+        }
+        if beds == 0 && !self.placed {
             self.done = true;
             return None;
         }
