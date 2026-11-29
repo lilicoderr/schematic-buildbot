@@ -41,7 +41,8 @@ fn blocked_by_mob(v: &View, p: BlockPos) -> bool {
 
 /// Strike what is in reach of the door (charged weapon only), else stay put facing `at`.
 fn hold_or_strike(v: &View, at: &Hostile) -> Decision {
-    if v.charged() {
+    // with the bow in hand the sword is taken up first (that restarts its charge)
+    if v.charged() && !v.bow.in_hand {
         let hit = v.mobs.iter().filter(|m| !v.sweeping || super::gear::sweep_safe(m.pos, v.bystanders)).find_map(|m| super::sight::hit_point(v.grid, v.feet, m).map(|aim| (m, aim)));
         if let Some((m, aim)) = hit {
             return Decision::Strike { id: m.id(), aim, sprint: false, path: Vec::new() };
