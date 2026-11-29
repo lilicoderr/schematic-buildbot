@@ -143,6 +143,7 @@ fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fig
     run.protected = std::mem::take(&mut a.protected);
     run.within = within;
     run.wood_hint = a.seed.and_then(forest_hint);
+    run.fortresses = a.seed.map(|s| mc_bot::survival::nether::fortress::from_seed("1.21.1", s, (0, 0), 4000, 6)).unwrap_or_default().into_iter().map(|t| (t.x, t.z)).collect();
     run.strongholds = a.seed.map(stronghold_positions).unwrap_or_default();
     let started = Instant::now();
     run.log = Box::new(move |line| {

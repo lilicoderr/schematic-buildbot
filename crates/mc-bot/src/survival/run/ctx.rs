@@ -30,6 +30,8 @@ pub struct Run<B: Body> {
     pub within: Option<Vec<Area>>,
     /// Where to look for wood, from the world seed the user gave: position to a place.
     pub wood_hint: Option<Hint>,
+    /// Nether fortress positions from the world seed the user gave (empty without one).
+    pub fortresses: Vec<(i32, i32)>,
     /// Stronghold positions from the world seed the user gave (empty without one).
     pub strongholds: Vec<(i32, i32)>,
     pub log: Box<dyn FnMut(&str)>,
@@ -75,6 +77,7 @@ impl<B: Body> Run<B> {
             protected: Vec::new(),
             within: None,
             wood_hint: None,
+            fortresses: Vec::new(),
             strongholds: Vec::new(),
             log: Box::new(|_| {}),
             deadline: None,

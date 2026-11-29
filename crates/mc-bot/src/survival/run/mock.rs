@@ -1,6 +1,7 @@
 //! A synthetic world that enforces the rules the loop must respect: legal steps only, reach
 //! for digging, and no digging straight down, into liquid, or without the tool for the drop.
 
+use super::body::CampMove;
 use super::body::{soft, Fail, Res};
 use super::ground::{carries, passable};
 use super::safety::at;
@@ -48,6 +49,9 @@ pub struct Mock {
     pub spill: Option<(i32, i32, i32)>,
     /// How many times the loop looked at a block (a cost measure for the tests).
     pub looks: std::cell::Cell<u64>,
+    /// Blazes of the camp tests: (id, health); the camp log of what the bot did.
+    pub blazes: Vec<(i32, f32)>,
+    pub camp_log: Vec<CampMove>,
 }
 
 impl Mock {
@@ -57,7 +61,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, spill: None,
-            looks: std::cell::Cell::new(0),
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(),
         }
     }
 

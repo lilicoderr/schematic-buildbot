@@ -29,6 +29,8 @@ pub struct Tracker {
     /// Added velocity from explosions.
     pub blast_push: Option<Vec3>,
     pub died: bool,
+    /// The bot's own entity data says it is on fire (index 0 bit 0).
+    pub burning: bool,
     pub shield_disabled: bool,
     /// Ids of mobs the server reported dead.
     pub killed: Vec<i32>,
@@ -115,6 +117,13 @@ impl Tracker {
             wire::CB_SET_ENTITY_DATA => {
                 let eid = b.read_varint().ok()?;
                 let values = wire::entity_data(b);
+                if eid == own {
+                    for &(i, v) in &values {
+                        if let (0, DataValue::Byte(f)) = (i, v) {
+                            self.burning = f & 1 != 0;
+                        }
+                    }
+                }
                 self.data(eid, &values);
             }
             wire::CB_SET_ENTITY_MOTION => {
@@ -141,6 +150,8 @@ impl Tracker {
         let Some(m) = self.mobs.get_mut(&eid) else { return };
         for &(index, value) in values {
             match (index, value) {
+                // blaze: bit 0 of its flags is set while it charges and looses fireballs
+                (16, DataValue::Byte(f)) if m.kind() == MobKind::Other(8) => m.drawing = f & 1 != 0,
                 (8, DataValue::Byte(f)) if m.kind() == MobKind::Skeleton => {
                     let drawing = f & 1 != 0;
                     if !drawing && m.drawing && m.draw_ticks >= 15 {
@@ -200,6 +211,23 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blaze_charges_and_the_bot_burns_by_entity_flags() {
+        let mut t = Tracker::default();
+        let mut b = PacketBuf::new();
+        b.write_varint(7);
+        b.write_uuid(1);
+        b.write_varint(8);
+        for v in [1.0, 64.0, 2.0] {
+            b.write_f64(v);
+        }
+        t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+        t.data(7, &[(16, DataValue::Byte(1))]);
+        assert!(t.mob(7).unwrap().drawing);
+        t.data(7, &[(16, DataValue::Byte(0))]);
+        assert!(!t.mob(7).unwrap().drawing);
+    }
 
     fn add(t: &mut Tracker, eid: i32, type_id: i32) {
         let mut b = PacketBuf::new();

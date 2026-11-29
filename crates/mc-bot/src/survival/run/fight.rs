@@ -161,6 +161,51 @@ impl Body for Fighter {
         }
         t
     }
+    fn blazes(&self) -> Vec<super::body::BlazeSeen> {
+        use crate::survival::combat::mobs::MobKind;
+        let feet = self.hands.client.feet;
+        let h = &self.hands;
+        let grid = crate::survival::combat::world_grid::WorldGrid::new(h.client.ver.tables, &h.client.chunks, feet);
+        let balls = self.tracker.projectiles();
+        let incoming = balls.iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball);
+        self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Other(8)).map(|m| super::body::BlazeSeen {
+            id: m.id(),
+            distance: m.pos.dist(feet),
+            sees_me: crate::survival::combat::sight::mob_sees(&grid, m, feet),
+            volley: m.drawing || incoming,
+        }).collect()
+    }
+    fn place_at(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        let r = self.hands.place_block_within(item, p, std::time::Duration::from_secs(2));
+        super::hands::sorted(&self.hands, r)
+    }
+    fn on_fire(&self) -> bool { self.tracker.burning }
+    fn camp_move(&mut self, m: super::body::CampMove) -> Res<()> {
+        use super::body::CampMove;
+        use crate::survival::combat::{ranged::FULL_DRAW, sight::eye, view::Decision};
+        let target = |f: &Fighter, id: i32| f.tracker.mob(id).map(|m| m.center());
+        let decision = match m {
+            CampMove::Shield(id) => target(self, id).map(|face| Decision::Block { face, path: Vec::new() }),
+            CampMove::Strike(id) => target(self, id).map(|aim| Decision::Strike { id, aim, sprint: false, path: Vec::new() }),
+            CampMove::Shoot(id) => target(self, id).map(|t| {
+                let (yaw, pitch) = crate::world::look_at(eye(self.body.feet), t);
+                Decision::Shoot { yaw, pitch, release: self.drawn >= FULL_DRAW }
+            }),
+            CampMove::StepOutOfFire => {
+                let at = Body::feet(&self.hands);
+                let free = [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().map(|d| (at.0 + d.0, at.1, at.2 + d.1)).find(|c| crate::survival::nether::blaze::good_stand(&self.hands, BlockPos::new(c.0, c.1, c.2)));
+                return match free {
+                    Some(c) => self.step(c),
+                    None => super::body::soft("no cell to leave the fire to"),
+                };
+            }
+        };
+        let r = match decision {
+            Some(d) => self.execute(d),
+            None => self.hold(),
+        };
+        super::hands::sorted(&self.hands, r)
+    }
     fn creepers(&self) -> Vec<Cell> {
         use crate::survival::combat::mobs::MobKind;
         self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Creeper).map(|m| crate::nav::feet_cell(m.pos)).collect()

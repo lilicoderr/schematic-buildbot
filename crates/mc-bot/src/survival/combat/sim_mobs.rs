@@ -14,6 +14,8 @@ pub struct Actor {
     cooldown: i32,
     /// Stands still where it is (live skeletons keep their distance instead of closing in).
     pub holds: bool,
+    /// Blaze: ticks left of the volley being loosed (a fireball leaves every 6).
+    volley: i32,
 }
 
 // Vanilla 1.21.1 skeleton: the bow is drawn 20 ticks (`BOW_DRAW_TICKS`), then the next draw may
@@ -35,6 +37,20 @@ fn loose_arrow(id: i32, from: Vec3, target: Vec3) -> Projectile {
     Projectile { id, kind: Kind::Arrow, pos, vel: Vec3::new(dx * k, dy * k, dz * k) }
 }
 
+/// Blaze fireball speed in blocks per tick; it flies straight at the chest (no gravity).
+pub const FIREBALL_SPEED: f64 = 1.0;
+/// A blaze volley: three small fireballs 6 ticks apart, then the next after this many ticks.
+pub const BLAZE_INTERVAL: i32 = 100;
+/// Distance a blaze hovers at.
+pub const BLAZE_HOVER: f64 = 4.0;
+
+fn loose_fireball(from: Vec3, target: Vec3) -> Projectile {
+    let pos = Vec3::new(from.x, from.y + 1.0, from.z);
+    let (dx, dy, dz) = (target.x - pos.x, target.y + 1.0 - pos.y, target.z - pos.z);
+    let k = FIREBALL_SPEED / (dx * dx + dy * dy + dz * dz).sqrt().max(1e-9);
+    Projectile { id: 0, kind: Kind::Fireball, pos, vel: Vec3::new(dx * k, dy * k, dz * k) }
+}
+
 /// Fly every arrow one tick; arrows that hit the bot do damage (the shield may stop them).
 fn fly(sim: &mut Sim) {
     let feet = sim.body.feet;
@@ -53,19 +69,21 @@ fn fly(sim: &mut Sim) {
             }
             let inside = (q.x - feet.x).abs() < 0.55 && (q.z - feet.z).abs() < 0.55 && q.y > feet.y - 0.25 && q.y < feet.y + 2.05;
             if inside {
-                hits.push(before);
+                hits.push((before, if p.kind == Kind::Fireball { 5.0 } else { 4.0 }));
                 gone = true;
                 break;
             }
         }
         if !gone {
             p.pos = Vec3::new(before.x + p.vel.x, before.y + p.vel.y, before.z + p.vel.z);
-            p.vel = Vec3::new(p.vel.x * 0.99, p.vel.y * 0.99 - 0.05, p.vel.z * 0.99);
+            if p.kind == Kind::Arrow {
+                p.vel = Vec3::new(p.vel.x * 0.99, p.vel.y * 0.99 - 0.05, p.vel.z * 0.99);
+            }
             sim.flying.push((p, age + 1));
         }
     }
-    for source in hits {
-        damage(sim, source, 4.0, false);
+    for (source, raw) in hits {
+        damage(sim, source, raw, false);
     }
 }
 
@@ -94,7 +112,7 @@ fn climb(grid: &TestGrid, pos: &mut Vec3, feet: Vec3) {
 
 impl Actor {
     pub fn new(mob: Hostile) -> Actor {
-        Actor { mob, cooldown: 0, holds: false }
+        Actor { mob, cooldown: 0, holds: false, volley: 0 }
     }
 
     /// Start the bow cooldown at an index-dependent point of its cycle.
@@ -171,6 +189,19 @@ pub fn act(sim: &mut Sim) {
         let d = a.mob.pos.horiz_dist(feet);
         let walks;
         match kind {
+            MobKind::Other(8) => {
+                // a blaze hovers within sight and looses a volley of three fireballs
+                walks = !a.holds && !(sees && d <= BLAZE_HOVER);
+                if a.volley > 0 {
+                    a.volley -= 1;
+                    if a.volley % 6 == 0 {
+                        shots.push(loose_fireball(a.mob.pos, feet));
+                    }
+                } else if a.cooldown <= 0 && sees && d < 48.0 {
+                    (a.volley, a.cooldown) = (12, BLAZE_INTERVAL);
+                    shots.push(loose_fireball(a.mob.pos, feet));
+                }
+            }
             MobKind::Zombie | MobKind::Spider | MobKind::Other(_) => {
                 if a.cooldown <= 0 && sees && a.mob.in_melee_of(feet, 0.0) {
                     a.cooldown = 20;

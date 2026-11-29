@@ -5,6 +5,7 @@
 pub mod body;
 pub mod barter;
 pub mod blaze;
+pub mod blaze_run;
 pub mod bridge;
 pub mod cast_frame;
 pub mod crossing;

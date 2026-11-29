@@ -11,6 +11,7 @@ const ZOMBIE: i32 = 124;
 const SKELETON: i32 = 91;
 const CREEPER: i32 = 23;
 const SPIDER: i32 = 100;
+const BLAZE: i32 = 8;
 
 const IRON: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 20.0, food: 20 };
 const STONE: Strength = Strength { weapon_damage: 5.0, armor_points: 0, shield: true, health: 20.0, food: 20 };
@@ -391,4 +392,12 @@ fn six_zombies_and_three_spiders() {
     ];
     let r = run("6 zombies 3 spiders", open(IRON, M));
     assert!(r.end != End::Died && r.taken <= 4.0 && (r.kills >= 4 || r.placed >= 3), "melee crowd: {r:?}");
+}
+
+#[test]
+fn three_blazes_in_the_real_fighter_sim() {
+    // fireballs fly straight and a raised shield stops them: the fighter must survive the volleys
+    const MOBS: &[(i32, f64, f64)] = &[(BLAZE, 10.5, 0.5), (BLAZE, 11.5, 3.5), (BLAZE, 9.5, -4.5)];
+    let r = survived("3 blazes iron", open(IRON, MOBS));
+    assert!(r.health > 0.0, "{r:?}");
 }
