@@ -30,6 +30,41 @@ pub fn may_dig_down(health: f32) -> bool {
     health >= DIG_HEALTH
 }
 
+/// Armor-aware vulnerability (AltoClef `isInDanger`): little armor makes even a middling health
+/// bar dangerous. `(armor limit, health limit)` pairs are starting values.
+pub const VULN_LOW_ARMOR: (u32, f32) = (5, 18.0);
+pub const VULN_MID_ARMOR: (u32, f32) = (10, 10.0);
+pub const VULN_HIGH_ARMOR: (u32, f32) = (15, 3.0);
+
+pub fn vulnerable(armor: u32, health: f32) -> bool {
+    (armor <= VULN_HIGH_ARMOR.0 && health < VULN_HIGH_ARMOR.1)
+        || (armor < VULN_MID_ARMOR.0 && health < VULN_MID_ARMOR.1)
+        || (armor < VULN_LOW_ARMOR.0 && health < VULN_LOW_ARMOR.1)
+}
+
+/// `may_dig_down` that also refuses a vulnerable bot.
+pub fn may_dig_down_armored(health: f32, armor: u32) -> bool {
+    may_dig_down(health) && !vulnerable(armor, health)
+}
+
+/// Below this height (or out at night) the bot goes only with a sword in hand.
+pub const SWORD_DEPTH: i32 = 50;
+
+/// Going down to `to` is allowed: never below [`SWORD_DEPTH`] unarmed.
+pub fn may_descend_to(to: i32, armed: bool) -> bool {
+    armed || to >= SWORD_DEPTH
+}
+
+/// Leaving shelter at night is allowed only armed.
+pub fn may_go_out(night: bool, armed: bool) -> bool {
+    armed || !night
+}
+
+/// Eat first when the bar is not fit and the way leads below [`SWORD_DEPTH`] + 10.
+pub fn eat_before_descent(to: i32, food: i32) -> bool {
+    to < SWORD_DEPTH + 10 && food < FIT_FOOD
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Creeper {
     /// Far enough, or nothing to do about it.

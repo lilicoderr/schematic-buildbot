@@ -189,3 +189,16 @@ fn a_status_line_is_printed_once_a_minute() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].starts_with("status: at 0 64 0") && got[0].contains("gather 1 x oak_log"), "{got:?}");
 }
+
+#[test]
+fn gathering_cobblestone_costs_little_per_block() {
+    let mut mock = Mock::new(oaks);
+    mock.inv.add("wooden_pickaxe", 1, Some(59));
+    mock.inv.add("wooden_sword", 1, Some(59));
+    let mut r = run(mock, State::default());
+    assert_eq!(r.run(&want("cobblestone", 10)), Outcome::Done);
+    let looks = r.body.looks.get();
+    // A regression guard, not a target: CI measured 12.9M looks (1.3M per block) after the ring scan
+    // and the dig-rule cache, so the path searches (6000 nodes each) are what is left to cut.
+    assert!(looks < 16_000_000, "{looks} looks for 10 blocks");
+}

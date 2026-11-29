@@ -54,7 +54,7 @@ impl Gear {
         std::iter::once(None).chain(tools).filter_map(|t| dig_ticks(block, t, DigMods::default())).min()
     }
 
-    fn diggable(&self, view: &View, p: BlockPos) -> bool {
+    pub fn diggable(&self, view: &View, p: BlockPos) -> bool {
         *self.checked.borrow_mut().entry(p).or_insert_with(|| safe_to_dig(view, &self.rules, p))
     }
 

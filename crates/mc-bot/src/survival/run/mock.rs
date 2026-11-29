@@ -42,6 +42,8 @@ pub struct Mock {
     pub armor: u32,
     /// Offset from the death cell at which what was carried lies after `respawn` (`None`: it just vanishes).
     pub spill: Option<(i32, i32, i32)>,
+    /// How many times the loop looked at a block (a cost measure for the tests).
+    pub looks: std::cell::Cell<u64>,
 }
 
 impl Mock {
@@ -51,6 +53,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, spill: None,
+            looks: std::cell::Cell::new(0),
         }
     }
 

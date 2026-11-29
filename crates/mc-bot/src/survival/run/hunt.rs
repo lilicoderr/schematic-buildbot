@@ -104,11 +104,17 @@ impl<B: Body> Run<B> {
         if held(&READY) || held(&["beef", "porkchop", "mutton", "chicken", "rabbit"]) {
             return None;
         }
+        self.prey_meal(4)
+    }
+
+    /// `count` more cooked meals of the nearest fair game in sight (on top of what is held).
+    pub(super) fn prey_meal(&self, count: u32) -> Option<BTreeMap<String, u32>> {
         let animals = self.body.animals(SEARCH);
         let feet = self.body.feet();
         let game = ["cow", "pig", "sheep", "chicken", "rabbit"];
         let prey = choose(&animals, feet, &game, false, KEEP, &|c| self.safe_prey_spot(c))?;
-        Some(BTreeMap::from([(cooked_of(prey.species)?.to_string(), 4)]))
+        let cooked = cooked_of(prey.species)?;
+        Some(BTreeMap::from([(cooked.to_string(), self.body.count(cooked) + count)]))
     }
 
     /// Kill game until `count` more `item` are carried.
