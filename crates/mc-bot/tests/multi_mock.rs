@@ -53,8 +53,9 @@ fn serve(listener: TcpListener, die_after: Vec<Option<usize>>, world: World) {
                         while !died.load(Ordering::SeqCst) && Instant::now() < end {
                             thread::sleep(Duration::from_millis(10));
                         }
-                        // time for the other bot to notice and raise the stop flag
-                        thread::sleep(Duration::from_millis(500));
+                        // time for the other bot to notice and raise the stop flag; half a
+                        // second was not always enough on a loaded CI runner
+                        thread::sleep(Duration::from_secs(3));
                     }
                     let cell = (at.0 + d.0, at.1 + d.1, at.2 + d.2);
                     world.lock().unwrap().insert(cell);
