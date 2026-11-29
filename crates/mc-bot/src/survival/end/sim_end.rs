@@ -83,6 +83,11 @@ pub struct Sim {
     pub pending: Option<BlockPos>,
     pub exited: bool,
     pub deaths: i32,
+    /// Beds in the pack, the one lying about, where the breath clouds spawn, bed strikes made.
+    pub beds: i32,
+    pub bed: Option<BlockPos>,
+    pub cloud_at: Vec3,
+    pub strikes: i32,
 }
 
 impl Sim {
@@ -117,6 +122,10 @@ impl Sim {
             pending: None,
             exited: false,
             deaths: 0,
+            beds: 0,
+            bed: None,
+            cloud_at: Vec3::new(0.5, 64.0, 11.0),
+            strikes: 0,
         }
     }
 
@@ -262,6 +271,14 @@ impl Sim {
                     self.drawn = (self.drawn + 1).min(20);
                 }
             }
+            EndAct::PlaceBed { at } if self.beds > 0 && self.bed.is_none() => {
+                let e = Vec3::new(self.feet.x, self.feet.y + 1.62, self.feet.z);
+                if e.dist(at.center()) <= 4.5 && !self.solid(*at) {
+                    self.beds -= 1;
+                    self.bed = Some(*at);
+                }
+            }
+            EndAct::UseBed { at } if self.bed == Some(*at) => self.bed_blast(*at),
             EndAct::Hold { face } => self.face(*face),
             _ => {}
         }
@@ -291,6 +308,21 @@ impl Sim {
                 self.vel_y = 0.0;
                 self.on_ground = true;
             }
+        }
+    }
+
+    /// A bed clicked in the End: power 5. The dragon's head within 5 takes 45; the bot takes 12
+    /// unless a block stands on the line from the blast to its feet and its middle.
+    fn bed_blast(&mut self, at: BlockPos) {
+        let c = at.center();
+        self.bed = None;
+        self.strikes += 1;
+        if self.dragon().is_some_and(|d| d.head.dist(c) <= 5.0) {
+            self.dragon_hp -= 45.0;
+        }
+        let covered = |y: f64| super::bedstrike::cover_on(&self.grid, c, Vec3::new(self.feet.x, self.feet.y + y, self.feet.z)) > 0;
+        if self.feet.dist(c) < 10.0 && !(covered(0.2) && covered(0.9)) {
+            self.health -= 12.0;
         }
     }
 
@@ -346,7 +378,7 @@ impl Sim {
         }
         let c = self.tick % CYCLE;
         if self.crystals.is_empty() && (FLY + LAND..FLY + LAND + PERCH).contains(&c) && self.tick % 100 == 0 {
-            self.clouds.push((Cloud { pos: Vec3::new(0.5, 64.0, 11.0), radius: 3.0 }, 600));
+            self.clouds.push((Cloud { pos: self.cloud_at, radius: 3.0 }, 600));
         }
         for cl in &mut self.clouds {
             cl.1 -= 1;
@@ -407,6 +439,7 @@ impl super::driver::EndBody for Sim {
             exited: self.exited,
             charged: self.swing_cooldown == 0,
             dragon_dead: self.dragon_dead,
+            beds: self.beds,
         }
     }
     fn act(&mut self, a: &EndAct) -> Result<(), crate::survival::run::Fail> {

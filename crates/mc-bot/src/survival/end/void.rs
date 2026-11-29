@@ -58,3 +58,13 @@ pub fn guard_block(grid: &dyn Grid, feet: Vec3) -> Option<EndAct> {
     }
     None
 }
+
+/// Knocked off an edge (airborne over a void column): a block under the feet before the fall
+/// gets going (the mid-air clutch of `moves::clutch`, here as one act of the decision).
+pub fn clutch(grid: &dyn Grid, feet: Vec3, on_ground: bool, blocks: i32) -> Option<EndAct> {
+    if on_ground || blocks <= 0 {
+        return None;
+    }
+    let (x, y, z) = (feet.x.floor() as i32, feet.y.floor() as i32, feet.z.floor() as i32);
+    void_column(grid, x, y, z).then_some(EndAct::Place { at: BlockPos::new(x, y - 1, z) })
+}

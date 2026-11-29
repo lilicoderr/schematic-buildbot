@@ -87,3 +87,47 @@ fn the_driver_leaves_through_the_portal() {
     assert_eq!(drive(&mut sim, Exit::Portal, MAX_TICKS), Outcome::Done);
     assert!(sim.exited);
 }
+
+#[test]
+fn a_knock_over_the_island_edge_is_clutched_and_costs_no_void_death() {
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Stay);
+    sim.feet = Vec3::new(76.5, 64.6, 0.5);
+    sim.on_ground = false;
+    sim.vel_y = 0.2;
+    run(&mut sim, &mut fight, 400, |_| false);
+    assert_eq!(sim.void_deaths, 0);
+    assert_eq!(sim.deaths, 0);
+    assert!(sim.feet.y > 60.0, "{:?}", sim.feet);
+}
+
+#[test]
+fn the_bed_strike_kills_faster_than_sword_and_bow_with_no_death() {
+    use super::driver::{drive_with, MAX_TICKS};
+    use crate::survival::run::Outcome;
+    let go = |bed: bool| {
+        let mut sim = Sim::new();
+        sim.beds = if bed { 8 } else { 0 };
+        sim.cloud_at = Vec3::new(0.5, 64.0, 4.0);
+        assert_eq!(drive_with(&mut sim, Exit::Stay, MAX_TICKS, bed), Outcome::Done);
+        sim
+    };
+    let (plain, bed) = (go(false), go(true));
+    assert_eq!((bed.deaths, bed.void_deaths), (0, 0));
+    assert!(bed.strikes >= 3, "strikes {}", bed.strikes);
+    assert!(bed.tick < plain.tick, "bed {} vs sword and bow {}", bed.tick, plain.tick);
+}
+
+#[test]
+fn the_bed_strike_gives_way_below_14_health_or_without_beds() {
+    use super::bedstrike::BedStrike;
+    let mut sim = Sim::new();
+    sim.crystals.clear();
+    sim.tick = 1100;
+    sim.beds = 0;
+    let mut strike = BedStrike::default();
+    assert!(sim.observe_with(|o| strike.step(o, 0)).is_none() && strike.finished());
+    let mut hurt = BedStrike::default();
+    sim.health = 13.0;
+    assert!(sim.observe_with(|o| hurt.step(o, 8)).is_none() && hurt.finished());
+}

@@ -34,6 +34,8 @@ pub struct Run<B: Body> {
     pub fortresses: Vec<(i32, i32)>,
     /// Stronghold positions from the world seed the user gave (empty without one).
     pub strongholds: Vec<(i32, i32)>,
+    /// The bed strike on the perched dragon: `None` is the default (on for a speedrun with 5 beds).
+    pub bed_strike: Option<bool>,
     pub log: Box<dyn FnMut(&str)>,
     /// The run stops (resumably) once this passes.
     pub deadline: Option<Instant>,
@@ -79,6 +81,7 @@ impl<B: Body> Run<B> {
             wood_hint: None,
             fortresses: Vec::new(),
             strongholds: Vec::new(),
+            bed_strike: None,
             log: Box::new(|_| {}),
             deadline: None,
             keep_stations: Vec::new(),

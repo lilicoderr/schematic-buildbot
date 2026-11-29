@@ -65,9 +65,17 @@ pub fn stronghold_portal<B: Body>(run: &mut Run<B>) -> Outcome {
 
 /// Stages 5-6: fill the frame, enter the End, kill the dragon. Owner: `survival/end/*`.
 pub fn kill_dragon<B: Body>(run: &mut Run<B>) -> Outcome {
+    kill_dragon_as(run, false)
+}
+
+/// [`kill_dragon`]; `speedrun` makes the bed strike the default when 5 beds are carried (the
+/// `--bed-strike` / `--no-bed-strike` flags decide otherwise).
+pub fn kill_dragon_as<B: Body>(run: &mut Run<B>, speedrun: bool) -> Outcome {
     use crate::survival::end::{driver, fight::Exit};
+    let beds: u32 = crate::survival::combat::bed_live::COLOURS.iter().map(|c| run.body.count(&format!("{c}_bed"))).sum();
+    let bed_strike = run.bed_strike.unwrap_or(speedrun && beds >= crate::survival::speedrun::bed::BEDS);
     match run.body.end_body() {
-        Some(end) => driver::drive(end, Exit::Stay, driver::MAX_TICKS),
+        Some(end) => driver::drive_with(end, Exit::Stay, driver::MAX_TICKS, bed_strike),
         None => pending("KillDragon", "survival/end (this body has no tick-level End control)"),
     }
 }

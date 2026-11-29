@@ -54,7 +54,7 @@ pub fn run<B: Body>(run: &mut Run<B>) -> Outcome {
             Step::Pearls(n) => dragon::ender_pearls(run, n),
             Step::Eyes(n) => dragon::eyes_of_ender(run, n),
             Step::Stronghold => dragon::stronghold_portal(run),
-            Step::Dragon => dragon::kill_dragon(run),
+            Step::Dragon => dragon::kill_dragon_as(run, true),
         };
         if out != Outcome::Done {
             return out;
