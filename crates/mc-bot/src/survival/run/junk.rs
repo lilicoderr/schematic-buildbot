@@ -50,7 +50,7 @@ const READY: [&str; 12] = [
 /// The next thing for food, from hunger (20 full) and what is carried or seen.
 pub fn food_step(inv: &Inventory, food: i32, animals_near: bool, farmland_near: bool) -> Food {
     let has = |n: &str| inv.items.get(n).is_some_and(|c| *c > 0);
-    let ready = READY.iter().filter(|n| has(n)).count();
+    let ready = READY.iter().filter(|n| has(n)).map(|n| inv.items[*n]).sum::<u32>();
     if food <= 14 && ready > 0 {
         return Food::Eat;
     }

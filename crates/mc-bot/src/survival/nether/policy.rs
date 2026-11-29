@@ -115,11 +115,11 @@ mod tests {
     #[test]
     fn the_way_back_is_the_nearest_portal_that_leads_home() {
         let mut mem = PortalMemory::default();
-        mem.remember(place(Dim::Nether, 10, 10), None);
+        mem.remember(place(Dim::Nether, 19, 19), None);
         mem.crossed(place(Dim::Overworld, 100, 100), place(Dim::Nether, 12, 12));
         mem.crossed(place(Dim::Overworld, 800, 0), place(Dim::Nether, 100, 0));
         let here = place(Dim::Nether, 20, 20);
-        // the unlinked portal at 10,10 is nearer but leads nowhere known
+        // the unlinked portal at 19,19 is nearer but leads nowhere known
         assert_eq!(way_back(&mem, here), Some(place(Dim::Nether, 12, 12)));
         assert_eq!(way_back(&PortalMemory::default(), here), None);
     }

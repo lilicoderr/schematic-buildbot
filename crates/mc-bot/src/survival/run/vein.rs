@@ -40,7 +40,9 @@ pub fn mining_order<'a>(seen: &[&'a str], tier: u8) -> Vec<&'a str> {
 /// through blocks that `ok` refuses. Digging them one after another needs little extra tunnel.
 pub fn vein(view: &View, start: BlockPos, ok: &dyn Fn(BlockPos) -> bool) -> Vec<BlockPos> {
     let Some(kind) = view(start).filter(|b| ore_tier(b).is_some()) else { return Vec::new() };
-    let same = |b: &str| b == kind || b.strip_prefix("deepslate_") == kind.strip_prefix("deepslate_");
+    let base = |b: &str| b.strip_prefix("deepslate_").unwrap_or(b).to_string();
+    let want = base(kind);
+    let same = |b: &str| base(b) == want;
     let (mut seen, mut queue, mut out) = (HashSet::from([start]), VecDeque::from([start]), Vec::new());
     while let Some(p) = queue.pop_front() {
         if out.len() >= VEIN_MAX {
