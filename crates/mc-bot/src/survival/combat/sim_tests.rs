@@ -150,3 +150,35 @@ fn swing_and_step_away_in_one_tick() {
     let r = survived("zombie at arm's length", open(STONE, &[(ZOMBIE, 2.0, 0.5)]));
     assert!(r.moving_swings >= 1 && r.kills == 1, "{r:?}");
 }
+
+/// Skeletons ringed around the bot at all sides, diagonals and different distances.
+const SKY: &[(i32, f64, f64)] = &[
+    (SKELETON, 11.5, 0.5), (SKELETON, -9.5, 2.5), (SKELETON, 1.5, 13.5),
+    (SKELETON, 0.5, -10.5), (SKELETON, 8.5, 9.5), (SKELETON, -8.5, -8.5),
+];
+
+fn report(name: &str, mobs: &'static [(i32, f64, f64)]) {
+    let r = survived(name, open(IRON, mobs));
+    println!("DAMAGE {name}: taken {:.1} arrows {} kills {} end {:?}", r.taken, r.arrow_hits, r.kills, r.end);
+}
+
+#[test]
+fn skeletons_all_around() {
+    report("ring 4 skeletons", &SKY[..4]);
+    report("ring 5 skeletons", &SKY[..5]);
+    report("ring 6 skeletons", SKY);
+}
+
+#[test]
+fn skeleton_ring_with_a_creeper() {
+    const M: &[(i32, f64, f64)] = &[(CREEPER, 5.5, 0.5), SKY[1], SKY[2], SKY[3]];
+    report("3 skeletons + creeper", M);
+}
+
+#[test]
+fn skeleton_ring_with_zombies() {
+    const M: &[(i32, f64, f64)] = &[(ZOMBIE, 7.5, 1.5), (ZOMBIE, -6.5, -2.5), SKY[0], SKY[1], SKY[2], SKY[3], SKY[4]];
+    report("5 skeletons + 2 zombies", M);
+    const N: &[(i32, f64, f64)] = &[(ZOMBIE, 7.5, 1.5), (ZOMBIE, -6.5, -2.5), (ZOMBIE, 2.5, 8.5), (SPIDER, -7.5, 5.5), (SPIDER, 6.5, -6.5), SKY[0], SKY[3]];
+    report("3 zombies + 2 spiders + 2 skeletons", N);
+}

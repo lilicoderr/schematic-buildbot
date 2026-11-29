@@ -2,7 +2,7 @@
 
 use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
-use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS};
+use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS, FUSE_TICKS};
 use super::position::{approach, break_out, cover_from_archers, take_spot};
 use super::sight::{hit_point, mob_sees};
 use super::spot::{backed, choose};
@@ -10,6 +10,7 @@ use super::survive::{archers_on, blast, eat, flee};
 use super::threat::{estimate, priority, Verdict};
 use super::view::{Decision, Memory, View, Why};
 use crate::nav::feet_cell;
+use crate::world::Vec3;
 
 /// Mobs farther than this are not part of the fight.
 pub const ENGAGE: f64 = 24.0;
@@ -23,7 +24,9 @@ const AWAY_MARGIN: f64 = 1.2;
 /// Ticks of margin on top of the shield's warm-up before an arrow is loosed.
 /// Blocks per tick an arrow flies.
 const ARROW_SPEED: f64 = 1.6;
-const ARROW_SLACK: i32 = 4;
+const ARROW_SLACK: i32 = 6;
+/// This many archers in sight is no fight: take cover behind the shield instead.
+const ARCHER_CROWD: usize = 5;
 /// Decisions of taking cover before the bot goes after the archers anyway.
 const COVER_PATIENCE: u32 = 80;
 /// The same for running out of a ring: after this, they are fought where they are.
@@ -108,14 +111,7 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
 fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     let archers = archers_on(v, v.feet);
     let first = archers.first()?;
-    // the shield goes up as the bow is drawn and stays up until the loosed arrow has landed
-    if first.drawing {
-        let flight = (v.feet.dist(first.pos) / ARROW_SPEED).ceil() as u32;
-        mem.arrow_hold = flight + ARROW_SLACK as u32;
-    } else {
-        mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
-    }
-    let incoming = first.drawing || mem.arrow_hold > 0;
+    let incoming = archers.iter().any(|a| a.drawing) || mem.arrow_hold > 0;
     let pressed = v.mobs.iter().any(|m| m.in_melee_of(v.feet, 0.6));
     if pressed {
         return None;
@@ -142,12 +138,68 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
 }
 
+/// Keep the shield-hold timer: it is set while a bow is drawn and runs down after the loose, so
+/// the shield stays up through the arrow's flight and a little longer.
+fn track_arrows(v: &View, mem: &mut Memory) {
+    let archers = archers_on(v, v.feet);
+    match archers.iter().find(|a| a.drawing) {
+        Some(a) => mem.arrow_hold = (v.feet.dist(a.pos) / ARROW_SPEED).ceil() as u32 + ARROW_SLACK as u32,
+        None => mem.arrow_hold = mem.arrow_hold.saturating_sub(1),
+    }
+}
+
+/// One raised shield against several threats at once: a crowd of archers is met by walking to
+/// cover behind it, and a creeper close in with an archer aiming is blocked with the shield
+/// turned so that both lie in front (it stops the blast as well as the arrow).
+fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
+    if !v.me.shield {
+        return None;
+    }
+    let archers = archers_on(v, v.feet);
+    let active = archers.iter().any(|a| a.drawing) || mem.arrow_hold > 0;
+    if archers.len() >= ARCHER_CROWD {
+        let path = cover_from_archers(v).or_else(|| retreat_path(v.grid, feet_cell(v.feet), v.mobs, 10)).unwrap_or_default();
+        let face = archers[0].center();
+        return Some(if active || path.len() < 2 {
+            Decision::Block { face, path }
+        } else {
+            Decision::Move { path, face: Some(face), sprint: false, why: Why::Cover }
+        });
+    }
+    let creeper = v.mobs.iter().filter(|m| m.kind() == MobKind::Creeper && v.feet.horiz_dist(m.pos) < CREEPER_CLOSE).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))?;
+    let archer = archers.first().filter(|_| active)?;
+    // enough health and few melee mobs: stand behind the shield rather than run from the blast
+    let melee = targets.iter().filter(|m| matches!(m.kind(), MobKind::Zombie | MobKind::Spider) && v.feet.dist(m.pos) < CROWD_CLOSE).count();
+    if v.me.health < 6.0 || melee > 1 {
+        return None;
+    }
+    if creeper.swelling {
+        // hold on until just after the blast
+        mem.arrow_hold = mem.arrow_hold.max((FUSE_TICKS - creeper.swell_ticks).max(0) as u32 + ARROW_SLACK as u32);
+    }
+    let unit = |to: Vec3| {
+        let (dx, dz) = (to.x - v.feet.x, to.z - v.feet.z);
+        let l = dx.hypot(dz).max(1e-9);
+        (dx / l, dz / l)
+    };
+    let (a, b) = (unit(creeper.pos), unit(archer.pos));
+    let (sx, sz) = (a.0 + b.0, a.1 + b.1);
+    // two threats on opposite sides cannot both be covered: the blast is the bigger one
+    let face = if sx.hypot(sz) < 0.3 { creeper.center() } else { Vec3::new(v.feet.x + sx * 3.0, creeper.center().y, v.feet.z + sz * 3.0) };
+    Some(Decision::Block { face, path: Vec::new() })
+}
+
 pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     let targets = ranked(v);
     let Some(&top) = targets.first() else {
         *mem = Memory::default();
         return Decision::Done;
     };
+    track_arrows(v, mem);
+    if let Some(d) = guard(v, mem, &targets) {
+        mem.spot = None;
+        return d;
+    }
     if let Some(d) = blast(v) {
         mem.spot = None;
         return d;
