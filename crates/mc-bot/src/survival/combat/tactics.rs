@@ -210,8 +210,15 @@ fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
     let archers = archers_on(v, v.feet);
     let active = mem.arrow_hold > 0;
     if v.me.shield && archers.len() >= ARCHER_CROWD {
-        let path = cover_from_archers(v).or_else(|| retreat_path(v.grid, feet_cell(v.feet), v.mobs, 10)).filter(|p| p.len() > 1)?;
+        let nearest_archer = archers.iter().min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))?;
+        // a swing that can land comes first: the crowd thins one archer at a time
+        if v.charged() && hit_point(v.grid, v.feet, nearest_archer).is_some() {
+            return None;
+        }
         let face = archers[0].center();
+        // cover if there is some, by the way that is shot at least; else close in on the nearest
+        let route = super::exposure::quiet_route(v, 12).filter(|r| r.1 + 1 < archers.len() as u32).map(|r| r.0);
+        let path = route.or_else(|| approach(v, nearest_archer)).filter(|p| p.len() > 1)?;
         return Some(if active {
             Decision::Block { face, path }
         } else {
