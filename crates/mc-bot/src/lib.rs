@@ -24,6 +24,7 @@ pub mod litematic;
 pub mod materials;
 pub mod nav;
 pub mod navplan;
+pub mod navx;
 pub mod motion;
 pub mod multi;
 pub mod nbt;
