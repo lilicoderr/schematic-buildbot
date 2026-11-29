@@ -31,8 +31,9 @@ impl View<'_> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decision {
-    /// Turn to `aim` and attack mob `id` (reach and sight already checked).
-    Strike { id: i32, aim: Vec3, sprint: bool },
+    /// Turn to `aim` and attack mob `id` (reach and sight already checked); a non-empty `path` is
+    /// walked in the same tick, after the swing (hit and step back).
+    Strike { id: i32, aim: Vec3, sprint: bool, path: Vec<Cell> },
     /// Raise the shield toward `face`; walk `path` slowly meanwhile.
     Block { face: Vec3, path: Vec<Cell> },
     /// Walk along `path`, looking at `face` if given.
@@ -70,4 +71,6 @@ pub struct Memory {
     pub cover_ticks: u32,
     /// Decisions spent getting out of a ring since the last swing.
     pub ring_ticks: u32,
+    /// Ticks the shield stays up for an arrow that was loosed but has not landed yet.
+    pub arrow_hold: u32,
 }

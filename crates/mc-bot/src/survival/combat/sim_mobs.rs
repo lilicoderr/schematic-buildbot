@@ -46,7 +46,10 @@ fn damage(sim: &mut Sim, source: Vec3, raw: f64, push: bool) {
         return;
     }
     let a = f64::from(sim.me.armor_points.min(20));
-    sim.health -= raw * (1.0 - (a - 4.0 * raw / 8.0).max(a / 5.0) / 25.0);
+    let loss = raw * (1.0 - (a - 4.0 * raw / 8.0).max(a / 5.0) / 25.0);
+    sim.health -= loss;
+    sim.taken += loss;
+    sim.arrow_hits += u32::from(!push);
     if push {
         let (dx, dz) = (sim.body.feet.x - source.x, sim.body.feet.z - source.z);
         let d = dx.hypot(dz).max(1e-9);
