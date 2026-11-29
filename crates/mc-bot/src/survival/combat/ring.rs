@@ -32,8 +32,16 @@ pub struct Incoming {
 /// Arrows in flight (from the tracked entities) and the arrows of archers still drawing, the
 /// soonest first.
 pub fn incoming(v: &View) -> Vec<Incoming> {
+    incoming_within(v, WALK_REACH)
+}
+
+/// Behind the raised shield the bot hardly moves: only arrows that really come at it count.
+const BLOCK_REACH: f64 = 0.8;
+
+/// [`incoming`] with the sideways reach at which a passing arrow still counts.
+pub fn incoming_within(v: &View, reach: f64) -> Vec<Incoming> {
     let mut out: Vec<Incoming> =
-        v.projectiles.iter().filter_map(|p| arrival_within(p, v.feet, WALK_REACH).map(|t| Incoming { arrives: t, from: position_after(p, t - 1) })).collect();
+        v.projectiles.iter().filter_map(|p| arrival_within(p, v.feet, reach).map(|t| Incoming { arrives: t, from: position_after(p, t - 1) })).collect();
     for a in archers_on(v, v.feet).iter().filter(|a| a.drawing && a.draw_ticks <= BOW_DRAW_TICKS) {
         out.push(Incoming { arrives: arrival(a.draw_ticks, v.feet.dist(a.pos)), from: a.pos });
     }
@@ -78,7 +86,7 @@ pub fn step(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision
     }
     let nearest = nearest(v, targets)?;
     mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
-    let list = incoming(v);
+    let list = incoming_within(v, if mem.arrow_hold > 0 { BLOCK_REACH } else { WALK_REACH });
     if let Some(i) = list.first().filter(|i| i.arrives <= RAISE_LEAD) {
         mem.arrow_hold = mem.arrow_hold.max((i.arrives.max(0) + HOLD_AFTER) as u32);
     }
@@ -111,7 +119,7 @@ pub fn cover(v: &View, mem: &mut Memory) -> Option<Decision> {
         return None;
     }
     mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
-    let list = incoming(v);
+    let list = incoming_within(v, if mem.arrow_hold > 0 { BLOCK_REACH } else { WALK_REACH });
     if let Some(i) = list.first().filter(|i| i.arrives <= RAISE_LEAD) {
         mem.arrow_hold = mem.arrow_hold.max((i.arrives.max(0) + HOLD_AFTER) as u32);
     }
