@@ -99,7 +99,7 @@ fn rebalance_respects_hold_time() {
     let calm = Demand { build_work: 10, deficit: 50, ..Default::default() };
     a.rebalance(0, &bots, &calm);
     let before = a.count(Role::Guard);
-    let hot = Demand { build_work: 10, deficit: 50, danger: 20, night: true, ..Default::default() };
+    let hot = Demand { build_work: 10, deficit: 50, danger: 7, night: true, ..Default::default() };
     assert!(a.rebalance(10, &bots, &hot).is_empty(), "too early");
     assert!(!a.rebalance(100, &bots, &hot).is_empty());
     assert!(a.count(Role::Guard) > before);

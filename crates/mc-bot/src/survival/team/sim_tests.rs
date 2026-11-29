@@ -86,7 +86,7 @@ fn six_bots_build_with_threats() {
                 b.task = None;
             } else if let Reply::Task { id, .. } = co.handle(Msg::Claim { bot: b.id }, now) {
                 assert!(working.insert(id, b.id).is_none(), "task {id} claimed twice");
-                b.task = Some((id, 12));
+                b.task = Some((id, 60));
             }
         }
         // a silent bot's task comes back through the lease; forget its work record then
