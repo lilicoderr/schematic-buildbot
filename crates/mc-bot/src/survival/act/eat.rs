@@ -31,7 +31,7 @@ pub fn choose_food<'a>(carried: &[&'a str], missing: i32) -> Option<&'a str> {
 
 /// In a fight: a golden apple (regeneration, absorption) when badly hurt, else the usual choice.
 pub fn choose_combat_food<'a>(carried: &[&'a str], missing: i32, health: f32) -> Option<&'a str> {
-    if health < 10.0 {
+    if health < 12.0 {
         if let Some(apple) = carried.iter().copied().find(|n| *n == "golden_apple") {
             return Some(apple);
         }
@@ -48,7 +48,7 @@ impl Hands {
     /// Eat one piece of food; returns its name. Fails when not hungry or nothing edible.
     pub fn eat(&mut self) -> Result<&'static str> {
         self.apply();
-        if self.vitals.food >= FULL && !(self.vitals.health < 10.0 && self.food_available() == Some("golden_apple")) {
+        if self.vitals.food >= FULL && !(self.vitals.health < 12.0 && self.food_available() == Some("golden_apple")) {
             return fail("not hungry");
         }
         let Some(food) = self.food_available() else { return fail("no food in the inventory") };

@@ -7,8 +7,12 @@ use super::world::{open, View};
 use crate::world::BlockPos;
 
 pub const RODS_WANTED: u32 = 7;
-/// Below this health the bot leaves.
+/// Below this health the bot seals the stand and rests in cover.
 pub const RETREAT_HEALTH: f32 = 10.0;
+/// Health at which it unseals and fights on.
+pub const RESUME_HEALTH: f32 = 16.0;
+/// Seconds after a volley when the next one is expected: the shield goes up before it starts.
+pub const VOLLEY_GAP_SECS: f64 = 2.5;
 /// Between waves it eats at or below this health.
 pub const EAT_HEALTH: f32 = 14.0;
 /// Close enough for the sword.
@@ -105,6 +109,8 @@ pub struct Camp {
     pub has_food: bool,
     pub arrows: i32,
     pub swing_ready: bool,
+    /// A blaze sees me and the gap since the last volley is over: the next one is about to start.
+    pub volley_soon: bool,
     pub blazes: Vec<BlazeView>,
 }
 
@@ -112,7 +118,8 @@ pub struct Camp {
 pub enum Act {
     /// Enough rods and nobody near.
     Done,
-    Retreat,
+    /// Seal the open side and rest in cover until healthy.
+    Recover,
     StepOutOfFire,
     /// Raise the shield toward blaze `i`.
     Shield(usize),
@@ -128,7 +135,7 @@ fn nearest(c: &Camp, pick: impl Fn(&BlazeView) -> bool) -> Option<usize> {
 
 pub fn decide(c: &Camp) -> Act {
     if c.health < RETREAT_HEALTH {
-        return Act::Retreat;
+        return Act::Recover;
     }
     if c.in_fire {
         return Act::StepOutOfFire;
@@ -140,6 +147,11 @@ pub fn decide(c: &Camp) -> Act {
     }
     if let Some(i) = nearest(c, |b| b.distance <= MELEE_RANGE && b.sees_me).filter(|_| c.swing_ready) {
         return Act::Strike(i);
+    }
+    if c.shield && c.volley_soon {
+        if let Some(i) = nearest(c, |b| b.sees_me) {
+            return Act::Shield(i);
+        }
     }
     if c.arrows > 0 {
         if let Some(i) = nearest(c, |b| b.sees_me && b.distance > MELEE_RANGE) {
@@ -192,7 +204,7 @@ mod tests {
     use crate::survival::nether::world::synth::Synth;
 
     fn camp() -> Camp {
-        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, blazes: vec![] }
+        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, volley_soon: false, blazes: vec![] }
     }
     fn blaze(distance: f64, sees_me: bool, volley: bool) -> BlazeView {
         BlazeView { distance, sees_me, volley }
@@ -216,10 +228,27 @@ mod tests {
         let mut c = camp();
         c.blazes = vec![blaze(5.0, true, true)];
         c.health = 9.5;
-        assert_eq!(decide(&c), Act::Retreat);
+        assert_eq!(decide(&c), Act::Recover);
         c.health = 15.0;
         c.in_fire = true;
         assert_eq!(decide(&c), Act::StepOutOfFire);
+    }
+
+    #[test]
+    fn the_shield_goes_up_before_the_next_volley_but_a_ready_sword_comes_first() {
+        let mut c = camp();
+        c.blazes = vec![blaze(8.0, true, false)];
+        c.volley_soon = true;
+        assert_eq!(decide(&c), Act::Shield(0));
+        c.volley_soon = false;
+        assert_eq!(decide(&c), Act::Shoot(0));
+        c.volley_soon = true;
+        c.blazes = vec![blaze(2.0, true, false)];
+        assert_eq!(decide(&c), Act::Strike(0));
+        c.swing_ready = false;
+        assert_eq!(decide(&c), Act::Shield(0));
+        c.blazes = vec![blaze(8.0, false, false)];
+        assert_ne!(decide(&c), Act::Shield(0), "nothing sees me: no shield");
     }
 
     #[test]

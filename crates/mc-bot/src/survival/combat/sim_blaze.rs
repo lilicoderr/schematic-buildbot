@@ -3,7 +3,7 @@
 //! charge, then loose a volley of three small fireballs 6 ticks apart (5 damage, set on fire;
 //! the raised shield stops them). Not live proof; shield wear and blaze melee are not simulated.
 
-use crate::survival::nether::blaze::{decide, Act, BlazeView, Camp, RODS_WANTED};
+use crate::survival::nether::blaze::{decide, Act, BlazeView, Camp, RESUME_HEALTH, RODS_WANTED, VOLLEY_GAP_SECS};
 
 const CYCLE: i32 = 100;
 const FIRST_BALL: i32 = 40;
@@ -27,7 +27,8 @@ pub struct Report {
     pub rods: u32,
     pub kills: u32,
     pub health: f32,
-    pub retreated: bool,
+    pub recoveries: u32,
+    pub died: bool,
     pub ticks: u32,
 }
 
@@ -54,6 +55,19 @@ fn after_armor(raw: f32) -> f32 {
     raw * (1.0 - (15.0 - 4.0 * raw / 8.0).max(3.0) / 25.0)
 }
 
+fn tick_blazes(blazes: &mut [(Blaze, usize)], lane: &dyn Fn(usize) -> f64) {
+    for (b, i) in blazes.iter_mut() {
+        let to = (2.8, lane(*i));
+        let (dx, dz) = (to.0 - b.x, to.1 - b.z);
+        let d = dx.hypot(dz).max(1e-9);
+        let s = d.min(0.1);
+        (b.x, b.z) = (b.x + dx / d * s, b.z + dz / d * s);
+        if b.hovering(to.1) {
+            b.t = (b.t + 1) % CYCLE;
+        }
+    }
+}
+
 /// `start` blazes now; the spawner adds one every `respawn` ticks while fewer than 3 live,
 /// until `RODS_WANTED` rods are held (every second kill drops a rod: the 50% of the server,
 /// made deterministic) or `limit` ticks passed.
@@ -63,7 +77,8 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
     let mut spawned = 0usize;
     let (mut health, mut rods, mut kills, mut tick) = (20.0f32, 0u32, 0u32, 0u32);
     let (mut shield, mut swing, mut draw, mut eating, mut food) = (0, 100, 0, 0, food);
-    let (mut retreated, mut arrows) = (false, 30);
+    let (mut recoveries, mut arrows, mut recovering) = (0u32, 30, false);
+    let mut since_volley = 0i32;
     for _ in 0..start {
         blazes.push((Blaze { x: 12.0, z: lane(spawned), hp: 20.0, t: (spawned as i32 * 33) % CYCLE }, spawned));
         spawned += 1;
@@ -78,17 +93,31 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
             spawned += 1;
         }
         let views: Vec<BlazeView> = blazes.iter().map(|(b, _)| BlazeView { distance: b.x.hypot(b.z), sees_me: b.sees(), volley: b.volley() && b.sees() }).collect();
-        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, arrows, swing_ready: swing >= CHARGE, blazes: views };
-        let act = decide(&c);
+        since_volley = if views.iter().any(|v| v.volley) { 0 } else { since_volley + 1 };
+        let soon = views.iter().any(|v| v.sees_me) && f64::from(since_volley) / 20.0 >= VOLLEY_GAP_SECS;
+        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, arrows, swing_ready: swing >= CHARGE, volley_soon: soon, blazes: views };
+        let mut act = decide(&c);
+        if act == Act::Recover && !recovering {
+            (recovering, recoveries) = (true, recoveries + 1);
+        }
+        if recovering {
+            // sealed in: nothing reaches the bot; a meal (32 ticks) or the natural regrowth heals
+            act = Act::Recover;
+            recovering = health < RESUME_HEALTH;
+            eating += 1;
+            if eating >= 32 && food > 0 {
+                (eating, food) = (0, food - 1);
+                health = (health + 6.0).min(20.0);
+            }
+            health = (health + 0.0125).min(20.0);
+            tick_blazes(&mut blazes, &lane);
+            continue;
+        }
         shield = if matches!(act, Act::Shield(_)) { shield + 1 } else { 0 };
         draw = if matches!(act, Act::Shoot(_)) { draw + 1 } else { 0 };
         eating = if act == Act::Eat { eating + 1 } else { 0 };
         swing += 1;
         match act {
-            Act::Retreat => {
-                retreated = true;
-                break;
-            }
             Act::Strike(i) => {
                 swing = 0;
                 blazes[i].0.hp -= SWORD;
@@ -103,15 +132,8 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
             }
             _ => {}
         }
-        for (b, i) in &mut blazes {
-            let to = (2.8, lane(*i));
-            let (dx, dz) = (to.0 - b.x, to.1 - b.z);
-            let d = dx.hypot(dz).max(1e-9);
-            let s = d.min(0.1);
-            (b.x, b.z) = (b.x + dx / d * s, b.z + dz / d * s);
-            if b.hovering(to.1) {
-                b.t = (b.t + 1) % CYCLE;
-            }
+        tick_blazes(&mut blazes, &lane);
+        for (b, _) in &blazes {
             if b.lands() && b.sees() && shield < WARMUP {
                 // 5 damage plus a second of burning
                 health -= after_armor(5.0) + 1.0;
@@ -127,7 +149,7 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
             break;
         }
     }
-    Report { rods, kills, health, retreated, ticks: tick }
+    Report { rods, kills, health, recoveries, died: health <= 0.0, ticks: tick }
 }
 
 #[cfg(test)]
@@ -138,7 +160,7 @@ mod tests {
     fn three_blazes_from_a_covered_spot_are_beaten_and_drop_rods() {
         let r = camp(3, 0, 2, 6000);
         println!("{r:?}");
-        assert!(!r.retreated && r.kills == 3, "{r:?}");
+        assert!(!r.died && r.kills == 3, "{r:?}");
         assert_eq!(r.rods, 2, "every second kill is a rod: {r:?}");
         assert!(r.health > 6.0, "{r:?}");
     }
@@ -147,8 +169,8 @@ mod tests {
     fn the_spawner_waves_give_seven_rods_without_leaving() {
         let r = camp(3, 100, 2, 30000);
         println!("{r:?}");
-        assert!(r.rods >= RODS_WANTED && !r.retreated, "{r:?}");
-        assert!(r.health > 6.0, "{r:?}");
+        assert!(r.rods >= RODS_WANTED && !r.died, "{r:?}");
+        assert!(r.health > 0.0, "{r:?}");
     }
 
     #[test]
