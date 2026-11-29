@@ -10,6 +10,7 @@ use mc_bot::survival::plan::{plan, wanted_for, Inventory};
 use mc_bot::survival::run::ctx::Hint;
 use mc_bot::survival::run::fight::CombatGuard;
 use mc_bot::survival::run::protect::Area;
+use mc_bot::survival::run::state::identity;
 use mc_bot::survival::run::{Outcome, Run, State};
 use mc_bot::{tr, version};
 use mc_seed::{biome_id, Dimension, Version, World};
@@ -27,6 +28,8 @@ struct Args {
     protected: Vec<Area>,
     gather_areas: Vec<Area>,
     anywhere: bool,
+    /// What the state file is tied to.
+    identity: String,
     then_build: bool,
     build: Options,
 }
@@ -42,7 +45,7 @@ fn parse(args: &[String]) -> Args {
     let mut out = Args {
         source: None, server: String::new(), name: "SurvivalBot".into(),
         wanted: BTreeMap::new(), state: None, minutes: None, seed: None, protected: Vec::new(),
-        gather_areas: Vec::new(), anywhere: false,
+        gather_areas: Vec::new(), anywhere: false, identity: String::new(),
         then_build: false, build: Options::default(),
     };
     let mut positional = Vec::new();
@@ -110,7 +113,14 @@ fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fig
         Some((h, p)) => (h.to_string(), p.parse().unwrap_or_else(|_| fail(usage()))),
         None => (a.server.clone(), 25565),
     };
-    let state = State::load(state_file.into()).unwrap_or_else(|e| fail(e.to_string()));
+    let mut state = State::load(state_file.into()).unwrap_or_else(|e| fail(e.to_string()));
+    if !state.bind(&a.identity) {
+        fail(tr!(
+            "{} belongs to another server or blueprint; use another --state file",
+            "{} 은(는) 다른 서버나 설계도의 이어하기 파일입니다. 다른 --state 파일을 쓰세요",
+            state_file
+        ));
+    }
     let fighter = Fighter::join(&format!("{host}:{port}"), &host, port, &a.name)
         .unwrap_or_else(|e| fail(tr!("cannot join: {}", "접속 실패: {}", e)));
     let mut run = Run::new(fighter, state);
@@ -144,14 +154,16 @@ pub fn survival_cmd(args: &[String]) {
     if let Some(source) = a.source.clone() {
         let schem = super::load_schematic(&source)
             .unwrap_or_else(|e| fail(tr!("failed to load blueprint ({}): {}", "설계도 불러오기 실패({}): {}", source, e)));
+        a.wanted = wanted_for(&schem);
+        a.identity = identity(&a.server, &a.wanted);
         if a.then_build {
             let build = std::mem::take(&mut a.build);
             mc_bot::guard::lower_priority();
             let code = then_build(&schem, Path::new(&path), &build, || connect(&mut a, &path, within.clone()));
             std::process::exit(code);
         }
-        a.wanted = wanted_for(&schem);
     }
+    a.identity = identity(&a.server, &a.wanted);
     let preview = plan(&a.wanted, &Inventory::default());
     println!("{}", tr!("{} tasks from an empty inventory", "빈 인벤토리 기준 작업 {}개", preview.tasks.len()));
     let mut run = connect(&mut a, &path, within);
