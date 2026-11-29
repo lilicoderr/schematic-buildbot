@@ -5,6 +5,7 @@
 pub mod act;
 pub mod build;
 pub mod combat;
+pub mod goal;
 pub mod nether;
 pub mod pipeline;
 pub mod plan;

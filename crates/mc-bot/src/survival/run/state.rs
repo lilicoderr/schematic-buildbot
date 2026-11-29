@@ -12,6 +12,8 @@ pub struct State {
     /// Chests the bot placed, with what it put in.
     pub chests: Vec<(Cell, BTreeMap<String, u32>)>,
     pub death: Option<Cell>,
+    /// When the bot died, in seconds since the Unix epoch (the drops despawn after five minutes).
+    pub death_at: Option<u64>,
     /// Blocks the bot placed and has not taken back.
     pub placed: BTreeSet<Cell>,
     pub home: Option<Cell>,
@@ -57,7 +59,10 @@ impl State {
             match *w.first()? {
                 "world" => s.world = Some(w.get(1)?.to_string()),
                 "home" => s.home = Some(cell(&w[1..])?),
-                "death" => s.death = Some(cell(&w[1..])?),
+                "death" => {
+                    s.death = Some(cell(&w[1..])?);
+                    s.death_at = w.get(4).and_then(|t| t.parse().ok()).filter(|&t| t > 0);
+                }
                 "placed" => {
                     s.placed.insert(cell(&w[1..])?);
                 }
@@ -134,7 +139,7 @@ mod tests {
 
     #[test]
     fn text_round_trip() {
-        let mut s = State { home: Some((1, 64, -2)), death: Some((0, 12, 5)), ..Default::default() };
+        let mut s = State { home: Some((1, 64, -2)), death: Some((0, 12, 5)), death_at: Some(1700), ..Default::default() };
         s.stations.insert("furnace".into(), (3, 64, 3));
         s.chests.push(((4, 64, 4), BTreeMap::from([("dirt".to_string(), 70)])));
         assert_eq!(State::parse(&s.to_text()), Some(s));
