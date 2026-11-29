@@ -27,6 +27,9 @@ impl Body for Hands {
     fn strong(&mut self) -> Option<&mut dyn crate::survival::stronghold::body::StrongBody> {
         Some(self)
     }
+    fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> {
+        Some(self)
+    }
     fn feet(&self) -> Cell {
         self.cell()
     }
