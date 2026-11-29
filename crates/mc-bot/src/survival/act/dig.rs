@@ -33,6 +33,8 @@ pub fn dig_packet(status: i32, pos: BlockPos, face: Face, sequence: i32) -> Pack
 }
 
 /// Whether a block that is no longer what it was has been broken (now open space or fluid).
+/// Typical cause: the bot is in creative mode (a server keeper set it), where the server breaks
+/// the block at once on the first action; survival digging never ends this way.
 pub fn broken_early(now: Option<&str>) -> bool {
     now.is_some_and(|n| matches!(n, "air" | "cave_air" | "void_air" | "water" | "lava"))
 }
