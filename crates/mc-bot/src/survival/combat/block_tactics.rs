@@ -112,7 +112,7 @@ pub fn heal(v: &View, mem: &mut Memory) -> Option<Decision> {
     let busy = |m: &Hostile| match m.kind() {
         MobKind::Creeper => m.swelling,
         MobKind::Skeleton => false,
-        _ => v.feet.dist(m.pos) < 5.0,
+        _ => v.feet.dist(m.pos) < MELEE_FIRST,
     };
     if v.mobs.iter().any(busy) {
         return None;
@@ -209,11 +209,15 @@ pub fn funnel(v: &View, mem: &mut Memory) -> Option<Decision> {
 /// A meal in progress: go on while nothing threatens, let go of the food (nothing is consumed)
 /// when a melee mob comes within reach, a creeper starts its fuse or comes close, or an archer
 /// gets sight of the bot. The next decision then fights, retreats or raises the shield.
+const MELEE_FIRST: f64 = 10.0;
+
 pub fn meal(v: &View) -> Decision {
+    let shut = super::shelter::enclosed(v.grid, feet_cell(v.feet));
     let danger = v.mobs.iter().any(|m| match m.kind() {
-        MobKind::Creeper => m.swelling || v.feet.dist(m.pos) < super::mobs::SWELL_CANCEL,
+        MobKind::Creeper => m.swelling || (!shut && v.feet.dist(m.pos) < super::mobs::SWELL_CANCEL),
         MobKind::Skeleton => false,
-        k => v.feet.dist(m.pos) < 4.0 + k.speed(),
+        // behind walls (a shelter) melee mobs cannot reach the bot
+        k => !shut && v.feet.dist(m.pos) < 4.0 + k.speed() * 1.8,
     }) || !archers_on(v, v.feet).is_empty();
     if danger {
         Decision::StopEat

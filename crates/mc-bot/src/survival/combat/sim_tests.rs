@@ -312,7 +312,7 @@ fn three_skeletons_around_a_shelter() {
 /// A zombie walks into the meal: the food is let go of (not eaten) and the bot fights.
 #[test]
 fn a_zombie_interrupts_the_meal_and_is_fought() {
-    let r = survived("zombie at the meal", || Sim::new(TestGrid::flat(64), IRON_HURT, (0.5, 0.5), &[(ZOMBIE, 9.5, 0.5)]).with_food());
+    let r = survived("zombie at the meal", || Sim::new(TestGrid::flat(64), IRON_HURT, (0.5, 0.5), &[(ZOMBIE, 10.5, 0.5)]).with_food());
     assert!(r.aborted >= 1 && r.kills == 1, "{r:?}");
 }
 

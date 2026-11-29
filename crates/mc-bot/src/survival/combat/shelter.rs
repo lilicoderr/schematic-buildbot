@@ -189,7 +189,7 @@ pub fn step(v: &View, mem: &mut Memory) -> Option<Decision> {
         mem.phase = "window shut";
         return mem.window.map(|at| Decision::Place { at });
     }
-    if v.has_food && v.me.food < 20 && health < 20.0 && super::survive::needs_food(v) {
+    if v.has_food && v.me.food < 20 && health < 20.0 && super::survive::needs_food(v) && near.iter().all(|m| !(m.kind() == MobKind::Creeper && m.swelling)) {
         mem.phase = "eat";
         return Some(Decision::Eat);
     }
