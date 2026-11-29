@@ -63,16 +63,47 @@ pub fn crafted(name: &str) -> bool {
     EXACT.contains(&name) || PARTS.iter().any(|p| name.contains(p))
 }
 
+/// Plain cobblestone is what the bot itself leaves behind (scaffold, old tunnels): a few
+/// blocks of it are no sign of people, a pile of it is.
+const COBBLE_PILE: usize = 8;
+
 pub fn near_crafted(view: &View, rules: &Rules, p: BlockPos) -> bool {
     let span = || -MARGIN..=MARGIN;
-    span().any(|dx| {
-        span().any(|dy| {
-            span().any(|dz| {
+    let mut cobble = 0;
+    for dx in span() {
+        for dy in span() {
+            for dz in span() {
                 let q = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
-                view(q).is_some_and(crafted) && !rules.own.contains(&q)
-            })
-        })
-    })
+                let Some(name) = view(q).filter(|n| crafted(n)) else { continue };
+                if rules.own.contains(&q) {
+                    continue;
+                }
+                if name == "cobblestone" {
+                    cobble += 1;
+                } else {
+                    return true;
+                }
+            }
+        }
+    }
+    cobble >= COBBLE_PILE
+}
+
+#[cfg(test)]
+mod cobble_tests {
+    use super::*;
+
+    #[test]
+    fn a_few_cobblestone_blocks_are_not_a_building_but_planks_are() {
+        let rules = Rules::default();
+        let p = BlockPos::new(0, 10, 0);
+        let few = |q: BlockPos| Some(if q.y == 10 && q.x == 1 && q.z < 3 { "cobblestone" } else { "stone" });
+        assert!(!near_crafted(&few, &rules, p));
+        let pile = |q: BlockPos| Some(if q.y == 10 && q.x >= 1 { "cobblestone" } else { "stone" });
+        assert!(near_crafted(&pile, &rules, p));
+        let planks = |q: BlockPos| Some(if q == BlockPos::new(1, 10, 0) { "oak_planks" } else { "stone" });
+        assert!(near_crafted(&planks, &rules, p));
+    }
 }
 
 const SOIL: [&str; 9] = [
