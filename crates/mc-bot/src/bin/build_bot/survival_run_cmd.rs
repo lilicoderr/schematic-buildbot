@@ -74,7 +74,7 @@ fn parse(args: &[String]) -> Args {
             "--build-state" => out.build.build_state = Some(value()),
             "--goal" => {
                 let name = value();
-                out.goal = Some(Goal::parse(&name).unwrap_or_else(|| fail(tr!("--goal: iron, diamond, nether or dragon, not {}", "--goal: iron, diamond, nether, dragon 중 하나여야 합니다: {}", name))));
+                out.goal = Some(Goal::parse(&name).unwrap_or_else(|| fail(tr!("--goal: iron, diamond, nether, dragon or speedrun, not {}", "--goal: iron, diamond, nether, dragon, speedrun 중 하나여야 합니다: {}", name))));
             }
             "--want" => {
                 let pair = value();
