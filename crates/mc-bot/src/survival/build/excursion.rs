@@ -2,19 +2,13 @@
 //! to the ground and back (a two block drop cannot be climbed), so it has to fill up before it
 //! leaves. This replays the plan offline and marks the steps with a round trip to the ground.
 
-use crate::nav::{cell_feet, Cell, Terrain};
+use crate::nav::{Cell, Terrain};
 use crate::plan::{Plan, Step};
 use crate::schematic::split_state;
 use crate::sim::{self, World};
 use crate::sim_rules::full_top;
-use crate::survival::act::terrain::{is_passable, visible_face, RADIUS};
-use crate::survival::act::walk::{eye_of, SURVIVAL_REACH};
-use crate::world::{eye_to_box, BlockPos, CLICK_REACH};
+use crate::world::BlockPos;
 use std::collections::HashSet;
-
-/// The live search for a spot to see a block from ([`super::supply::round_trip`]).
-const SPOT_RADIUS: i32 = RADIUS - 1;
-const SPOT_NODES: usize = 20_000;
 
 /// How far (horizontally) and how long the way to the chests is searched, offline here and live
 /// in [`super::supply`]: the two must agree. factory-small alone is about 50 blocks long.
@@ -38,33 +32,6 @@ pub fn safe_steps(plan: &Plan) -> Vec<bool> {
         }
     });
     safe
-}
-
-/// The `Break` steps whose block the bot could not see: not from where the plan has it, and not
-/// from any cell it can walk to and back. The live executor stops at such a step.
-pub fn hidden_breaks(plan: &Plan) -> Vec<(usize, BlockPos)> {
-    let mut hidden = Vec::new();
-    replay(plan, &mut |i, st, world, terrain| {
-        let Step::Break(at) = *st else { return };
-        let solid = |p: BlockPos| {
-            let c = (p.x, p.y, p.z);
-            p.y < world.ground_y || world.blocks.get(&c).is_some_and(|s| !is_passable(&split_state(s).0))
-        };
-        let sees = |c: Cell, reach: f64| {
-            let feet = cell_feet(c);
-            eye_to_box(feet, at) <= reach && visible_face(&solid, eye_of(feet), at).is_some()
-        };
-        let home = world.feet;
-        if sees(home, CLICK_REACH) {
-            return;
-        }
-        let goal = |c: Cell| (c == home || terrain.can_stand(c)) && (c.0, c.2) != (at.x, at.z) && sees(c, SURVIVAL_REACH);
-        let spot = terrain.route(home, &goal, SPOT_RADIUS, SPOT_NODES).and_then(|way| way.last().copied());
-        if spot.is_none_or(|s| terrain.route(s, &|c| c == home, SPOT_RADIUS, SPOT_NODES).is_none()) {
-            hidden.push((i, at));
-        }
-    });
-    hidden
 }
 
 /// Run the plan offline, calling `visit` before each step with the world and walking terrain.
@@ -115,37 +82,6 @@ mod tests {
         let building: Vec<usize> = (0..plan.steps.len()).filter(|&i| takes_items(&plan.steps[i])).collect();
         assert!(safe[building[0]], "the first block is placed from the ground");
         assert!(building.iter().any(|&i| !safe[i]), "the top of the wall is built from a pillar");
-    }
-
-    fn shipped(name: &str) -> Plan {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blueprints").join(name);
-        let schem = crate::fetch::parse(&crate::fetch::fetch(path.to_str().unwrap()).unwrap()).unwrap();
-        crate::slice::slice(&schem, (0, 64, 0), 767).unwrap()
-    }
-
-    #[test]
-    fn the_small_blueprints_have_no_scaffold_out_of_sight() {
-        for name in ["cottage.txt", "stair-tower.txt"] {
-            assert_eq!(hidden_breaks(&shipped(name)), [], "{name}");
-        }
-    }
-
-    /// factory-small has temporary blocks that no spot with a way back shows: without
-    /// `--break-unseen-scaffold` the build is refused before it starts. All of them are within
-    /// reach of where the plan has the bot, so with the option none stalls it.
-    #[test]
-    fn what_the_factory_hides_is_within_reach_of_the_planned_spot() {
-        let plan = shipped("factory-small.schem");
-        let hidden = hidden_breaks(&plan);
-        assert!(!hidden.is_empty() && hidden.len() <= 20, "{}", hidden.len());
-        let mut found = 0;
-        replay(&plan, &mut |i, _, world, _| {
-            for (_, at) in hidden.iter().filter(|h| h.0 == i) {
-                assert!(eye_to_box(cell_feet(world.feet), *at) <= CLICK_REACH, "step {i}");
-                found += 1;
-            }
-        });
-        assert_eq!(found, hidden.len());
     }
 
     #[test]

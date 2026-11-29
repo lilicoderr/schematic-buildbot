@@ -91,15 +91,27 @@ pub struct Site {
     /// Ways down to the ground found so far.
     way: WayHome,
     pub timing: Timing,
+    /// Survival: scaffold is only broken from where a face of it is in sight.
+    pub sighted: bool,
 }
 
 fn pos(c: Cell) -> BlockPos {
     BlockPos::new(c.0, c.1, c.2)
 }
 
+/// Whether the sight rule (if it applies) lets a player in `g` break `c`.
+fn shows(terrain: &Terrain, sighted: bool, g: Cell, c: Cell) -> bool {
+    !sighted || crate::sight::in_sight(&|p| terrain.solid((p.x, p.y, p.z)), g, pos(c))
+}
+
 impl Site {
     pub fn new(terrain: Terrain) -> Self {
-        Site { terrain, scaffold: HashSet::new(), spent: None, removed: HashSet::new(), way: WayHome::default(), timing: Timing::default() }
+        Site { terrain, scaffold: HashSet::new(), spent: None, removed: HashSet::new(), way: WayHome::default(), timing: Timing::default(), sighted: false }
+    }
+
+    /// A temporary block placed by the caller that stays for cleanup.
+    pub fn keep_standing(&mut self, c: Cell) {
+        self.add_scaffold(c);
     }
 
     fn forget(&mut self, c: Cell) {
@@ -238,15 +250,6 @@ impl Site {
         found
     }
 
-    /// Like `search`, but plain cheapest-first towards whatever cell satisfies `goal`.
-    fn nearest(&mut self, from: Cell, goal: &dyn Fn(Cell) -> bool) -> Option<Vec<Act>> {
-        let t = Instant::now();
-        let query = Query { terrain: &self.terrain, scaffold: &self.scaffold, keep_free: &[], spent: self.spent.as_ref(), max_nodes: SEARCH_NODES };
-        let found = query.nearest(from, goal);
-        self.timing.search += t.elapsed();
-        found
-    }
-
     fn can_place_from_here(&self, bot: &impl Mover, target: BlockPos) -> bool {
         let here = feet_cell(bot.feet());
         within_reach(bot.feet(), target) && !blocks_cell(here, target) && !self.terrain.avoid.contains(&here)
@@ -300,7 +303,7 @@ impl Site {
                 }
             }
             let over = |g: Cell| g.0 == c.0 && g.2 == c.2 && g.1 > c.1;
-            if !over(here) && eye_to_box(bot.feet(), pos(c)) <= CLICK_REACH {
+            if !over(here) && eye_to_box(bot.feet(), pos(c)) <= CLICK_REACH && shows(&self.terrain, self.sighted, here, c) {
                 if self.safe_without(here, c) {
                     self.remove(bot, c)?;
                     return Ok(true);
@@ -313,8 +316,9 @@ impl Site {
                 self.perform(bot, &acts)?;
                 continue;
             }
-            let goal = |g: Cell| eye_to_box(cell_feet(g), pos(c)) <= CLICK_REACH && !over(g);
-            let Some(acts) = self.search(here, pos(c), &goal, &[]) else { return Ok(false) };
+            let goal = |g: Cell| eye_to_box(cell_feet(g), pos(c)) <= CLICK_REACH && !over(g) && shows(&self.terrain, self.sighted, g, c);
+            let query = Query { terrain: &self.terrain, scaffold: &self.scaffold, keep_free: &[], spent: self.spent.as_ref(), max_nodes: SEARCH_NODES };
+            let Some(acts) = query.search(here, pos(c), &goal) else { return Ok(false) };
             self.perform(bot, &acts)?;
         }
         Ok(!self.scaffold.contains(&c))

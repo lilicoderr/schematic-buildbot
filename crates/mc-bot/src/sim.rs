@@ -43,11 +43,20 @@ pub struct World {
     pub demolish: HashSet<Cell>,
     /// The columns this bot works in (cooperative builds; open for a single bot).
     pub fence: crate::territory::Fence,
+    /// Survival: every `Break` needs a face in sight from where the player stands.
+    pub sighted: bool,
 }
 
 impl World {
     pub fn new(ground_y: i32, start: Cell) -> Self {
-        World { ground_y, blocks: HashMap::new(), scaffold: HashSet::new(), pending: HashMap::new(), mismatches: 0, feet: start, demolish: HashSet::new(), fence: Default::default() }
+        World { ground_y, blocks: HashMap::new(), scaffold: HashSet::new(), pending: HashMap::new(), mismatches: 0, feet: start, demolish: HashSet::new(), fence: Default::default(), sighted: false }
+    }
+
+    /// Whether the block in cell `p` blocks the view.
+    pub fn opaque(&self, p: BlockPos) -> bool {
+        let c = (p.x, p.y, p.z);
+        let state = self.blocks.get(&c).or_else(|| self.pending.get(&c));
+        p.y < self.ground_y || state.is_some_and(|s| crate::sight::blocks_view(s))
     }
 
     /// Blocks standing before the first step.
@@ -271,6 +280,9 @@ pub fn apply(w: &mut World, st: &Step) -> Result<(), String> {
             if eye_dist(w.feet, *p) > MAX_CLICK {
                 return Err("break out of reach".into());
             }
+            if w.sighted && !crate::sight::in_sight(&|q| w.opaque(q), w.feet, *p) {
+                return Err(format!("{p:?} is out of sight from {:?}", w.feet));
+            }
             // whatever needs this block is one of its six neighbours
             for f in Face::HORIZONTAL.iter().chain([&Face::Up, &Face::Down]) {
                 let n = p.offset(*f);
@@ -314,6 +326,9 @@ pub(crate) fn merge_check(w: &World, st: &Step) -> Result<(), String> {
     }
 }
 
+/// The header stat of a survival plan: the simulator holds it to the sight rule.
+pub const SIGHT_STAT: &str = "break_in_sight";
+
 /// Run the whole plan and compare the final world with the schematic placed at the plan origin.
 pub fn simulate(plan: &Plan, schem: &Schematic) -> Result<SimReport, SimError> {
     simulate_in(plan, schem, &[])
@@ -325,6 +340,7 @@ pub fn simulate_in(plan: &Plan, schem: &Schematic, prebuilt: &[(BlockPos, String
     let o = plan.header.origin;
     let mut w = World::new(o.1, plan.header.start);
     w.preload(prebuilt);
+    w.sighted = plan.header.stats.iter().any(|(k, _)| k == SIGHT_STAT);
     if !w.standable(w.feet) {
         return Err(SimError { step: 0, msg: "start cell is not standable".into() });
     }

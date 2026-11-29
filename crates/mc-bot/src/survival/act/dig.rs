@@ -7,7 +7,7 @@ use super::ids;
 use super::session::Hands;
 use super::safety::dig_hazard;
 use super::walk::{eye_of, SURVIVAL_REACH};
-use crate::world::{eye_to_box, look_at, BlockPos, Face, Vec3, CLICK_REACH};
+use crate::world::{look_at, BlockPos, Face, Vec3, CLICK_REACH};
 use mc_proto::buf::PacketBuf;
 use std::time::Duration;
 
@@ -68,27 +68,12 @@ impl Hands {
         self.dig(pos, true)
     }
 
-    /// [`Hands::dig_support`] without a face in sight, by reach alone. Only for this build's own
-    /// scaffold, and only when the user allowed it (`--break-unseen-scaffold`). Every hazard
-    /// check stays.
-    pub fn dig_support_unseen(&mut self, pos: BlockPos) -> Result<Dug> {
-        if eye_to_box(self.client.feet, pos) > CLICK_REACH {
-            return fail(format!("{pos:?} is out of reach"));
-        }
-        self.dig_aimed(pos, true, Some((Face::Up, pos.center())))
-    }
-
     /// Why breaking `pos` now would endanger the bot (fall, liquid, falling block).
     pub fn hazard_of_digging(&self, pos: BlockPos) -> Option<String> {
         dig_hazard(&|p| self.block_name(p), &|p| self.is_solid(p), pos, self.client.feet)
     }
 
     fn dig(&mut self, pos: BlockPos, under_feet: bool) -> Result<Dug> {
-        self.dig_aimed(pos, under_feet, None)
-    }
-
-    /// `aim`: the face and point to use without looking for one in sight.
-    fn dig_aimed(&mut self, pos: BlockPos, under_feet: bool, aim: Option<(Face, Vec3)>) -> Result<Dug> {
         self.idle(Duration::from_millis(50))?;
         let Some(block) = self.block_name(pos) else { return fail("the block's chunk is not loaded") };
         if matches!(block, "air" | "cave_air" | "water" | "lava") {
@@ -102,7 +87,7 @@ impl Hands {
             return fail(format!("not breaking {block} at {pos:?}: {why}"));
         }
         let reach = if under_feet { CLICK_REACH } else { SURVIVAL_REACH };
-        let Some((face, point)) = aim.or_else(|| self.sight_within(feet, pos, reach)) else {
+        let Some((face, point)) = self.sight_within(feet, pos, reach) else {
             return fail(format!("{block} at {pos:?} is out of reach or hidden"));
         };
         let tool = self.equip_for(block)?;
