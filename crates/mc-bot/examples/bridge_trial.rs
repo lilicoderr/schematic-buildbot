@@ -1,7 +1,8 @@
 //! Bridge and clutch trials on a disposable local test server, driven over stdin:
 //! `bridge <dir> <n> [safe|speed|max] [shield] [telly] [cooldown]`, `clutch test`, `quit`.
 //! dir: n s e w ne nw se sw (north is -z). Each answer is one line starting with `>`.
-//! Usage: `cargo run --example bridge_trial -- 127.0.0.1:25569 [name]`
+//! Usage: `cargo run --example bridge_trial -- 127.0.0.1:25569 [name] [--trace]`
+//! `--trace` prints the per-tick state of every bridge to stderr.
 
 use mc_bot::survival::act::error::{fail, Result};
 use mc_bot::survival::combat::fighter::Fighter;
@@ -31,8 +32,20 @@ fn dir_of(s: &str) -> Option<(i32, i32)> {
     })
 }
 
+fn died(f: &Fighter) -> bool {
+    f.hands.client.is_dead() || f.hands.vitals.health <= 0.0 || matches!(f.hands.client.kicked.as_deref(), Some("died") | Some("사망"))
+}
+
+/// The bot's own death: respawn and say so (`> died respawned=true|false`).
+fn come_back(f: &mut Fighter) {
+    let ok = live::revive(f).unwrap_or(false);
+    say(format!("died respawned={ok}"));
+}
+
 fn main() -> Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let trace = std::env::args().any(|a| a == "--trace");
+    live::TRACE.store(trace, std::sync::atomic::Ordering::Relaxed);
+    let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--trace").collect();
     let addr = args.first().cloned().unwrap_or_else(|| "127.0.0.1:25569".into());
     let name = args.get(1).cloned().unwrap_or_else(|| "bridger".into());
     let Some((host, port)) = addr.rsplit_once(':') else { return fail("address must be host:port") };
@@ -55,10 +68,15 @@ fn main() -> Result<()> {
             Ok(line) => line,
             Err(TryRecvError::Disconnected) => break,
             Err(TryRecvError::Empty) => {
-                let _ = f.hold();
+                if f.hold().is_err() && died(&f) {
+                    come_back(&mut f);
+                }
                 continue;
             }
         };
+        if trace {
+            eprintln!("cmd: {line} dead={} health={:.1}", died(&f), f.hands.vitals.health);
+        }
         let w: Vec<&str> = line.split_whitespace().collect();
         match w.first().copied() {
             Some("bridge") => {
@@ -75,7 +93,14 @@ fn main() -> Result<()> {
                 let opts = Opts { mode, shield: has("shield"), telly: has("telly"), respect_client_cooldown: has("cooldown"), ..Opts::default() };
                 let t0 = std::time::Instant::now();
                 match live::bridge(&mut f, dir, n, opts, false, Dim::Overworld) {
-                    Ok(r) => say(format!("bridge done={} placed={} ticks={} secs={:.1} fell_back={} clutches={} saves={}", r.done, r.placed, r.ticks, t0.elapsed().as_secs_f64(), r.fell_back, r.clutches, r.saves)),
+                    Ok(r) => say(format!(
+                        "bridge done={} placed={} ticks={} secs={:.1} fell_back={} clutches={} saves={} reason={}",
+                        r.done, r.placed, r.ticks, t0.elapsed().as_secs_f64(), r.fell_back, r.clutches, r.saves, if r.reason.is_empty() { "-" } else { r.reason }
+                    )),
+                    Err(e) if died(&f) => {
+                        say(format!("bridge failed: {e}"));
+                        come_back(&mut f);
+                    }
                     Err(e) => say(format!("bridge failed: {e}")),
                 }
             }
