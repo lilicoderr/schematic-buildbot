@@ -50,10 +50,11 @@ pub fn hole(o: &Obs, s: &Spike, from: Vec3) -> Vec<BlockPos> {
         let f = f64::from(i) / 80.0;
         let p = Vec3::new(from.x + (target.x - from.x) * f, from.y + (target.y - from.y) * f, from.z + (target.z - from.z) * f);
         let b = BlockPos::new(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-        // the arrow drops on its way and the ray has width: the cells just above and below too
-        for dy in [0, 1, -1] {
-            let c = BlockPos::new(b.x, b.y + dy, b.z);
-            if s.in_cage(c) && o.grid.kind(c).is_solid() && !v.contains(&c) {
+        // the arrow drops on its way and the ray has width, more so on a diagonal: the cells around
+        // the ray too (never the roof)
+        for (dx, dy, dz) in [(0, 0, 0), (0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1)] {
+            let c = BlockPos::new(b.x + dx, b.y + dy, b.z + dz);
+            if c.y < s.top + 3 && s.in_cage(c) && o.grid.kind(c).is_solid() && !v.contains(&c) {
                 v.push(c);
             }
         }
