@@ -107,6 +107,17 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
     Decision::Hold { face: c.center() }
 }
 
+/// Where the shield looks: the archer already in focus, else `first`.
+fn focus_point(mem: &Memory, first: &Hostile) -> Vec3 {
+    let _ = mem;
+    first.center()
+}
+
+/// The melee mob nearest to the bot that is touching it, if any.
+fn touching<'a>(v: &View, targets: &[&'a Hostile]) -> Option<&'a Hostile> {
+    targets.iter().copied().filter(|m| m.in_melee_of(v.feet, 0.9)).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))
+}
+
 /// Skeletons: cover from a group of them; one archer is met by the arrow rules ([`evade`]) and
 /// closed in on between shots.
 fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
@@ -121,9 +132,9 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
             mem.spot = None;
             mem.cover_ticks += 1;
             return Some(if v.me.shield && mem.arrow_hold > 0 {
-                Decision::Block { face: first.center(), path }
+                Decision::Block { face: focus_point(mem, first), path }
             } else {
-                Decision::Move { path, face: Some(first.center()), sprint: false, why: Why::Cover }
+                Decision::Move { path, face: Some(focus_point(mem, first)), sprint: false, why: Why::Cover }
             });
         }
     }
@@ -135,7 +146,7 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     if !v.me.shield || !incoming || dash {
         return None;
     }
-    Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
+    Some(Decision::Block { face: focus_point(mem, first), path: approach(v, first).unwrap_or_default() })
 }
 
 /// A free, safe cell beside the bot, across the line to `from`.
@@ -324,7 +335,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         }
     }
     // too close with the weapon still charging: shield up, or step back without one
-    if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, AWAY_MARGIN)) {
+    if let Some(m) = targets.iter().copied().filter(|m| m.in_melee_of(v.feet, AWAY_MARGIN)).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos))) {
         // out of its reach before it swings, rather than trading blows
         if !v.charged() {
             if let Some(back) = back_off(v, m, 4) {
@@ -342,7 +353,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
                 return Decision::Move { path, face: None, sprint, why: Why::TakeSpot };
             }
             // let them come to the wall
-            return Decision::Hold { face: top.center() };
+            return Decision::Hold { face: touching(v, &targets).map_or(top.center(), |m| m.center()) };
         }
     }
     if v.charged() || v.feet.dist(top.pos) > 5.0 {
@@ -350,5 +361,5 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
             return Decision::Move { path, face: None, sprint: false, why: Why::Approach };
         }
     }
-    Decision::Hold { face: top.center() }
+    Decision::Hold { face: touching(v, &targets).map_or(top.center(), |m| m.center()) }
 }

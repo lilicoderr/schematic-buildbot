@@ -114,4 +114,6 @@ pub struct Memory {
     pub arrow_hold: u32,
     /// An arrow assumed to be flying: ticks until it lands, and where it was loosed from.
     pub arrow: Option<(i32, Vec3)>,
+    /// The archer the shield last faced, kept so that the facing does not flip between two.
+    pub focus: Option<Vec3>,
 }

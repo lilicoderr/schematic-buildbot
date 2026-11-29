@@ -144,6 +144,24 @@ fn the_shield_stays_down_while_the_arrow_is_far_off() {
     assert!(!matches!(d, Decision::Block { .. }), "{d:?}");
 }
 
+/// Live trace: six zombies on a bot with no shield, the top-ranked mob a spider 2.5 blocks off;
+/// the bot stood still looking at the spider while a zombie hit it from half a block.
+#[test]
+fn a_waiting_bot_faces_the_mob_that_touches_it() {
+    let g = TestGrid::flat(64);
+    let mobs = [mob(1, 100, 0.5, 2.5), mob(2, 124, 1.0, 0.5)];
+    let mut v = view(&g, &mobs, false);
+    v.me.shield = false;
+    let d = decide(&v, &mut Memory::default());
+    let face = match &d {
+        Decision::Hold { face } | Decision::Block { face, .. } => *face,
+        Decision::Move { face: Some(f), .. } => *f,
+        other => panic!("{other:?}"),
+    };
+    // toward the zombie at x 1.0, not the spider at z 2.5
+    assert!((face.x - 1.0).abs() < 0.3 && (face.z - 0.5).abs() < 0.3, "{face:?} from {d:?}");
+}
+
 fn eating_view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile]) -> View<'a> {
     let mut v = view(grid, mobs, true);
     v.eating = 12;
