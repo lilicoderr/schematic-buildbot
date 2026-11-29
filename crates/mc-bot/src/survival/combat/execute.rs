@@ -1,7 +1,8 @@
 //! Carrying out one tick's decision with vanilla-legal packets.
 
 use super::body::BLOCKING_STEP;
-use super::fighter::{Fighter, WorldGrid};
+use super::fighter::Fighter;
+use super::world_grid::WorldGrid;
 use super::gear::{best_weapon, sweep_safe};
 use super::kit;
 use super::sight::{eye, hit_point};
@@ -56,7 +57,7 @@ impl Fighter {
     fn advance(&mut self, path: &mut Vec<Cell>, stride: f64) -> Result<()> {
         let (walk, jump) = self.body.follow(path, stride);
         let h = &mut self.hands;
-        let grid = WorldGrid { tables: h.client.ver.tables, chunks: &h.client.chunks };
+        let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
         self.body.step(&grid, walk, jump);
         h.client.feet = self.body.feet;
         h.client.send_pos_look(self.body.on_ground)?;
@@ -84,7 +85,7 @@ impl Fighter {
         self.hands.client.send_pos_look(self.body.on_ground)?;
         let legal = {
             let h = &self.hands;
-            let grid = WorldGrid { tables: h.client.ver.tables, chunks: &h.client.chunks };
+            let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
             hit_point(&grid, self.body.feet, &mob).is_some()
         };
         if legal {

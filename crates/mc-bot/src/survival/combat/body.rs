@@ -93,6 +93,9 @@ impl Body {
                 break;
             }
         }
+        if path.len() > 1 && path[0] == here {
+            path.remove(0);
+        }
         let Some(&next) = path.first() else { return ((0.0, 0.0), false) };
         let t = cell_feet(next);
         let (dx, dz) = (t.x - self.feet.x, t.z - self.feet.z);

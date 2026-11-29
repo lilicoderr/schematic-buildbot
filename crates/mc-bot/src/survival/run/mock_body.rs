@@ -29,7 +29,7 @@ impl Body for Mock {
     }
     fn step(&mut self, to: Cell) -> Res<()> {
         let (dx, dy, dz) = (to.0 - self.feet.0, to.1 - self.feet.1, to.2 - self.feet.2);
-        assert!(dx.abs() + dz.abs() == 1 && (-3..=1).contains(&dy), "illegal step {:?} -> {to:?}", self.feet);
+        assert!(dx.abs() + dz.abs() == 1 && (-6..=1).contains(&dy), "illegal step {:?} -> {to:?}", self.feet);
         if !self.standable(to) {
             return soft(format!("cannot stand at {to:?}"));
         }
@@ -41,6 +41,11 @@ impl Body for Mock {
         let eye = Vec3::new(feet.x, feet.y + EYE_HEIGHT, feet.z);
         let solid = |q: BlockPos| !passable(self.get(q));
         eye_to_box(feet, p) <= 4.5 && visible_face(&solid, eye, p).is_some()
+    }
+    fn swim_up(&mut self) -> Res<()> {
+        assert_eq!(self.get(at(self.feet)), "water", "swam in air");
+        self.feet.1 += 1;
+        Ok(())
     }
     fn dig(&mut self, p: BlockPos) -> Res<()> {
         self.dig_rules(p)

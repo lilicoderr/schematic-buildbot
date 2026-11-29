@@ -133,3 +133,16 @@ with the action layer, and the tests run it on a synthetic world.
 
 Not covered: food gathering, the Nether and End, smithing, mob drops (reported as "a person is needed"),
 water crossings, and building.
+
+### Live check of the loop (vanilla 1.21.1, normal world, peaceful, 2026-11-29)
+
+`--want iron_ingot=3 --seed <world seed>`, new player with an empty inventory. Logs, planks, sticks,
+crafting table, wooden pickaxe, cobblestone, stone pickaxe (first run, stopped by its 3 minute limit);
+resumed from the state file: 3 raw iron (stairs down to an exposed vein near y=20), furnace, 3 iron
+ingots, exit 0 about 3 minutes later. The server's saved player data showed the ingots; nothing was
+given over RCON. Coal was not needed (planks served as fuel).
+
+Fixed after failures on natural terrain: bots in or surrounded by water (they now wade out, or swim at
+the surface when there is no dry way), tree tops (a fall of up to 6 blocks from leaves, up to 3
+health), and lily pads (no footing). Not exercised live: chests, death recovery, bridging over wide
+gaps, protected areas and combat. `SURVIVAL_DIAG=1` prints the surroundings when no way is found.

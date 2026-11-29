@@ -52,7 +52,11 @@ impl Mock {
     }
 
     pub(super) fn standable(&self, c: Cell) -> bool {
-        carries(self.get(at((c.0, c.1 - 1, c.2)))) && passable(self.get(at(c))) && passable(self.get(at((c.0, c.1 + 1, c.2))))
+        let afloat = self.get(at(c)) == "water" && passable(self.get(at((c.0, c.1 + 1, c.2))));
+        let wet = afloat || self.get(at(self.feet)) == "water";
+        let free = |p| passable(self.get(p)) || (wet && self.get(p) == "water");
+        let floats = wet && self.get(at(c)) == "water";
+        (floats || carries(self.get(at((c.0, c.1 - 1, c.2))))) && free(at(c)) && free(at((c.0, c.1 + 1, c.2)))
     }
 
     pub(super) fn put(&mut self, item: &str, p: BlockPos) -> Res<()> {

@@ -37,6 +37,7 @@ impl<B: Body> Run<B> {
         }
         match step.kind {
             Kind::Walk | Kind::Up | Kind::Down => self.body.step(step.to)?,
+            Kind::Swim => self.body.swim_up()?,
             Kind::Bridge => {
                 let Some(item) = self.scaffold_item() else { return soft("out of blocks to bridge with") };
                 let floor = (step.to.0, step.to.1 - 1, step.to.2);
@@ -57,6 +58,19 @@ impl<B: Body> Run<B> {
         Ok(())
     }
 
+    pub(super) fn surroundings(&self) -> String {
+        let (x, y, z) = self.body.feet();
+        let view = |p| self.body.block(p);
+        let found = super::moves::moves(&view, &self.gear(), (x, y, z));
+        let mut out = format!("DIAG feet {x} {y} {z}: {} moves {:?}", found.len(), found.iter().map(|m| (m.to, m.kind)).collect::<Vec<_>>());
+        for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let column: Vec<_> = (-2..=2).map(|dy| self.body.block(at((x + dx, y + dy, z + dz)))).map(|n| n.unwrap_or("?")).collect();
+            out.push_str(&format!("
+  {dx},{dz}: {column:?}"));
+        }
+        out
+    }
+
     /// Go to a cell satisfying `goal`.
     pub fn go(&mut self, goal: &dyn Fn(&B, Cell) -> bool, estimate: &dyn Fn(Cell) -> u32) -> Res<()> {
         let mut banned = HashSet::new();
@@ -67,7 +81,13 @@ impl<B: Body> Run<B> {
                 return Ok(());
             }
             let body = &self.body;
-            let Some(way) = self.plan_way(&|c| goal(body, c), estimate, &banned, NEAR) else { return soft(last) };
+            let Some(way) = self.plan_way(&|c| goal(body, c), estimate, &banned, NEAR) else {
+                if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                    let diag = self.surroundings();
+                    self.say(diag);
+                }
+                return soft(last);
+            };
             for step in &way {
                 if self.upkeep()? {
                     break;

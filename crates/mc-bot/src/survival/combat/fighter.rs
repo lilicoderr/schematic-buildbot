@@ -3,30 +3,15 @@
 use super::body::Body;
 use super::deadend::is_dead_end;
 use super::gear::{charge_ticks, weapon_stats};
-use super::grid::{kind_of, Grid, Kind};
+use super::world_grid::WorldGrid;
 use super::kit;
 use super::tactics::{decide, ENGAGE};
 use super::tracker::Tracker;
 use super::view::{Decision, Memory, View, Why};
 use super::wire;
-use crate::chunks::ChunkStore;
-use crate::data::Tables;
 use crate::nav::feet_cell;
 use crate::survival::act::error::Result;
 use crate::survival::act::Hands;
-use crate::world::BlockPos;
-
-pub struct WorldGrid<'a> {
-    pub tables: &'static Tables,
-    pub chunks: &'a ChunkStore,
-}
-
-impl Grid for WorldGrid<'_> {
-    fn kind(&self, p: BlockPos) -> Kind {
-        let name = self.chunks.state(p).and_then(|s| self.tables.block_of_state(s));
-        name.map_or(Kind::Unknown, kind_of)
-    }
-}
 
 /// What happened during a fight.
 #[derive(Debug, Default, Clone)]
@@ -53,6 +38,8 @@ pub struct Fighter {
     pub blocking: bool,
     pub sprinting: bool,
     pub trace: bool,
+    /// The longest a single decision took.
+    pub slowest: std::time::Duration,
     teleports: u32,
     health: f32,
     in_dead_end: bool,
@@ -64,7 +51,7 @@ impl Fighter {
         let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, sprinting: false, trace: false, teleports, health, in_dead_end: false, last_why: None })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, sprinting: false, trace: false, slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
     }
 
     /// Feed the new packets to the tracker and take over what the server did to the bot.
@@ -101,7 +88,7 @@ impl Fighter {
     /// Decide on what the server has shown so far.
     pub fn think(&mut self) -> Decision {
         let h = &self.hands;
-        let grid = WorldGrid { tables: h.client.ver.tables, chunks: &h.client.chunks };
+        let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
         let (mobs, bystanders) = (self.tracker.mobs(), self.tracker.bystanders());
         let weapon = kit::held(h).filter(|w| weapon_stats(w).is_some());
         let view = View {
@@ -116,7 +103,9 @@ impl Fighter {
             has_food: h.food_available().is_some(),
             blocks: kit::blocks(h),
         };
+        let clock = std::time::Instant::now();
         let decision = decide(&view, &mut self.memory);
+        let decided = clock.elapsed();
         if self.stats.ticks.is_multiple_of(5) {
             let inside = is_dead_end(&grid, feet_cell(self.body.feet));
             if inside && !self.in_dead_end && mobs.iter().any(|m| m.pos.dist(self.body.feet) < ENGAGE) {
@@ -136,7 +125,7 @@ impl Fighter {
         if self.trace && self.stats.ticks.is_multiple_of(10) {
             let near: Vec<String> = mobs.iter().map(|m| format!("{:?}@{:.1}", m.kind(), m.pos.dist(self.body.feet))).collect();
             let short: String = format!("{decision:?}").chars().take(70).collect();
-            eprintln!("t{} hp{:.0} feet({:.1},{:.1},{:.1}) {} | {short}", self.stats.ticks, self.health, self.body.feet.x, self.body.feet.y, self.body.feet.z, near.join(" "));
+            eprintln!("{}ms t{} hp{:.0} feet({:.1},{:.1},{:.1}) {} | {short}", decided.as_millis(), self.stats.ticks, self.health, self.body.feet.x, self.body.feet.y, self.body.feet.z, near.join(" "));
         }
         decision
     }

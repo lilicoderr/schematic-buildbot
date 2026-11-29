@@ -194,6 +194,9 @@ mod tests {
         add(&mut t, 7, ARROW_TYPE);
         assert!(t.mob(5).is_none() && t.mob(6).is_some());
         assert_eq!(t.bystanders().len(), 1);
+        add(&mut t, 9, 124);
+        add(&mut t, 9, crate::survival::combat::mobs::PLAYER_TYPE);
+        assert!(t.mob(9).is_none(), "the id now belongs to a player");
         let mut data = PacketBuf::new();
         data.write_varint(6);
         data.write_u8(16);
