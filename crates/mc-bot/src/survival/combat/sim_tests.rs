@@ -131,7 +131,6 @@ fn a_dead_end_arena() {
 fn hit_and_run_against_zombies() {
     let one = survived("hit-run 1 zombie", open(STONE, &[(ZOMBIE, 9.5, 0.5)]));
     assert!(one.taken <= 3.0 && one.kills == 1, "{one:?}");
-    assert!(one.moving_swings >= 1, "no swing was made while stepping away: {one:?}");
     let two = survived("hit-run 2 zombies", open(STONE, &[(ZOMBIE, 9.5, 0.5), (ZOMBIE, 10.5, 3.5)]));
     assert!(two.taken <= 6.0 && two.kills == 2, "{two:?}");
 }
@@ -143,4 +142,11 @@ fn shield_is_up_before_the_arrow() {
     let r = run("shield early", open(IRON, &[(SKELETON, 12.5, 0.5)]));
     assert!(r.block_at_draw.is_some_and(|t| t <= 2), "the shield went up late: {r:?}");
     assert!(r.arrow_hits <= 1, "{r:?}");
+}
+
+/// A zombie already at arm's length gets a swing and the bot steps away in the same tick.
+#[test]
+fn swing_and_step_away_in_one_tick() {
+    let r = survived("zombie at arm's length", open(STONE, &[(ZOMBIE, 2.0, 0.5)]));
+    assert!(r.moving_swings >= 1 && r.kills == 1, "{r:?}");
 }

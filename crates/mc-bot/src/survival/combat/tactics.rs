@@ -2,7 +2,7 @@
 
 use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
-use super::mobs::{Hostile, MobKind};
+use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS};
 use super::position::{approach, break_out, cover_from_archers, take_spot};
 use super::sight::{hit_point, mob_sees};
 use super::spot::{backed, choose};
@@ -132,8 +132,11 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
             });
         }
     }
-    // lowered only to strike (the strike comes first in `decide`)
-    if !v.me.shield || !incoming {
+    // the shield is lowered only to strike; a charged weapon may dash the last blocks unshielded
+    // while no arrow is flying and the next one is still far from loosed
+    let flying = !first.drawing && mem.arrow_hold > 0;
+    let dash = v.charged() && v.feet.dist(first.pos) < 4.5 && !flying && !(first.drawing && first.draw_ticks > BOW_DRAW_TICKS - 8);
+    if !v.me.shield || !incoming || dash {
         return None;
     }
     Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
