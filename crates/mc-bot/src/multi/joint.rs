@@ -188,9 +188,10 @@ impl Shared {
 }
 
 /// Replay all phases under one schedule; returns the world for the end checks.
-fn replay(multi: &MultiPlan, ground: i32, schedule: Schedule) -> Result<Shared, String> {
-    let world = World::new(ground, (0, ground, 0));
-    let mut shared = Shared { world, owner: HashMap::new(), order: Vec::new(), placed: 0, scaffold: 0 };
+fn replay(multi: &MultiPlan, ground: i32, schedule: Schedule, prebuilt: &[(BlockPos, String)]) -> Result<Shared, String> {
+    let mut world = World::new(ground, (0, ground, 0));
+    world.preload(prebuilt);
+    let mut shared = Shared { world, owner: HashMap::new(), order: prebuilt.iter().map(|(p, s)| Block::from_state(*p, s)).collect(), placed: 0, scaffold: 0 };
     let mut rng = match schedule {
         Schedule::Random(seed) => seed,
         _ => 0,
@@ -233,7 +234,7 @@ fn replay(multi: &MultiPlan, ground: i32, schedule: Schedule) -> Result<Shared, 
     Ok(shared)
 }
 
-fn finished(shared: &Shared, schem: &Schematic, origin: (i32, i32, i32)) -> Result<(), String> {
+fn finished(shared: &Shared, schem: &Schematic, origin: (i32, i32, i32), prebuilt: &[(BlockPos, String)]) -> Result<(), String> {
     let w = &shared.world;
     if !w.scaffold.is_empty() || !w.pending.is_empty() {
         return Err(format!("{} scaffold block(s) and {} second half(s) are left over", w.scaffold.len(), w.pending.len()));
@@ -241,7 +242,7 @@ fn finished(shared: &Shared, schem: &Schematic, origin: (i32, i32, i32)) -> Resu
     if w.mismatches > 0 {
         return Err(format!("{} placement(s) would get another state than requested", w.mismatches));
     }
-    let mut wanted = HashSet::new();
+    let mut wanted: HashSet<Cell> = prebuilt.iter().map(|(p, _)| (p.x, p.y, p.z)).collect();
     for b in &schem.blocks {
         let c = (origin.0 + b.pos.x, origin.1 + b.pos.y, origin.2 + b.pos.z);
         if w.blocks.get(&c) != Some(&b.state_string()) {
@@ -258,12 +259,18 @@ fn finished(shared: &Shared, schem: &Schematic, origin: (i32, i32, i32)) -> Resu
 /// Check a cooperative plan: strips disjoint, every step legal in the shared world under every
 /// schedule tried, all scaffold gone and the result exactly the schematic.
 pub fn check(multi: &MultiPlan, schem: &Schematic, origin: (i32, i32, i32)) -> Result<JointReport, String> {
+    check_from(multi, schem, origin, &[])
+}
+
+/// [`check`] for a build that already stands partly (`prebuilt`, e.g. after a bot dropped out):
+/// the plans must add exactly the rest and never touch what stands.
+pub fn check_from(multi: &MultiPlan, schem: &Schematic, origin: (i32, i32, i32), prebuilt: &[(BlockPos, String)]) -> Result<JointReport, String> {
     static_rules(multi, origin.1)?;
     let mut report = JointReport::default();
     let mut first: Option<Vec<(BlockPos, String)>> = None;
     for schedule in SCHEDULES {
-        let shared = replay(multi, origin.1, schedule)?;
-        finished(&shared, schem, origin).map_err(|e| format!("{schedule:?}: {e}"))?;
+        let shared = replay(multi, origin.1, schedule, prebuilt)?;
+        finished(&shared, schem, origin, prebuilt).map_err(|e| format!("{schedule:?}: {e}"))?;
         let mut wrong: Vec<(BlockPos, String)> = crate::predict::mismatches(&shared.order, origin.1).into_iter().map(|m| (m.pos, m.prop)).collect();
         wrong.sort_by_key(|(p, prop)| (p.x, p.y, p.z, prop.clone()));
         if first.as_ref().is_some_and(|f| *f != wrong) {

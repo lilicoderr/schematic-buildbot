@@ -12,6 +12,10 @@ pub fn shell(c: Cell) -> Vec<BlockPos> {
     let sides = [(1, 0), (-1, 0), (0, 1), (0, -1)];
     let mut out: Vec<BlockPos> =
         (0..2).flat_map(|dy| sides.iter().map(move |s| BlockPos::new(c.0 + s.0, c.1 + dy, c.2 + s.1))).collect();
+    // the four corners at head height: a sight line along a diagonal slips between the sides
+    for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+        out.push(BlockPos::new(c.0 + dx, c.1 + 1, c.2 + dz));
+    }
     out.push(BlockPos::new(c.0 + 1, c.1 + 2, c.2));
     out.push(BlockPos::new(c.0, c.1 + 2, c.2));
     out
@@ -40,7 +44,7 @@ impl Fighter {
             }
         }
         self.stats.walled_in |= missing == 0;
-        if let Some(weapon) = super::gear::best_weapon(&kit::carried(&self.hands), true) {
+        if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
             self.hands.equip(weapon)?;
         }
         self.since_swing = 0;
@@ -56,7 +60,7 @@ mod tests {
     #[test]
     fn the_shell_closes_every_side_and_the_roof() {
         let s = shell((0, 64, 0));
-        assert_eq!(s.len(), 10);
+        assert_eq!(s.len(), 14);
         assert_eq!(s.last(), Some(&BlockPos::new(0, 66, 0)));
         assert!(!s.contains(&BlockPos::new(0, 64, 0)) && !s.contains(&BlockPos::new(0, 65, 0)));
     }

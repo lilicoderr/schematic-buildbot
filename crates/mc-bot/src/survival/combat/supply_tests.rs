@@ -30,8 +30,8 @@ fn a_shot_needs_an_arrow_and_a_bow_that_lasts() {
 fn walls_leave_the_escape_reserve() {
     assert!(stock(0, 4, Wear::default()).can_afford(Tactic::Blocks { n: 1 }));
     assert!(!stock(0, 3, Wear::default()).can_afford(Tactic::Blocks { n: 1 }));
-    assert!(!stock(0, 9, Wear::default()).can_afford(Tactic::WallIn));
-    assert!(stock(0, 10, Wear::default()).can_afford(Tactic::WallIn));
+    assert!(!stock(0, 13, Wear::default()).can_afford(Tactic::WallIn));
+    assert!(stock(0, 14, Wear::default()).can_afford(Tactic::WallIn));
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn arrows_are_made_four_to_a_set() {
 
 fn view<'a>(g: &'a TestGrid, mobs: &'a [Hostile], arrows: i32) -> View<'a> {
     let bow = Bow { have: true, arrows, drawn: 0, in_hand: true };
-    View { grid: g, feet: Vec3::new(0.5, 64.0, 0.5), mobs, bystanders: &[], me: IRON, since_swing: 100, charge: 13, sweeping: true, has_food: true, blocks: 32, bow, wear: Default::default() }
+    View { grid: g, feet: Vec3::new(0.5, 64.0, 0.5), mobs, bystanders: &[], me: IRON, since_swing: 100, charge: 13, sweeping: true, has_food: true, blocks: 32, bow, wear: Default::default(), eating: 0 }
 }
 
 #[test]

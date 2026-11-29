@@ -39,7 +39,7 @@ impl Fighter {
         Ok(())
     }
 
-    fn sprint(&mut self, on: bool) -> Result<()> {
+    pub(super) fn sprint(&mut self, on: bool) -> Result<()> {
         let on = on && self.hands.vitals.food > 6 && !self.blocking;
         if on != self.sprinting {
             self.hands.client.set_sprint(on)?;
@@ -54,7 +54,7 @@ impl Fighter {
     }
 
     /// Move one tick (along `path` at `stride`), report position and view, and end the tick.
-    fn advance(&mut self, path: &mut Vec<Cell>, stride: f64) -> Result<()> {
+    pub(super) fn advance(&mut self, path: &mut Vec<Cell>, stride: f64) -> Result<()> {
         let (walk, jump) = self.body.follow(path, stride);
         let h = &mut self.hands;
         let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
@@ -189,7 +189,8 @@ impl Fighter {
                 self.face(face);
                 self.advance(&mut Vec::new(), 0.0)
             }
-            Decision::Eat => self.eat(),
+            Decision::Eat => self.eat_tick(),
+            Decision::StopEat => self.stop_eating(),
             Decision::WallIn => self.wall_in(),
             Decision::Place { at } => self.place_tactical(at),
             Decision::Open { at } => self.open_tactical(at),
@@ -201,18 +202,4 @@ impl Fighter {
         }
     }
 
-    fn eat(&mut self) -> Result<()> {
-        self.lower_shield()?;
-        self.sprint(false)?;
-        if let Err(e) = self.hands.eat() {
-            self.hands.alive()?;
-            eprintln!("could not eat: {e}");
-        }
-        // back to the weapon
-        if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
-            self.hands.equip(weapon)?;
-        }
-        self.since_swing = 0;
-        Ok(())
-    }
 }

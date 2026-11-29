@@ -31,7 +31,7 @@ impl Fighter {
                 }
             }
         }
-        if let Some(weapon) = super::gear::best_weapon(&kit::carried(&self.hands), true) {
+        if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
             self.hands.equip(weapon)?;
         }
         self.since_swing = 0;
@@ -51,7 +51,7 @@ impl Fighter {
                 broken += 1;
             }
         }
-        if let Some(weapon) = super::gear::best_weapon(&kit::carried(&self.hands), true) {
+        if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
             self.hands.equip(weapon)?;
         }
         self.since_swing = 0;
@@ -76,7 +76,7 @@ impl Fighter {
         } else {
             self.hands.idle(std::time::Duration::from_millis(50))?;
         }
-        if let Some(weapon) = super::gear::best_weapon(&kit::carried(&self.hands), true) {
+        if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
             self.hands.equip(weapon)?;
         }
         self.since_swing = 0;
@@ -112,7 +112,7 @@ pub fn heal(v: &View, mem: &mut Memory) -> Option<Decision> {
     let busy = |m: &Hostile| match m.kind() {
         MobKind::Creeper => m.swelling,
         MobKind::Skeleton => false,
-        _ => v.feet.dist(m.pos) < 5.0,
+        _ => v.feet.dist(m.pos) < MELEE_FIRST,
     };
     if v.mobs.iter().any(busy) {
         return None;
@@ -204,4 +204,69 @@ pub fn funnel(v: &View, mem: &mut Memory) -> Option<Decision> {
     mem.funnel = Some(from);
     mem.placed_count += 1;
     Some(Decision::Place { at })
+}
+
+/// A meal in progress: go on while nothing threatens, let go of the food (nothing is consumed)
+/// when a melee mob comes within reach, a creeper starts its fuse or comes close, or an archer
+/// gets sight of the bot. The next decision then fights, retreats or raises the shield.
+const MELEE_FIRST: f64 = 10.0;
+
+pub fn meal(v: &View) -> Decision {
+    let shut = super::shelter::enclosed(v.grid, feet_cell(v.feet));
+    let danger = v.mobs.iter().any(|m| match m.kind() {
+        MobKind::Creeper => m.swelling || (!shut && v.feet.dist(m.pos) < super::mobs::SWELL_CANCEL),
+        MobKind::Skeleton => false,
+        // behind walls (a shelter) melee mobs cannot reach the bot
+        k => !shut && v.feet.dist(m.pos) < 4.0 + k.speed() * 1.8,
+    }) || !archers_on(v, v.feet).is_empty();
+    if danger {
+        Decision::StopEat
+    } else {
+        Decision::Eat
+    }
+}
+
+/// A tick longer than a meal can last: the server has surely finished or dropped it.
+const MEAL_TICKS: i32 = 40;
+
+impl Fighter {
+    /// One tick of eating: start the meal, or go on with it; it ends when the food is consumed.
+    pub fn eat_tick(&mut self) -> Result<()> {
+        self.lower_shield()?;
+        self.sprint(false)?;
+        if self.eating == 0 {
+            match self.hands.begin_eating() {
+                Ok(Some(item)) => (self.eat_item, self.eating) = (Some(item), 1),
+                Ok(None) => {}
+                Err(e) => {
+                    self.hands.alive()?;
+                    eprintln!("could not eat: {e}");
+                }
+            }
+        } else {
+            self.eating += 1;
+            self.hands.apply();
+            let eaten = self.eat_item.is_some_and(|(food, before)| self.hands.count_of(food) < before);
+            if eaten || self.eating > MEAL_TICKS {
+                self.finish_meal()?;
+            }
+        }
+        self.advance(&mut Vec::new(), 0.0)
+    }
+
+    /// Let go of the food before it is finished: nothing is consumed.
+    pub fn stop_eating(&mut self) -> Result<()> {
+        self.hands.release_use()?;
+        self.finish_meal()?;
+        self.advance(&mut Vec::new(), 0.0)
+    }
+
+    fn finish_meal(&mut self) -> Result<()> {
+        (self.eating, self.eat_item) = (0, None);
+        if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
+            self.hands.equip(weapon)?;
+        }
+        self.since_swing = 0;
+        Ok(())
+    }
 }

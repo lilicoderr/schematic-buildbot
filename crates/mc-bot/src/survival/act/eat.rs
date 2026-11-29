@@ -77,6 +77,32 @@ impl Hands {
     }
 }
 
+
+impl Hands {
+    /// Start a meal without waiting for it: select the food and press "use". Returns the food and
+    /// how many of it were carried, or `None` when there is nothing to eat or no hunger.
+    pub fn begin_eating(&mut self) -> Result<Option<(&'static str, i32)>> {
+        self.apply();
+        let Some(food) = self.food_available() else { return Ok(None) };
+        if self.vitals.food >= FULL && food != "golden_apple" {
+            return Ok(None);
+        }
+        self.equip(food)?;
+        let before = self.count_of(food);
+        self.client.seq += 1;
+        let b = use_item_packet(self.client.seq, self.client.yaw, self.client.pitch);
+        self.client.conn.send(ids::SB_USE_ITEM, b.as_slice())?;
+        Ok(Some((food, before)))
+    }
+
+    /// Let go of the use key (player_action "release use item"): a meal not yet finished is
+    /// cancelled and nothing is consumed.
+    pub fn release_use(&mut self) -> Result<()> {
+        self.client.seq += 1;
+        let b = super::dig::dig_packet(5, crate::world::BlockPos::new(0, 0, 0), crate::world::Face::Down, 0);
+        self.client.conn.send(ids::SB_PLAYER_ACTION, b.as_slice())
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

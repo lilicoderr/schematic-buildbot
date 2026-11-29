@@ -11,6 +11,7 @@ pub mod files;
 pub mod gate;
 pub mod joint;
 pub mod partition;
+pub mod repair;
 pub mod runner;
 pub mod site;
 
