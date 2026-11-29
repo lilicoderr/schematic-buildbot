@@ -141,12 +141,47 @@ impl Body for Mock {
         Ok(n)
     }
     fn eat(&mut self) -> Res<()> {
-        soft("no food")
+        if self.meals == 0 {
+            return soft("no food");
+        }
+        self.meals -= 1;
+        self.hunger = (self.hunger + 6).min(20);
+        Ok(())
+    }
+    fn health(&self) -> f32 {
+        self.health
+    }
+    fn armor_points(&self) -> u32 {
+        self.armor
+    }
+    fn has_shield(&self) -> bool {
+        self.inv.items.contains_key("shield")
+    }
+    fn has_bow(&self) -> bool {
+        self.inv.items.contains_key("bow")
+    }
+    fn creepers(&self) -> Vec<Cell> {
+        self.creepers.clone()
+    }
+    fn wall_off(&mut self, toward: Cell) -> Res<()> {
+        let item = super::ctx::SCAFFOLD.iter().copied().find(|s| self.inv.items.get(*s).is_some_and(|n| *n > 0));
+        let Some(item) = item else { return soft("no block") };
+        let cells = super::care::wall_cells(self.feet, toward);
+        let free = cells.into_iter().find(|p| passable(self.get(*p)));
+        let Some(p) = free else { return Ok(()) };
+        self.put(item, p)
     }
     fn respawn(&mut self) -> Res<()> {
+        let died = self.feet;
         self.feet = (0, 64, 0);
         // everything carried drops at the place of death
+        if let Some(o) = self.spill {
+            let at = BlockPos::new(died.0 + o.0, died.1 + o.1, died.2 + o.2);
+            let items: Vec<String> = self.inv.items.iter().flat_map(|(k, n)| std::iter::repeat_n(k.clone(), *n as usize)).collect();
+            self.drops.extend(items.into_iter().map(|k| (at, &*Box::leak(k.into_boxed_str()))));
+        }
         self.inv = Inventory::default();
+        self.health = 20.0;
         Ok(())
     }
     fn animals(&self, radius: f64) -> Vec<Animal> {
@@ -219,6 +254,9 @@ impl Body for Mock {
         matches!(self.get(p), "wheat" | "carrots" | "potatoes" | "beetroots").then(|| self.ages.get(&p).copied().unwrap_or(0))
     }
     fn rest(&mut self, _millis: u64) -> Res<()> {
+        if self.hunger >= 18 {
+            self.health = (self.health + 1.0).min(20.0);
+        }
         Ok(())
     }
 }

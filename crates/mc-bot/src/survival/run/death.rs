@@ -25,6 +25,8 @@ pub struct Facts {
     /// Seconds since the death.
     pub age: u64,
     pub distance: f64,
+    /// Blocks of height between the bot and the death place: digging and climbing are slow.
+    pub depth: u32,
     pub night: bool,
     pub health: f32,
     /// Hostile mobs seen near the death place.
@@ -49,7 +51,8 @@ pub fn drops_lost(view: &View, at: Cell) -> Option<&'static str> {
 }
 
 pub fn decide(f: &Facts) -> Verdict {
-    let walk = (f.distance / PACE) as u64;
+    // a way down or up costs about three blocks of walking per block of height
+    let walk = ((f.distance + 3.0 * f64::from(f.depth)) / PACE) as u64;
     if f.age + walk + MARGIN >= DESPAWN_SECS {
         return Verdict::GiveUp("the drops will be gone before the bot is there");
     }
@@ -70,7 +73,7 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { age: 10, distance: 40.0, night: false, health: 20.0, hostiles_near: 0, armed: false }
+        Facts { age: 10, distance: 40.0, depth: 0, night: false, health: 20.0, hostiles_near: 0, armed: false }
     }
 
     #[test]
@@ -83,6 +86,12 @@ mod tests {
         assert_eq!(decide(&Facts { age: 200, distance: 400.0, ..facts() }), Verdict::GiveUp("the drops will be gone before the bot is there"));
         assert_eq!(decide(&Facts { age: 200, distance: 100.0, ..facts() }), Verdict::Go);
         assert!(matches!(decide(&Facts { age: 300, ..facts() }), Verdict::GiveUp(_)));
+    }
+
+    #[test]
+    fn a_deep_death_place_takes_longer_to_reach() {
+        assert_eq!(decide(&Facts { age: 200, distance: 200.0, depth: 0, ..facts() }), Verdict::Go);
+        assert!(matches!(decide(&Facts { age: 200, distance: 200.0, depth: 40, ..facts() }), Verdict::GiveUp(_)));
     }
 
     #[test]

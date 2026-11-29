@@ -119,6 +119,25 @@ pub trait Body {
     fn crop_age(&self, _p: BlockPos) -> Option<u8> {
         None
     }
+    /// Armor points worn.
+    fn armor_points(&self) -> u32 {
+        0
+    }
+    fn has_shield(&self) -> bool {
+        false
+    }
+    fn has_bow(&self) -> bool {
+        false
+    }
+    /// Cells of the creepers known nearby.
+    fn creepers(&self) -> Vec<Cell> {
+        Vec::new()
+    }
+    /// Put a block into the cell next to the bot on the side of `toward` (foot level first,
+    /// then head level): a wall between the bot and what comes from there.
+    fn wall_off(&mut self, _toward: Cell) -> Res<()> {
+        soft("this body cannot wall itself off")
+    }
     /// Let time pass while answering the server.
     fn rest(&mut self, millis: u64) -> Res<()>;
 

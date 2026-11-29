@@ -2,6 +2,9 @@
 //! [`Body`] until every material is carried or stored. See docs/SURVIVAL.md.
 
 pub mod body;
+pub mod care;
+mod care_run;
+pub mod creeper;
 pub mod ctx;
 mod explore;
 mod explore_land;
@@ -63,3 +66,5 @@ mod wired_tests;
 mod structure_tests;
 #[cfg(test)]
 mod hunt_tests;
+#[cfg(test)]
+mod care_run_tests;

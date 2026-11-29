@@ -44,6 +44,14 @@ impl<B: Body> Run<B> {
         let mut last = String::new();
         for _ in 0..MAX_ROUNDS {
             self.state.save();
+            match self.mind_health() {
+                Err(Fail::Died) => {
+                    self.recover()?;
+                    continue;
+                }
+                Err(Fail::Soft(_)) => {}
+                other => other?,
+            }
             let todo = self.current_plan(wanted);
             let monsters = self.hunt_hostile && self.body.is_night();
             let Some(task) = next_task_with(&todo, monsters) else { return Ok(leftover(&todo)) };

@@ -3,6 +3,7 @@
 use super::body::{Body, Fail, Res};
 use super::ctx::Run;
 use super::death::{decide, drops_lost, Facts, Verdict, DESPAWN_SECS};
+use crate::nav::Cell;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn now() -> u64 {
@@ -13,6 +14,7 @@ impl<B: Body> Run<B> {
     pub fn recover(&mut self) -> Res<()> {
         let died_at = self.body.feet();
         self.say(format!("died at {died_at:?}"));
+        self.lost_items = super::care_run::held(&self.body.carried());
         self.state.death = Some(died_at);
         self.state.death_at = Some(now());
         self.state.save();
@@ -38,6 +40,7 @@ impl<B: Body> Run<B> {
         let facts = Facts {
             age,
             distance: (d(at.0, feet.0).powi(2) + d(at.2, feet.2).powi(2)).sqrt(),
+            depth: (at.1 - feet.1).unsigned_abs(),
             night: self.body.is_night(),
             health: self.body.health(),
             hostiles_near: self.body.hostiles_near(at, 16.0),
@@ -49,15 +52,48 @@ impl<B: Body> Run<B> {
             self.say(format!("not going back: {why}"));
         } else if age < DESPAWN_SECS {
             let _ = self.body.wear_best();
-            let walked = self.travel_to(at.0, at.2, 3).and_then(|()| self.body.collect(&[], 8.0));
-            match walked {
-                Ok(()) => self.say("back at the death place"),
-                Err(Fail::Soft(why)) => self.say(format!("could not get the dropped things: {why}")),
-                Err(e) => return Err(e),
-            }
+            self.fetch_drops(at, age)?;
         }
         let _ = self.body.wear_best();
         self.forget_death();
+        Ok(())
+    }
+
+    /// Walk to the death place (down to its height too), pick up, and sweep the drop cloud around
+    /// it. The recovery counts only when items are in the bag afterwards.
+    fn fetch_drops(&mut self, at: Cell, age: u64) -> Res<()> {
+        let began = std::time::Instant::now();
+        let late = move || age + began.elapsed().as_secs() + 5 >= DESPAWN_SECS;
+        let mut gained = 0;
+        for attempt in 0..2 {
+            match self.travel_to(at.0, at.2, 6) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+            let near = move |c: Cell| ((c.0 - at.0).abs() + (c.1 - at.1).abs() + (c.2 - at.2).abs()) as u32 * 10;
+            match self.go(&|_, c| (c.0 - at.0).abs().max((c.2 - at.2).abs()) <= 1 && (c.1 - at.1).abs() <= 1, &near) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+            let before = super::care_run::held(&self.body.carried());
+            match self.body.collect(&[], 8.0) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+            gained += super::care_run::held(&self.body.carried()).saturating_sub(before);
+            if self.lost_items == 0 || gained < self.lost_items {
+                gained += self.sweep_drops(at, self.lost_items.saturating_sub(gained), &late)?;
+            }
+            if gained > 0 || late() {
+                break;
+            }
+            self.say(format!("nothing found at the death place (try {})", attempt + 1));
+        }
+        if gained > 0 {
+            self.say(format!("back at the death place: {gained} items recovered"));
+        } else {
+            self.say("came back from the death place empty-handed");
+        }
         Ok(())
     }
 }

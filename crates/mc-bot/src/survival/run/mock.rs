@@ -33,6 +33,13 @@ pub struct Mock {
     pub swings: u32,
     /// Growth stage of the crops planted (the block is `wheat`, `carrots` or `potatoes`).
     pub ages: HashMap<BlockPos, u8>,
+    pub health: f32,
+    /// Meals that `eat` can still take (each is +6 hunger).
+    pub meals: u32,
+    pub creepers: Vec<Cell>,
+    pub armor: u32,
+    /// Offset from the death cell at which what was carried lies after `respawn` (`None`: it just vanishes).
+    pub spill: Option<(i32, i32, i32)>,
 }
 
 impl Mock {
@@ -41,6 +48,7 @@ impl Mock {
             terrain, changed: HashMap::new(), inv: Inventory::default(), feet: (0, 64, 0),
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
+            health: 20.0, meals: 0, creepers: Vec::new(), armor: 0, spill: None,
         }
     }
 
