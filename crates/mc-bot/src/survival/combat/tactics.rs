@@ -163,7 +163,11 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>, Option<crat
     let from = list.first().map(|l| l.1);
     let side = from.and_then(|p| side_step(v, p));
     let arrows: Vec<Arrow> = list.iter().map(|l| l.0).collect();
-    let verdict = dodge_or_block(&arrows, side.is_some(), v.me.shield);
+    let mut verdict = dodge_or_block(&arrows, side.is_some(), v.me.shield);
+    // several archers cannot be timed one by one: the shield is up from the first draw
+    if v.me.shield && !arrows.is_empty() && archers_on(v, v.feet).len() >= 2 {
+        verdict = Evade::Block;
+    }
     if verdict == Evade::Block {
         let hold = (arrows[0].arrival.max(0) + HOLD_AFTER) as u32;
         mem.arrow_hold = mem.arrow_hold.max(hold);
