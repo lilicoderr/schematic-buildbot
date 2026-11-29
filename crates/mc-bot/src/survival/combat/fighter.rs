@@ -38,6 +38,8 @@ pub struct Fighter {
     pub blocking: bool,
     pub sprinting: bool,
     pub trace: bool,
+    /// Blocks block_tactics placed and may take down again (never any others).
+    pub wall_blocks: Vec<crate::world::BlockPos>,
     /// The longest a single decision took.
     pub slowest: std::time::Duration,
     teleports: u32,
@@ -51,7 +53,7 @@ impl Fighter {
         let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, sprinting: false, trace: false, slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, sprinting: false, trace: false, wall_blocks: Vec::new(), slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
     }
 
     /// Feed the new packets to the tracker and take over what the server did to the bot.

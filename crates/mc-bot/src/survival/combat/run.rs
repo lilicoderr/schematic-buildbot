@@ -61,17 +61,17 @@ impl Fighter {
             if seen && quiet >= QUIET {
                 break Outcome::Won;
             }
-            let walling = decision == Decision::WallIn;
             if let Err(e) = self.execute(decision) {
                 if self.tracker.died || self.hands.client.kicked.as_deref().is_some_and(|k| k == "died" || k == "사망") {
                     break Outcome::Died;
                 }
                 return Err(e);
             }
-            if walling && self.stats.walled_in {
-                break Outcome::Walled;
-            }
         };
+        if outcome == Outcome::Won {
+            // hook: block_tactics takes its own blocks down again
+            let _ = self.clean_up_blocks();
+        }
         if outcome != Outcome::Died {
             self.lower_shield()?;
         }

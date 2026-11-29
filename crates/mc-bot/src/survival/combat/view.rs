@@ -4,7 +4,7 @@ use super::grid::Grid;
 use super::mobs::Hostile;
 use super::threat::Strength;
 use crate::nav::Cell;
-use crate::world::Vec3;
+use crate::world::{BlockPos, Vec3};
 
 pub struct View<'a> {
     pub grid: &'a dyn Grid,
@@ -41,6 +41,10 @@ pub enum Decision {
     /// Stand and watch `face`.
     Hold { face: Vec3 },
     Eat,
+    /// Put one block of the hotbar into the free cell `at` (block_tactics.rs).
+    Place { at: BlockPos },
+    /// Break one of the bot's own blocks (the door of its shelter, shelter.rs).
+    Open { at: BlockPos },
     /// No way out: close the cell with blocks.
     WallIn,
     /// No mob left nearby.
@@ -71,6 +75,10 @@ pub struct Memory {
     pub cover_ticks: u32,
     /// Decisions spent getting out of a ring since the last swing.
     pub ring_ticks: u32,
+    /// Blocks placed against archers in this fight.
+    pub placed_count: u32,
+    /// The cells of the shelter door while it is open or being opened (foot, head).
+    pub gap: Vec<BlockPos>,
     /// Ticks the shield stays up for an arrow that was loosed but has not landed yet.
     pub arrow_hold: u32,
 }
