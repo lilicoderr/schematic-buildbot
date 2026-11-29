@@ -30,6 +30,8 @@ pub enum Goal {
     StrongholdPortal,
     /// Stages 5-6: the Ender Dragon dead (hook only).
     KillDragon,
+    /// Speedrun: the Ender Dragon dead by the shortest route (minimal kit, see `survival::speedrun`).
+    Speedrun,
 }
 
 impl Goal {
@@ -46,6 +48,7 @@ impl Goal {
             "blaze-rods" => Goal::BlazeRods(7),
             "ender-pearls" => Goal::EnderPearls(12),
             "enter-end" => Goal::StrongholdPortal,
+            "speedrun" => Goal::Speedrun,
             "dragon" | "kill-dragon" | "ender-dragon" => Goal::KillDragon,
             _ => return None,
         })
@@ -53,7 +56,7 @@ impl Goal {
 
     /// True for the goals whose last step is a dragon-run hook (see `survival::dragon`).
     pub fn has_hook(&self) -> bool {
-        matches!(self, Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal | Goal::KillDragon)
+        matches!(self, Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal | Goal::KillDragon | Goal::Speedrun)
     }
 
     pub fn wanted(&self) -> BTreeMap<String, u32> {
@@ -65,6 +68,7 @@ impl Goal {
             Goal::DiamondGear | Goal::KillDragon => kit("diamond"),
             Goal::NetherVisit | Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal => ["iron_helmet", "iron_chestplate", "iron_sword", "diamond_pickaxe", "flint_and_steel", "bucket"]
                 .iter().map(|n| (n.to_string(), 1)).chain([("obsidian".to_string(), 10), ("golden_helmet".to_string(), 1)]).collect(),
+            Goal::Speedrun => return crate::survival::speedrun::kit::wanted(),
             Goal::Build(map) => return map.clone(),
         };
         list.into_iter().collect()
@@ -97,6 +101,7 @@ impl Goal {
                 }
                 out
             }
+            Goal::Speedrun => crate::survival::speedrun::kit::stages(),
             _ => vec![wanted],
         };
         if let Some(r) = reserve {
@@ -112,7 +117,8 @@ impl Goal {
 /// how it ends.
 pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
     run.gates = crate::survival::run::readiness::Gates::ON;
-    survive_with(run, goal, Some(RESERVE))
+    let reserve = if matches!(goal, Goal::Speedrun) { crate::survival::speedrun::kit::RESERVE } else { RESERVE };
+    survive_with(run, goal, Some(reserve))
 }
 
 /// [`survive_until`] with a chosen reserve (`None`: just the goal).

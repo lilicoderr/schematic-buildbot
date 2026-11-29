@@ -20,6 +20,7 @@ pub fn run_stage<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
         Goal::EyesOfEnder(n) => eyes_of_ender(run, *n),
         Goal::StrongholdPortal => stronghold_portal(run),
         Goal::KillDragon => kill_dragon(run),
+        Goal::Speedrun => crate::survival::speedrun::run(run),
         _ => Outcome::Done,
     }
 }

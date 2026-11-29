@@ -61,3 +61,10 @@ runs `survive_until` (readiness gates and the reserve on). `--want` stays option
 `nether-portal`, `blaze-rods`, `ender-pearls`, `enter-end`, `kill-dragon` and `ender-dragon`
 are accepted as well. A stage without a module prints `not implemented yet: ...` and exits 6.
 The last log line is `done:`, `stuck:`, `stopped (` as the harness parser expects.
+
+## Speedrun (`--goal speedrun`)
+
+`survival/speedrun/`: minimal kit (stone tools, iron pickaxe, 2 buckets, flint and steel, shield; no diamonds),
+cast-frame portal, one Nether trip for rods and pearls (counts from `route::fetch`), a Nether leg to the
+stronghold when `route::nether_shortcut` says it pays, and an optional bed strike with the safety rules in
+`bed.rs` (not wired into the End driver yet). `speedrun/time.rs` compares the stage times with `--goal dragon`.
