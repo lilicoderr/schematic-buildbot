@@ -44,7 +44,7 @@ fn survival_plans_are_complete_and_pass_the_strict_simulator() {
         let (breaks, hidden) = unseen(&plan);
         assert_eq!(hidden, 0, "{name}: {hidden} of {breaks}");
         // the mark survives the text form, so a saved plan is held to the rule as well
-        let again = Plan::parse(&plan.to_text()).unwrap();
+        let again = mc_bot::plan_parse::parse(&plan.to_text()).unwrap();
         assert!(again.header.stats.iter().any(|(k, _)| k == SIGHT_STAT), "{name}");
         let creative = slice::slice(&schem, ORIGIN, 767).unwrap();
         let (old_breaks, old_hidden) = unseen(&creative);
