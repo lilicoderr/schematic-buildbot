@@ -35,6 +35,8 @@ pub struct Hands {
     /// Packet ids copied into `watched` for another layer (combat); they must also be tapped.
     pub watch: &'static [i32],
     pub watched: std::collections::VecDeque<(i32, PacketBuf)>,
+    /// Time of day from the last time packet (`None` before the first).
+    pub day_time: Option<i64>,
 }
 
 impl Hands {
@@ -72,7 +74,7 @@ impl Hands {
 
     pub fn new(client: PlayClient) -> Self {
         let vitals = Vitals { health: 20.0, food: 20, saturation: 5.0 };
-        Hands { client, inv: Inventory::default(), drops: Drops::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default() }
+        Hands { client, inv: Inventory::default(), drops: Drops::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None }
     }
 
     /// Apply the tapped packets to the survival state.
@@ -97,6 +99,12 @@ impl Hands {
             }
             ids::CB_SET_CARRIED_ITEM => b.read_i8().ok().map(|s| self.inv.selected = (s.max(0) as usize).min(8)),
             ids::CB_SET_HEALTH => self.on_health(b),
+            ids::CB_SET_TIME => {
+                // game time, then the time of day
+                let day = b.read_i64().ok().and_then(|_| b.read_i64().ok());
+                self.day_time = day.or(self.day_time);
+                day.map(drop)
+            }
             ids::CB_TAKE_ITEM_ENTITY => self.on_take(b),
             other => self.drops.apply(other, b),
         };

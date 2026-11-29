@@ -15,6 +15,10 @@ impl<B: Body> Run<B> {
             }
         }
         let mut wanted = wanted.clone();
+        if let Some((cooked, n)) = self.food_wants() {
+            // raw meat in the bag: have it cooked rather than carry it
+            *wanted.entry(cooked).or_default() += n;
+        }
         for s in self.stations_near() {
             have.add(&s, 1, None);
             // a placed station is not one of the wanted ones

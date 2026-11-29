@@ -11,13 +11,13 @@ impl<B: Body> Run<B> {
     /// Break one source block and pick up what it drops; `false` when none is in sight.
     pub(super) fn mine_one(&mut self, quarry: &Quarry, banned: &mut HashSet<crate::world::BlockPos>) -> Res<bool> {
         let rules = self.rules();
-        let (found, cells) = {
+        let blocks = self.harvestable(&quarry.blocks)?;
+        let found = {
             let body = &self.body;
-            let view = |p| body.block(p);
-            let found = targets(&view, &rules, body.feet(), &quarry.blocks, banned);
-            let cells = work_cells(&view, &found);
-            (found, cells)
+            targets(&|p| body.block(p), &rules, body.feet(), &blocks, banned)
         };
+        let found = self.prefer_vein(found);
+        let cells = work_cells(&|p| self.body.block(p), &found);
         if found.is_empty() {
             return Ok(false);
         }
@@ -47,12 +47,14 @@ impl<B: Body> Run<B> {
         if !self.body.block(target).is_some_and(|n| quarry.blocks.contains(&n)) {
             return Ok(true);
         }
+        self.follow_vein(target);
         let dug = if self.body.can_reach(target) { self.body.dig(target) } else { soft("it cannot be seen from here") };
         if dug.is_err() {
             banned.insert(target);
         }
         dug?;
         self.forget_placed(target);
+        self.lit_tunnel();
         match self.body.collect(&quarry.items, DROPS) {
             Ok(()) | Err(Fail::Soft(_)) => Ok(true),
             Err(e) => Err(e),

@@ -127,6 +127,20 @@ impl Body for Hands {
         let r = Hands::eat(self);
         sorted(self, r).map(drop)
     }
+    fn is_night(&self) -> bool {
+        Hands::is_night(self)
+    }
+    fn health(&self) -> f32 {
+        self.vitals.health
+    }
+    fn wear_best(&mut self) -> Res<()> {
+        let r = Hands::wear_best(self);
+        sorted(self, r).map(drop)
+    }
+    fn toss(&mut self, item: &str, count: u32) -> Res<u32> {
+        let r = Hands::toss(self, item, count);
+        sorted(self, r)
+    }
     fn respawn(&mut self) -> Res<()> {
         self.come_back().map_err(|e| Fail::Lost(format!("could not respawn: {e}")))
     }

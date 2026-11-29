@@ -95,6 +95,10 @@ pub trait Body {
     fn wear_best(&mut self) -> Res<()> {
         Ok(())
     }
+    /// Throw `count` of `item` away; returns how many went.
+    fn toss(&mut self, _item: &str, _count: u32) -> Res<u32> {
+        soft("this body cannot throw things away")
+    }
     /// Let time pass while answering the server.
     fn rest(&mut self, millis: u64) -> Res<()>;
 

@@ -26,5 +26,6 @@ pub mod smelt;
 pub mod tables;
 pub mod terrain;
 pub mod walk;
+pub mod wear;
 
 pub use session::{Hands, Vitals};

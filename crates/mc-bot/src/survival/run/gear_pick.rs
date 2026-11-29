@@ -19,6 +19,14 @@ fn points(material: &str, slot: &str) -> u32 {
     SLOTS.iter().position(|s| *s == slot).map_or(0, |i| row[i])
 }
 
+/// Armor points of worn pieces (item names like `iron_helmet`).
+pub fn worn_points(worn: &[&str]) -> u32 {
+    worn.iter().map(|w| {
+        let (m, slot) = w.split_once('_').unwrap_or(("", ""));
+        points(m, slot)
+    }).sum()
+}
+
 /// The best piece for each slot that the inventory holds, best material by points, ties by
 /// the order of [`MATERIALS`] (so netherite beats diamond). Armor items are in `items`.
 pub fn armor_to_wear(inv: &Inventory) -> Vec<String> {
@@ -60,6 +68,11 @@ mod tests {
         inv.add("netherite_boots", 1, None);
         assert_eq!(armor_to_wear(&inv), ["netherite_boots"]);
         assert!(armor_to_wear(&Inventory::default()).is_empty());
+    }
+
+    #[test]
+    fn worn_armor_adds_up() {
+        assert_eq!(worn_points(&["iron_helmet", "diamond_boots", "elytra"]), 5);
     }
 
     #[test]

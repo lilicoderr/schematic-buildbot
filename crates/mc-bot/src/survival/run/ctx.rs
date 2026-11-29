@@ -34,6 +34,10 @@ pub struct Run<B: Body> {
     pub log: Box<dyn FnMut(&str)>,
     /// The run stops (resumably) once this passes.
     pub deadline: Option<Instant>,
+    /// The rest of the vein being followed (see `vein`), nearest first.
+    pub(super) vein: Vec<BlockPos>,
+    /// Tunnel blocks dug since the last torch.
+    pub(super) dark: u32,
 }
 
 impl<B: Body> Run<B> {
@@ -49,6 +53,8 @@ impl<B: Body> Run<B> {
             wood_hint: None,
             log: Box::new(|_| {}),
             deadline: None,
+            vein: Vec::new(),
+            dark: 0,
         }
     }
 

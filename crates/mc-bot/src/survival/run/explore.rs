@@ -78,7 +78,9 @@ impl<B: Body> Run<B> {
                 let body = &self.body;
                 let view = |p| body.block(p);
                 let mut all = moves(&view, &gear, (x, y, z)).into_iter();
-                all.find(|m| m.to == to && matches!(m.kind, Kind::Walk | Kind::Down | Kind::Bridge))
+                // going down: only the stair that keeps two solid, dry blocks below (never straight down)
+                let down_ok = !stairs || super::vein::stair_down(&view, (x, y, z), (dx, dz)).is_some();
+                all.find(|m| m.to == to && down_ok && matches!(m.kind, Kind::Walk | Kind::Down | Kind::Bridge))
             };
             let done = match way {
                 Some(step) if seen.insert(step.to) => match self.do_move(&step) {
@@ -99,6 +101,7 @@ impl<B: Body> Run<B> {
                 continue;
             }
             taken += 1;
+            self.lit_tunnel();
             if !stairs && explorer.side > 0 {
                 explorer.side -= 1;
                 if explorer.side == 0 {
