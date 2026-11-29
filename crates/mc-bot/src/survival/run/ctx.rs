@@ -34,6 +34,11 @@ pub struct Run<B: Body> {
     pub log: Box<dyn FnMut(&str)>,
     /// The run stops (resumably) once this passes.
     pub deadline: Option<Instant>,
+    /// Stations the plan still has crafting or smelting for: they are not taken along.
+    pub keep_stations: Vec<String>,
+    /// The task being worked on, and when the last status line was printed (see `heartbeat`).
+    pub task_label: String,
+    pub(super) last_beat: Option<Instant>,
     /// The rest of the vein being followed (see `vein`), nearest first.
     pub(super) vein: Vec<BlockPos>,
     /// May the loop go after monsters for their drops (string, bone, gunpowder)? At night only.
@@ -67,6 +72,9 @@ impl<B: Body> Run<B> {
             wood_hint: None,
             log: Box::new(|_| {}),
             deadline: None,
+            keep_stations: Vec::new(),
+            task_label: String::new(),
+            last_beat: None,
             vein: Vec::new(),
             hunt_hostile: false,
             farm: None,
@@ -123,6 +131,27 @@ impl<B: Body> Run<B> {
         SCAFFOLD.into_iter().find(|s| inv.items.get(*s).is_some_and(|n| *n > 0))
     }
 
+    /// Once a minute: where the bot is, how it is, what it carries and what it is doing.
+    fn heartbeat(&mut self) {
+        let now = Instant::now();
+        if self.last_beat.is_some_and(|t| now.duration_since(t).as_secs() < 60) {
+            return;
+        }
+        self.last_beat = Some(now);
+        let inv = self.body.carried();
+        let key = ["log", "planks", "cobblestone", "coal", "raw_iron", "iron_ingot", "bread", "beef", "porkchop", "diamond"];
+        let items: Vec<String> = inv.items.iter()
+            .filter(|(k, _)| key.iter().any(|w| k.contains(w)))
+            .map(|(k, n)| format!("{k}:{n}")).collect();
+        let tools: Vec<&str> = inv.tools.iter().map(|t| t.0.as_str()).collect();
+        let (x, y, z) = self.body.feet();
+        let line = format!(
+            "status: at {x} {y} {z}, health {:.0}, food {}, task {}, items [{}], tools [{}]",
+            self.body.health(), self.body.food(), self.task_label, items.join(" "), tools.join(" ")
+        );
+        self.say(line);
+    }
+
     /// Between moves: stop in time, let the guard act, eat. `true`: re-plan the way.
     pub fn upkeep(&mut self) -> Res<bool> {
         if self.deadline.is_some_and(|d| Instant::now() >= d) {
@@ -132,6 +161,7 @@ impl<B: Body> Run<B> {
         if !self.underground() {
             self.surface = Some(self.body.feet());
         }
+        self.heartbeat();
         let moved = self.guard.watch(&mut self.body)?;
         if self.body.food() <= HUNGRY {
             match self.body.eat() {

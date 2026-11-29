@@ -18,10 +18,20 @@ impl<B: Body> Run<B> {
         let (x, z) = spiral(explorer.waypoint);
         let (x, z) = (home.0 + x * LEG, home.2 + z * LEG);
         self.say(format!("looking around: toward {x} {z}"));
-        match self.travel_to(x, z, 6) {
-            Err(Fail::Soft(_)) => Ok(()),
-            other => other,
+        // the far waypoint may be out of reach from a tunnel: try nearer points on the way
+        let mut why = String::new();
+        for k in [1, 2, 4, 8] {
+            let (tx, tz) = (here.0 + (x - here.0) / k, here.2 + (z - here.2) / k);
+            match self.travel_to(tx, tz, 6) {
+                Ok(()) => return Ok(()),
+                Err(Fail::Soft(w)) => why = w,
+                Err(e) => return Err(e),
+            }
         }
+        // no progress at all: say why and wait, so that retries are not made in the same second
+        self.say(format!("could not move toward {x} {z}: {why}"));
+        self.body.rest(2000)?;
+        Ok(())
     }
 
     /// Once per task, head for the place the seed hint names for wood.

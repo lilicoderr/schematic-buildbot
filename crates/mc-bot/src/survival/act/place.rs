@@ -77,11 +77,19 @@ impl Hands {
     pub fn place_nearby(&mut self, item: &str) -> Result<BlockPos> {
         self.settle()?;
         let (x, y, z) = self.cell();
-        let mut spots: Vec<BlockPos> = (-3..=3)
-            .flat_map(|dx| (-3..=3).flat_map(move |dz| (-1..=1).map(move |dy| BlockPos::new(x + dx, y + dy, z + dz))))
-            .filter(|p| self.block_name(*p).is_some_and(is_passable) && self.is_solid(p.below()) && !self.in_body(*p))
-            .filter(|p| self.support_for(*p).is_some())
-            .collect();
+        let around = |grounded: bool| -> Vec<BlockPos> {
+            (-3..=3)
+                .flat_map(|dx| (-3..=3).flat_map(move |dz| (-1..=1).map(move |dy| BlockPos::new(x + dx, y + dy, z + dz))))
+                .filter(|p| self.block_name(*p).is_some_and(is_passable) && !self.in_body(*p))
+                .filter(|p| !grounded || self.is_solid(p.below()))
+                .filter(|p| self.support_for(*p).is_some())
+                .collect()
+        };
+        // on the ground if possible; in a tunnel or on stairs, against any solid face
+        let mut spots = around(true);
+        if spots.is_empty() {
+            spots = around(false);
+        }
         // two blocks away on the same level is the most comfortable spot
         let feet = cell_feet((x, y, z));
         spots.sort_by_key(|p| ((feet.horiz_dist(p.center()) - 2.0).abs() * 10.0) as i32 + 15 * (p.y - y).abs());
