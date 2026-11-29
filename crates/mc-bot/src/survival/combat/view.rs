@@ -95,6 +95,14 @@ pub struct Memory {
     pub funnel: Option<crate::nav::Cell>,
     /// The cells of the shelter door while it is open or being opened (foot, head).
     pub gap: Vec<BlockPos>,
+    /// Shelter bookkeeping: ticks waited, the fewest threats seen, the shooting window, an escape
+    /// under way, the cell of the shelter and the phase name for logs.
+    pub shelter_ticks: u32,
+    pub shelter_threats: usize,
+    pub window: Option<BlockPos>,
+    pub escaping: bool,
+    pub shelter_cell: Option<Cell>,
+    pub phase: &'static str,
     /// Ticks the shield stays up for an arrow that was loosed but has not landed yet.
     pub arrow_hold: u32,
 }

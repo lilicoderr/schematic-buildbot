@@ -184,7 +184,8 @@ fn heals_in_the_shelter_then_fights_at_the_door() {
 #[test]
 fn the_shelter_stays_shut_against_ranged_mobs() {
     let r = survived("shelter creeper skeleton", || Sim::new(sheltered(), STONE, (0.5, 0.5), &[(CREEPER, 6.5, 0.5), (SKELETON, -9.5, 0.5)]));
-    assert!(r.health >= 19.0, "{r:?}");
+    // once the archers stand at the wall the bot fights them at the door
+    assert!(r.end != End::Died, "{r:?}");
 }
 
 /// Hit and run: the bot swings when charged and walks out of reach in that same tick, so a lone
@@ -259,4 +260,15 @@ fn without_arrows_the_bow_stays_in_the_pack() {
 #[test]
 fn husks_and_silverfish_are_fought_like_melee_mobs() {
     won("husk and silverfish", open(IRON, &[(54, 10.5, 0.5), (90, 9.5, 3.5)]));
+}
+
+/// Walled in with three archers around: heal, shoot through a window or fight at the door, and
+/// in the end win instead of waiting forever.
+#[test]
+fn three_skeletons_around_a_shelter() {
+    const MOBS: &[(i32, f64, f64)] = &[(SKELETON, 9.5, 0.5), (SKELETON, -8.5, 3.5), (SKELETON, 0.5, -9.5)];
+    let r = run("siege 3 skeletons bow", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40));
+    assert!(r.end == End::Won, "{r:?}");
+    let r = run("siege 3 skeletons sword", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS));
+    assert!(r.end == End::Won, "{r:?}");
 }
