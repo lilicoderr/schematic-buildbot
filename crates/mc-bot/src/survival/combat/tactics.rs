@@ -346,7 +346,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         }
     }
     // too close with the weapon still charging: shield up, or step back without one
-    if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, AWAY_MARGIN)) {
+    if let Some(m) = targets.iter().copied().filter(|m| m.in_melee_of(v.feet, AWAY_MARGIN)).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos))) {
         // out of its reach before it swings, rather than trading blows
         if !v.charged() {
             if let Some(back) = back_off(v, m, 4) {
