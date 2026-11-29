@@ -304,9 +304,9 @@ impl Sim {
             if self.solid(cell(a.pos)) || a.pos.y < -10.0 {
                 continue;
             }
-            if let Some(i) = self.crystals.iter().position(|c| c.pos.dist(a.pos) < 1.3) {
+            if let Some(i) = self.crystals.iter().position(|c| c.centre().dist(a.pos) < 1.3) {
                 let c = self.crystals.remove(i);
-                self.explode(c.pos);
+                self.explode(c.centre());
                 continue;
             }
             if let Some(d) = self.dragon() {

@@ -40,6 +40,11 @@ impl Spike {
         Vec3::new(f64::from(self.cx) + 0.5, f64::from(self.top) + 1.0, f64::from(self.cz) + 0.5)
     }
 
+    /// The middle of the crystal's hit box.
+    pub fn centre(&self) -> Vec3 {
+        Vec3::new(f64::from(self.cx) + 0.5, f64::from(self.top) + 2.0, f64::from(self.cz) + 0.5)
+    }
+
     /// The cage: a 5x5 ring of bars two high around the crystal, roofed one above its top.
     pub fn cage(&self) -> Vec<BlockPos> {
         let mut v = Vec::new();
@@ -102,8 +107,8 @@ pub fn shoot_open(o: &Obs, c: &Crystal) -> EndAct {
     if o.arrows <= 0 || !o.has_bow {
         return EndAct::Idle;
     }
-    let (e, d) = (eye(o.feet), o.feet.dist(c.pos));
-    let aim = arrow_speed(FULL_DRAW).and_then(|s| solve(e, c.pos, Vec3::new(0.0, 0.0, 0.0), s).map(|a| (a, s)));
+    let (e, d) = (eye(o.feet), o.feet.dist(c.centre()));
+    let aim = arrow_speed(FULL_DRAW).and_then(|s| solve(e, c.centre(), Vec3::new(0.0, 0.0, 0.0), s).map(|a| (a, s)));
     if let Some((a, s)) = aim.filter(|_| (SAFE_BLAST..=SHOT_RANGE).contains(&d)) {
         if path_clear(o.grid, e, &a, s) {
             if endermen::any_stare(o.grid, o.feet, a.yaw, a.pitch, o.enders, o.helmet) {
@@ -112,7 +117,7 @@ pub fn shoot_open(o: &Obs, c: &Crystal) -> EndAct {
             return EndAct::Shoot { yaw: a.yaw, pitch: a.pitch, release: o.drawn >= FULL_DRAW };
         }
     }
-    match firing_spot(o, c.pos) {
+    match firing_spot(o, c.centre()) {
         Some(to) => EndAct::Walk { to },
         None => EndAct::Idle,
     }

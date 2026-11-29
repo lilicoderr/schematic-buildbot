@@ -44,7 +44,7 @@ pub fn tower_at(s: &Spike, dist: f64) -> Vec3 {
 /// The bar cells in the way of a sight line from the near tower top to the crystal: where
 /// the hole goes (the cage cells on the ray at the two bar heights).
 pub fn hole(o: &Obs, s: &Spike, from: Vec3) -> Vec<BlockPos> {
-    let target = s.crystal_pos();
+    let target = s.centre();
     let mut v: Vec<BlockPos> = Vec::new();
     for i in 0..=80 {
         let f = f64::from(i) / 80.0;
@@ -62,8 +62,13 @@ impl CageJob {
         CageJob { spike, stage: Stage::Near, ground: None }
     }
 
+    fn gone(&self, o: &Obs) -> bool {
+        !o.crystals.iter().any(|c| Spike::of(c.pos) == Some(self.spike))
+    }
+
+    /// The crystal is gone and the bot is back on the ground.
     pub fn done(&self, o: &Obs) -> bool {
-        !o.crystals.iter().any(|c| c.caged && Spike::of(c.pos) == Some(self.spike))
+        self.gone(o) && self.ground.is_none_or(|g| o.feet.y <= f64::from(g) + 0.5)
     }
 
     /// Climb the tower at `col` to standing height `y`: walk to the column, then jump and place.
@@ -83,6 +88,9 @@ impl CageJob {
     pub fn step(&mut self, o: &Obs) -> EndAct {
         let s = self.spike;
         let top = s.top;
+        if self.gone(o) {
+            self.stage = Stage::Down;
+        }
         if self.ground.is_none() && matches!(self.stage, Stage::Near | Stage::Far) {
             self.ground = Some(o.feet.y.round() as i32);
         }
@@ -129,7 +137,7 @@ impl CageJob {
     }
 
     fn shoot(&self, o: &Obs) -> EndAct {
-        let (e, target) = (eye(o.feet), self.spike.crystal_pos());
+        let (e, target) = (eye(o.feet), self.spike.centre());
         let Some(speed) = arrow_speed(FULL_DRAW) else { return EndAct::Idle };
         let Some(a) = solve(e, target, Vec3::new(0.0, 0.0, 0.0), speed) else { return EndAct::Idle };
         if o.arrows <= 0 || !path_clear(o.grid, e, &a, speed) || o.feet.dist(target) < SAFE_BLAST {
@@ -142,3 +150,10 @@ impl CageJob {
     }
 }
 
+
+impl CageJob {
+    /// An open crystal no ground spot can see: only the far tower and the shot.
+    pub fn tower(spike: Spike) -> CageJob {
+        CageJob { spike, stage: Stage::Far, ground: None }
+    }
+}

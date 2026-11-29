@@ -91,3 +91,10 @@ pub struct Obs<'a> {
     /// A carved pumpkin is on the head.
     pub helmet: bool,
 }
+
+impl Crystal {
+    /// The middle of the 2x2x2 hit box (the entity position is its base).
+    pub fn centre(&self) -> Vec3 {
+        Vec3::new(self.pos.x, self.pos.y + 1.0, self.pos.z)
+    }
+}

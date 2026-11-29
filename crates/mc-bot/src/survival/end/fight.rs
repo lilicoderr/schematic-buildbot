@@ -37,6 +37,14 @@ impl Fight {
                 return Some(EndAct::Walk { to });
             }
             let act = shoot_open(o, c);
+            if act == EndAct::Idle && o.arrows > 0 {
+                if let Some(spike) = Spike::of(c.pos) {
+                    let mut job = CageJob::tower(spike);
+                    let act = job.step(o);
+                    self.cage = Some(job);
+                    return Some(act);
+                }
+            }
             self.spot = if let EndAct::Walk { to } = act { Some((c.id, to)) } else { None };
             return Some(act);
         }
