@@ -4,12 +4,13 @@
 use super::plan_cmds::{fail, flag, positionals};
 use mc_bot::plan::Plan;
 use mc_bot::survival::act::Hands;
-use mc_bot::survival::build::needs::{needs, Needs};
+use mc_bot::survival::build::needs::{needs, Needs, Shortfall};
 use mc_bot::survival::build::prepare::{prepare, Prepared};
 use mc_bot::survival::build::run::{run, Config, Report};
 use mc_bot::survival::build::state;
 use mc_bot::world::BlockPos;
 use mc_bot::{slice, tr};
+use std::path::Path;
 
 const VALUED: [&str; 5] = ["--chest", "--scaffold", "--name", "--state", "--lang"];
 
@@ -33,7 +34,7 @@ fn chests(args: &[String]) -> Vec<BlockPos> {
     values.collect()
 }
 
-fn print_needs(n: &Needs) {
+pub(super) fn print_needs(n: &Needs) {
     println!("{}", tr!("blocks to bring:", "필요한 블록:"));
     for (item, count) in &n.blocks {
         println!("  {item} x{count}");
@@ -103,48 +104,65 @@ pub fn survival_build_cmd(args: &[String]) {
     let name = flag(args, "--name").unwrap_or_else(|| "BuildBot".into());
     let file = flag(args, "--state").unwrap_or_else(|| format!("{}.survival-state", schem.name.replace(|c: char| !c.is_alphanumeric(), "_")));
     let file = std::path::PathBuf::from(file);
-    let plan_id = state::fingerprint(&plan);
-    let text = match std::fs::read_to_string(&file) {
+    let saved = read_resume(&file, state::fingerprint(&plan), state::resume);
+    let config = Config { chests: chests(args), state_file: Some(file) };
+    let forced = flag(args, "--scaffold");
+
+    let mut hands = Hands::join(addr, host, port, &name).unwrap_or_else(|e| fail(e.to_string()));
+    let code = build_phase(&mut hands, &plan, &config, forced.as_deref(), saved);
+    if code != 0 {
+        std::process::exit(code);
+    }
+}
+
+/// A resume file's contents (`None`: no file). A file of another plan ends the program.
+pub(super) fn read_resume<T>(file: &Path, plan_id: u64, parse: fn(Option<&str>, u64) -> Result<Option<T>, &'static str>) -> Option<T> {
+    let text = match std::fs::read_to_string(file) {
         Ok(t) => Some(t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => fail(format!("{}: {e}", file.display())),
     };
-    let saved = state::resume(text.as_deref(), plan_id).unwrap_or_else(|why| {
+    parse(text.as_deref(), plan_id).unwrap_or_else(|why| {
         fail(tr!(
-            "not touching the resume file {}: {}. Delete it to start over, or pass another with --state",
-            "이어짓기 파일 {} 을(를) 건드리지 않습니다: {}. 처음부터 지으려면 지우거나 --state 로 다른 파일을 지정하세요",
+            "not touching the resume file {}: {}. Delete it to start over, or pass another state file",
+            "이어짓기 파일 {} 을(를) 건드리지 않습니다: {}. 처음부터 하려면 지우거나 다른 상태 파일을 지정하세요",
             file.display(), why
         ))
-    });
-    let config = Config { chests: chests(args), state_file: Some(file.clone()) };
-    let forced = flag(args, "--scaffold");
-    let error = |e: std::io::Error| -> ! { fail(e.to_string()) };
+    })
+}
 
-    let mut hands = Hands::join(addr, host, port, &name).unwrap_or_else(|e| error(e));
+pub(super) fn print_shortfalls(list: &[Shortfall]) {
+    println!("{}", tr!("missing materials (nothing was placed):", "재료 부족 (아무것도 설치하지 않았습니다):"));
+    for s in list {
+        println!("  {}: need {}, have {}, short {}", s.item, s.need, s.have, s.need.saturating_sub(s.have));
+    }
+}
+
+/// Check, build (or resume) and report with the bot already in the world. Returns the exit
+/// code; the resume file is removed once the build has run to its end.
+pub(super) fn build_phase(hands: &mut Hands, plan: &Plan, config: &Config, forced: Option<&str>, saved: Option<state::Saved>) -> i32 {
+    let error = |e: std::io::Error| -> ! { fail(e.to_string()) };
     hands.idle(std::time::Duration::from_secs(3)).unwrap_or_else(|e| error(e));
-    let ready = match prepare(&mut hands, &plan, &config.chests, forced.as_deref(), saved).unwrap_or_else(|e| error(e)) {
+    let ready = match prepare(hands, plan, &config.chests, forced, saved).unwrap_or_else(|e| error(e)) {
         Prepared::Ready(r) => r,
         Prepared::Short(list) => {
-            println!("{}", tr!("missing materials (nothing was placed):", "재료 부족 (아무것도 설치하지 않았습니다):"));
-            for s in list {
-                println!("  {}: need {}, have {}, short {}", s.item, s.need, s.have, s.need - s.have);
-            }
-            std::process::exit(2);
+            print_shortfalls(&list);
+            return 2;
         }
     };
     let o = plan.header.origin;
     let at = ready.off.pos(BlockPos::new(o.0, o.1, o.2));
     println!("{}", tr!("building at {} {} {} (from step {}, scaffold {})", "{} {} {} 에 건축 ({}단계부터, 비계 {})", at.x, at.y, at.z, ready.from + 1, ready.scaffold));
     let started = std::time::Instant::now();
-    let report = run(&mut hands, &plan, &ready, &config, &mut |m| println!("{m}")).unwrap_or_else(|e| error(e));
-    print_report(&plan, &report);
+    let report = run(hands, plan, &ready, config, &mut |m| println!("{m}")).unwrap_or_else(|e| error(e));
+    print_report(plan, &report);
     println!("{}", tr!("elapsed {} s", "소요 {} 초", started.elapsed().as_secs()));
     if let Some(why) = &report.stopped {
         println!("{}", tr!("stopped: {} (run the same command to resume)", "중단: {} (같은 명령으로 이어서 실행)", why));
-        std::process::exit(1);
+        return 1;
     }
-    let _ = std::fs::remove_file(&file);
-    if !report.wrong.is_empty() || !report.leftover.is_empty() {
-        std::process::exit(1);
+    if let Some(file) = &config.state_file {
+        let _ = std::fs::remove_file(file);
     }
+    i32::from(!report.wrong.is_empty() || !report.leftover.is_empty())
 }

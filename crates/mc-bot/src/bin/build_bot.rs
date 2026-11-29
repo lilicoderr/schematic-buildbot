@@ -25,6 +25,8 @@ mod survival_cmd;
 mod survival_run_cmd;
 #[path = "build_bot/survival_build_cmd.rs"]
 mod survival_build_cmd;
+#[path = "build_bot/survival_pipeline_cmd.rs"]
+mod survival_pipeline_cmd;
 #[path = "build_bot/undo_cmd.rs"]
 mod undo_cmd;
 #[path = "build_bot/seed_args.rs"]

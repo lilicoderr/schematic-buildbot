@@ -39,7 +39,7 @@ impl Mock {
         self.changed.get(&p).copied().unwrap_or_else(|| (self.terrain)(p))
     }
 
-    pub(super) fn take(&mut self, item: &str, count: u32) -> Res<()> {
+    pub(crate) fn take(&mut self, item: &str, count: u32) -> Res<()> {
         if tool_of(item).is_some() {
             return soft("tools are not ingredients here");
         }
