@@ -217,7 +217,7 @@ fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
         }
         let face = archers[0].center();
         // cover if there is some, by the way that is shot at least; else close in on the nearest
-        let route = super::exposure::quiet_route(v, 12).filter(|r| r.1 + 1 < archers.len() as u32).map(|r| r.0);
+        let route = super::exposure::quiet_route(v, 9).filter(|r| r.1 + 1 < archers.len() as u32).map(|r| r.0);
         let path = route.or_else(|| approach(v, nearest_archer)).filter(|p| p.len() > 1)?;
         return Some(if active {
             Decision::Block { face, path }

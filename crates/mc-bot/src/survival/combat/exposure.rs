@@ -29,15 +29,11 @@ pub fn quiet_route(v: &View, steps: u32) -> Option<(Vec<Cell>, u32)> {
     let from = feet_cell(v.feet);
     let flood = Flood::run(v.grid, from, steps, &|c| passable(from, c, v.mobs) && !dark(v.grid, from, c));
     let seen: HashMap<Cell, u32> = flood.order.iter().map(|c| (*c, seen_by(v, *c))).collect();
-    let (cost, end) = flood
-        .order
-        .iter()
-        .copied()
-        .filter(|c| *c != from)
-        .map(|c| (route_cost(&flood.path(c), &seen) * 4 + flood.dist(c).unwrap_or(0), c))
-        .filter(|(_, c)| !is_dead_end(v.grid, *c))
-        .min_by_key(|p| p.0)?;
-    let _ = cost;
+    let mut scored: Vec<(u32, Cell)> =
+        flood.order.iter().copied().filter(|c| *c != from).map(|c| (route_cost(&flood.path(c), &seen) * 4 + flood.dist(c).unwrap_or(0), c)).collect();
+    scored.sort_by_key(|p| p.0);
+    // the dead-end check is costly: only the best few are asked
+    let end = scored.iter().take(10).map(|p| p.1).find(|c| !is_dead_end(v.grid, *c))?;
     Some((flood.path(end), seen[&end]))
 }
 
