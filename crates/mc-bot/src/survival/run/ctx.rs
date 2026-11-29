@@ -27,6 +27,8 @@ pub struct Run<B: Body> {
     pub squeeze: bool,
     /// Areas the user protected: nothing is dug or placed there.
     pub protected: Vec<Area>,
+    /// The only areas gathering may dig; `None` does not limit it (the commands always ask).
+    pub within: Option<Vec<Area>>,
     /// Where to look for wood, from the world seed the user gave: position to a place.
     pub wood_hint: Option<Hint>,
     pub log: Box<dyn FnMut(&str)>,
@@ -43,6 +45,7 @@ impl<B: Body> Run<B> {
             woods: Woods::default(),
             squeeze: false,
             protected: Vec::new(),
+            within: None,
             wood_hint: None,
             log: Box::new(|_| {}),
             deadline: None,
@@ -64,7 +67,7 @@ impl<B: Body> Run<B> {
     pub fn rules(&self) -> Rules {
         let stations = self.state.stations.values().chain(self.state.chests.iter().map(|c| &c.0));
         let own = self.state.placed.iter().chain(stations).map(|&c| at(c)).collect();
-        Rules { own, areas: self.protected.clone() }
+        Rules { own, areas: self.protected.clone(), within: self.within.clone() }
     }
 
     pub fn forget_placed(&mut self, p: BlockPos) {

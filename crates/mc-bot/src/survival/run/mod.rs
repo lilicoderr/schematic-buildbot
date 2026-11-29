@@ -24,6 +24,7 @@ mod replan;
 pub mod runner;
 pub mod safety;
 mod stations;
+mod structure;
 pub mod state;
 mod storage;
 mod task;
@@ -49,3 +50,5 @@ mod safety_tests;
 mod tests;
 #[cfg(test)]
 mod residual_tests;
+#[cfg(test)]
+mod structure_tests;

@@ -1,0 +1,116 @@
+//! Conservative guesses that a place is somebody's, for builds made of natural-looking
+//! blocks. They only ever refuse digging, and they are guesses: see the tests for the limits.
+
+use super::ground::{liquid, passable};
+use super::safety::{View, SIDES};
+use crate::world::BlockPos;
+
+/// How far (sideways, up and down) a sign of people shields the ground.
+const REACH: i32 = 6;
+const HEIGHT: i32 = 4;
+/// The largest inside of a room, per direction.
+const ROOM: i32 = 7;
+/// Cells of a room's shell that may be open (a doorway, a window).
+const HOLES: u32 = 3;
+
+/// Blocks that mean people live or farm here.
+pub fn sign_of_people(name: &str) -> bool {
+    const EXACT: [&str; 10] = [
+        "farmland", "dirt_path", "wheat", "carrots", "potatoes", "beetroots", "melon_stem", "pumpkin_stem",
+        "attached_melon_stem", "attached_pumpkin_stem",
+    ];
+    const PARTS: [&str; 4] = ["torch", "_door", "glass", "chest"];
+    EXACT.contains(&name) || name.ends_with("_bed") || PARTS.iter().any(|p| name.contains(p))
+}
+
+fn empty(view: &View, p: BlockPos) -> bool {
+    view(p).is_some_and(|n| passable(n) && !liquid(n))
+}
+
+fn shifted(p: BlockPos, x: i32, y: i32, z: i32) -> BlockPos {
+    BlockPos::new(p.x + x, p.y + y, p.z + z)
+}
+
+/// Whether `p` is part of a flat wall one block thick: a 3x3 patch of one block, open on
+/// both sides.
+fn thin_wall(view: &View, p: BlockPos) -> bool {
+    let Some(name) = view(p).filter(|n| !passable(n) && !n.ends_with("_leaves")) else { return false };
+    [(1, 0), (0, 1)].into_iter().any(|(ax, az)| {
+        let sheet = |c: BlockPos| {
+            view(c) == Some(name) && empty(view, shifted(c, az, 0, ax)) && empty(view, shifted(c, -az, 0, -ax))
+        };
+        sheet(p)
+            && (-2..=0).any(|u: i32| {
+                (-2..=0).any(|v: i32| {
+                    (0..3).all(|i| (0..3).all(|j| sheet(shifted(p, ax * (u + i), v + j, az * (u + i)))))
+                })
+            })
+    })
+}
+
+/// How many empty cells follow `c` in one direction, if something solid ends them in time.
+fn run_to_wall(view: &View, c: BlockPos, d: (i32, i32, i32)) -> Option<i32> {
+    for n in 1..=ROOM {
+        let q = shifted(c, d.0 * n, d.1 * n, d.2 * n);
+        if !empty(view, q) {
+            return view(q).map(|_| n - 1);
+        }
+    }
+    None
+}
+
+/// Whether the empty cell `c` lies in a box shaped room: all air, closed but for a few holes.
+fn room(view: &View, c: BlockPos) -> bool {
+    if !empty(view, c) {
+        return false;
+    }
+    let span = |a, b| Some((-run_to_wall(view, c, a)?, run_to_wall(view, c, b)?));
+    let (Some(x), Some(y), Some(z)) =
+        (span((-1, 0, 0), (1, 0, 0)), span((0, -1, 0), (0, 1, 0)), span((0, 0, -1), (0, 0, 1)))
+    else {
+        return false;
+    };
+    let size = |s: (i32, i32)| s.1 - s.0 + 1;
+    if size(x) < 2 || size(y) < 2 || size(z) < 2 || size(x) * size(z) < 6 || [x, y, z].into_iter().any(|s| size(s) > ROOM) {
+        return false;
+    }
+    let mut holes = 0;
+    for dx in x.0 - 1..=x.1 + 1 {
+        for dy in y.0 - 1..=y.1 + 1 {
+            for dz in z.0 - 1..=z.1 + 1 {
+                let out = [(dx, x), (dy, y), (dz, z)].iter().filter(|(d, s)| *d < s.0 || *d > s.1).count();
+                let open = empty(view, shifted(c, dx, dy, dz));
+                if out == 0 && !open {
+                    return false;
+                }
+                holes += u32::from(out == 1 && open);
+            }
+        }
+    }
+    holes <= HOLES
+}
+
+/// Why the ground at `p` looks like somebody's place; `None` if nothing says so.
+/// `own` marks the bot's own blocks, which say nothing.
+pub fn built_near(view: &View, own: &dyn Fn(BlockPos) -> bool, p: BlockPos) -> Option<&'static str> {
+    for dx in -REACH..=REACH {
+        for dy in -HEIGHT..=HEIGHT {
+            for dz in -REACH..=REACH {
+                let q = shifted(p, dx, dy, dz);
+                if view(q).is_some_and(sign_of_people) && !own(q) {
+                    return Some("signs of people nearby");
+                }
+            }
+        }
+    }
+    let around = std::iter::once(p).chain(SIDES.iter().map(|&s| p.offset(s)));
+    for q in around {
+        if !own(q) && thin_wall(view, q) {
+            return Some("a flat wall");
+        }
+        if room(view, q) {
+            return Some("a room");
+        }
+    }
+    None
+}
