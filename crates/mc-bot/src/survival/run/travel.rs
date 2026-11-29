@@ -20,7 +20,9 @@ impl<B: Body> Run<B> {
         estimate: &dyn Fn(Cell) -> u32,
         limits: Limits,
     ) -> Option<Vec<Move>> {
-        let view = |p| self.body.block(p);
+        // the world does not change during a search: every block is asked for once
+        let seen: std::cell::RefCell<HashMap<crate::world::BlockPos, Option<&'static str>>> = Default::default();
+        let view = |p| *seen.borrow_mut().entry(p).or_insert_with(|| self.body.block(p));
         find(&view, gear, self.body.feet(), goal, estimate, &HashSet::new(), limits)
     }
 
