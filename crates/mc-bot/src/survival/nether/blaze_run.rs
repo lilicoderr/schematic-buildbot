@@ -13,7 +13,7 @@ use crate::world::BlockPos;
 const MAX_TICKS: u32 = 6000;
 const SWEEP_POINTS: usize = 8;
 const SWEEP_STEP: i32 = 200;
-const SCAN: i32 = 32;
+const SCAN: i32 = 96;
 /// Ticks until a sword swing is charged again.
 const CHARGE: u32 = 13;
 
@@ -34,7 +34,7 @@ fn find_spawner<B: Body>(body: &B) -> Option<BlockPos> {
     let mut best: Option<(i32, BlockPos)> = None;
     for dx in -SCAN..=SCAN {
         for dz in -SCAN..=SCAN {
-            for dy in -8..=8 {
+            for dy in -16..=16 {
                 let p = BlockPos::new(f.0 + dx, f.1 + dy, f.2 + dz);
                 if body.block(p) == Some("spawner") && best.is_none_or(|b| dx * dx + dz * dz < b.0) {
                     best = Some((dx * dx + dz * dz, p));
@@ -91,7 +91,14 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
                 run.body.camp_move(CampMove::Strike(seen[i].id))
             }
             Act::Shoot(i) => run.body.camp_move(CampMove::Shoot(seen[i].id)),
-            Act::Eat => run.body.eat(),
+            Act::Eat => {
+                // health regrows from a full stomach too: a refused meal only means rest
+                if run.body.eat().is_err() {
+                    run.body.rest(50)
+                } else {
+                    Ok(())
+                }
+            }
             Act::Wait => run.body.rest(50),
         };
         if let Err(e) = moved {
@@ -113,8 +120,18 @@ pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32, targets: &[Target]) -> Outc
     }
     let Some(spawner) = locate(run, targets) else { return Outcome::Stuck("no fortress spawner found".into()) };
     let Some(spot) = choose_spot(&Seen(&run.body), spawner) else { return Outcome::Stuck("no safe place to stand near the spawner".into()) };
-    if let Err(e) = run.travel_to(spot.feet.x, spot.feet.z, 0) {
+    if let Err(e) = run.travel_to(spot.feet.x, spot.feet.z, 4) {
         return Outcome::Stuck(format!("cannot reach the stand: {e}"));
+    }
+    // the column alone is not enough: a fortress has floors above and below (live stage 3a left
+    // the bot on a roof 4 blocks over the stand, walled in and out of the blazes' sight)
+    let want = (spot.feet.x, spot.feet.y, spot.feet.z);
+    let level = move |c: crate::nav::Cell| c.1 == want.1 && (c.0 - want.0).abs() + (c.2 - want.2).abs() <= 2;
+    if !level(run.body.feet()) {
+        let dist = move |c: crate::nav::Cell| ((c.0 - want.0).abs() + (c.1 - want.1).abs() * 2 + (c.2 - want.2).abs()) as u32;
+        if let Err(e) = run.go(&|_, c| level(c), &|c| dist(c) * 10) {
+            return Outcome::Stuck(format!("cannot reach the stand level: {e}"));
+        }
     }
     let item = if run.body.count("netherrack") > 0 { "netherrack" } else { "cobblestone" };
     for cell in cover_cells(&Seen(&run.body), spot) {
@@ -163,6 +180,29 @@ mod tests {
         assert_eq!(run.body.count("blaze_rod"), 3);
         assert!(run.body.changed.values().filter(|b| **b == "cobblestone").count() >= 14, "the cover stands");
         assert!(run.body.camp_log.iter().all(|m| matches!(m, CampMove::Strike(_))));
+    }
+
+    #[test]
+    fn a_spawner_far_into_the_fortress_is_found_from_its_first_corner() {
+        // live stage 3a: the seed gives one fortress corner; the spawner room can be 60+ blocks away
+        fn far(p: BlockPos) -> &'static str {
+            if p == BlockPos::new(60, 64, 5) { "spawner" } else if p.y <= 63 { "netherrack" } else { "air" }
+        }
+        let mut m = Mock::new(far);
+        m.inv.items.insert("cobblestone".into(), 40);
+        m.blazes = vec![(1, 20.0)];
+        let mut run = quiet_run(m);
+        assert_eq!(blaze_rods(&mut run, 1, &[Target { x: 0, z: 0, distance: 0 }]), Outcome::Done);
+    }
+
+    #[test]
+    fn a_failed_meal_does_not_end_the_camp() {
+        // live stage 3a: health 12 with a full stomach -> eat() said "not hungry" -> Stuck
+        let mut m = mock();
+        m.health = 12.0;
+        m.blazes = Vec::new();
+        let mut run = quiet_run(m);
+        assert!(!matches!(blaze_rods(&mut run, 3, &[]), Outcome::Stuck(w) if w.contains("hungry") || w.contains("no food")));
     }
 
     #[test]

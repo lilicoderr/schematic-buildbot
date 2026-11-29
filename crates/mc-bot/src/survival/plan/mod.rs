@@ -60,11 +60,14 @@ pub fn plan_with(wanted: &BTreeMap<String, u32>, have: &Inventory, options: Opti
     let mut out = SurvivalPlan::default();
     // Materials already carried are set aside first, so making other things cannot use them up.
     let mut missing: Vec<(&str, u32)> = Vec::new();
+    // Held tools that satisfy a wanted item stay usable for making the rest (a wanted diamond
+    // pickaxe also mines the wanted obsidian).
+    let mut kept: Vec<OwnedTool> = Vec::new();
     for (item, &count) in wanted {
         let mut left = solver.take(item, count, &mut Deps::new());
         while left > 0 {
             let Some(at) = solver.tools.iter().position(|t| &t.item == item && t.made_by.is_empty()) else { break };
-            solver.tools.remove(at);
+            kept.push(solver.tools.remove(at));
             *solver.from_inventory.entry(item.clone()).or_default() += 1;
             left -= 1;
         }
@@ -77,6 +80,7 @@ pub fn plan_with(wanted: &BTreeMap<String, u32>, have: &Inventory, options: Opti
             missing.push((item, left));
         }
     }
+    solver.tools.extend(kept);
     for (item, count) in missing {
         solver.acquire(item, count, &mut Deps::new());
     }
