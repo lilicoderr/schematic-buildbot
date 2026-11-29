@@ -248,7 +248,7 @@ impl Sim {
                 if *release && self.drawn >= 20 && self.arrows > 0 {
                     let e = Vec3::new(self.feet.x, self.feet.y + 1.62, self.feet.z);
                     let id = self.tick;
-                    self.arrows_in_flight.push(Projectile { id, kind: crate::survival::combat::projectile::Kind::Arrow, pos: e, vel: launch_dir(*yaw, *pitch, 3.0) });
+                    self.arrows_in_flight.push(Projectile { id, kind: crate::survival::combat::projectile::Kind::Arrow, pos: e, vel: launch_dir(*yaw, *pitch, crate::survival::combat::ranged::arrow_speed(20).unwrap_or(3.0)) });
                     self.arrows -= 1;
                     self.drawn = 0;
                 } else {
@@ -298,24 +298,30 @@ impl Sim {
     fn arrows_step(&mut self) {
         let mut keep = Vec::new();
         let flying = std::mem::take(&mut self.arrows_in_flight);
-        for mut a in flying {
-            a.pos = Vec3::new(a.pos.x + a.vel.x, a.pos.y + a.vel.y, a.pos.z + a.vel.z);
-            a.vel = Vec3::new(a.vel.x * DRAG, a.vel.y * DRAG - GRAVITY, a.vel.z * DRAG);
-            if self.solid(cell(a.pos)) || a.pos.y < -10.0 {
-                continue;
-            }
-            if let Some(i) = self.crystals.iter().position(|c| c.centre().dist(a.pos) < 1.3) {
-                let c = self.crystals.remove(i);
-                self.explode(c.centre());
-                continue;
-            }
-            if let Some(d) = self.dragon() {
-                if d.head.dist(a.pos) < 1.5 && self.dragon_immune == 0 {
-                    self.dragon_hp -= 9.0;
-                    self.dragon_immune = 10;
-                    continue;
+        'arrow: for mut a in flying {
+            let (v0, p0) = (a.vel, a.pos);
+            // in quarter-tick sub steps so a fast arrow cannot skip over a hit box
+            for i in 1..=12 {
+                let f = f64::from(i) / 12.0;
+                let p = Vec3::new(p0.x + v0.x * f, p0.y + v0.y * f, p0.z + v0.z * f);
+                if self.solid(cell(p)) || p.y < -10.0 {
+                    continue 'arrow;
+                }
+                if let Some(i) = self.crystals.iter().position(|c| c.centre().dist(p) < 1.3) {
+                    let c = self.crystals.remove(i);
+                    self.explode(c.centre());
+                    continue 'arrow;
+                }
+                if let Some(d) = self.dragon() {
+                    if d.head.dist(p) < 2.5 && self.dragon_immune == 0 {
+                        self.dragon_hp -= 9.0;
+                        self.dragon_immune = 10;
+                        continue 'arrow;
+                    }
                 }
             }
+            a.pos = Vec3::new(p0.x + v0.x, p0.y + v0.y, p0.z + v0.z);
+            a.vel = Vec3::new(v0.x * DRAG, v0.y * DRAG - GRAVITY, v0.z * DRAG);
             keep.push(a);
         }
         self.arrows_in_flight = keep;
