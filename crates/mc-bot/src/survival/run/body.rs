@@ -91,6 +91,10 @@ pub trait Body {
     fn health(&self) -> f32 {
         20.0
     }
+    /// The stronghold actions (eyes of ender, digging in, the portal) when the body has them.
+    fn strong(&mut self) -> Option<&mut dyn crate::survival::stronghold::body::StrongBody> {
+        None
+    }
     /// Hostile mobs known within `radius` blocks of `at`.
     fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
         0

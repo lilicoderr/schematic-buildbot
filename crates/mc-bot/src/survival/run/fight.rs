@@ -108,6 +108,7 @@ impl Body for Fighter {
     fn deposit(&mut self, chest: BlockPos, items: &[(String, u32)]) -> Res<Vec<(String, u32)>> { self.hands.deposit(chest, items) }
     fn withdraw(&mut self, chest: BlockPos, item: &str, count: u32) -> Res<u32> { self.hands.withdraw(chest, item, count) }
     fn eat(&mut self) -> Res<()> { Body::eat(&mut self.hands) }
+    fn strong(&mut self) -> Option<&mut dyn crate::survival::stronghold::body::StrongBody> { Some(&mut self.hands) }
     fn respawn(&mut self) -> Res<()> {
         self.hands.respawn()?;
         self.tracker.forget_all();
