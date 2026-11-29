@@ -84,7 +84,7 @@ pub fn check_step(v: &dyn View, feet: BlockPos, dir: Dir, drop: i32) -> Verdict 
         None => Verdict::Hazard("chunk not loaded"),
         Some(n) if is_fluid(n) => Verdict::Hazard("fluid below"),
         Some(n) if is_air(n) || crate::survival::act::terrain::is_passable(n) => Verdict::Hazard("no floor"),
-        Some(n) if n == "bedrock" => Verdict::Hazard("bedrock below"),
+        Some("bedrock") => Verdict::Hazard("bedrock below"),
         Some(_) => Verdict::Clear(dig),
     }
 }

@@ -31,7 +31,7 @@ pub fn throw_from_samples(samples: &[Vec3]) -> Option<Throw> {
     let (a, b) = (samples.first()?, samples.last()?);
     let (dx, dz) = (b.x - a.x, b.z - a.z);
     let len = dx.hypot(dz);
-    (len >= MIN_TRAVEL).then(|| Throw { from: (a.x, a.z), dir: (dx / len, dz / len) })
+    (len >= MIN_TRAVEL).then_some(Throw { from: (a.x, a.z), dir: (dx / len, dz / len) })
 }
 
 fn cross(a: P, b: P) -> f64 {
@@ -47,7 +47,7 @@ pub fn intersect(a: &Throw, b: &Throw) -> Option<P> {
     let w = (b.from.0 - a.from.0, b.from.1 - a.from.1);
     let t = cross(w, b.dir) / det;
     let s = cross(w, a.dir) / det;
-    (t > 0.0 && s > 0.0).then(|| (a.from.0 + a.dir.0 * t, a.from.1 + a.dir.1 * t))
+    (t > 0.0 && s > 0.0).then_some((a.from.0 + a.dir.0 * t, a.from.1 + a.dir.1 * t))
 }
 
 /// Distance of `p` from the line of `t` and how far along the throw it lies.
