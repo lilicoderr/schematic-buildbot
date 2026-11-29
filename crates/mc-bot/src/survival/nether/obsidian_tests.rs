@@ -95,7 +95,7 @@ fn flint_needs_iron_and_about_ten_gravel_without_stock() {
     assert_eq!(fire_needs(0, 0, 0), FireNeeds { iron_ingots: 1, flint: 1, gravel: 10 });
     assert_eq!(fire_needs(1, 1, 0), FireNeeds { iron_ingots: 0, flint: 0, gravel: 0 });
     assert_eq!(fire_needs(1, 0, 4).gravel, 6);
-    assert_eq!(fire_needs(0, 0, 0).gravel_is_cheap(), true);
+    assert!(fire_needs(0, 0, 0).gravel_is_cheap());
 }
 
 fn ctx() -> ObsidianCtx {
@@ -129,8 +129,8 @@ fn the_wanted_list_follows_the_route() {
     let mine = wanted_for(Route::MineExisting);
     assert_eq!(mine.get("diamond_pickaxe"), Some(&1));
     let cast = wanted_for(Route::CastFrame);
-    assert!(cast.get("diamond_pickaxe").is_none());
+    assert!(!cast.contains_key("diamond_pickaxe"));
     assert_eq!(cast.get("flint_and_steel"), Some(&1));
-    assert!(cast.get("water_bucket").is_some() && cast.get("bucket").is_some());
+    assert!(cast.contains_key("water_bucket") && cast.contains_key("bucket"));
     assert_eq!(wanted_for(Route::Carry).get("obsidian"), Some(&10));
 }
