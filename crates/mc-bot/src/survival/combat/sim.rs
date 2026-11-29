@@ -89,7 +89,7 @@ impl Sim {
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
             let me = Strength { health: self.health as f32, ..self.me };
             let counted = Counted(&self.grid, Default::default());
-            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: false, blocks: 32 };
+            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, spare: true, has_food: false, blocks: 32 };
             let mut decision = decide(&view, &mut memory);
             worst = worst.max(counted.1.get());
             if eating > 0 {

@@ -15,7 +15,7 @@ fn zombie(id: i32, x: f64, z: f64) -> Hostile {
 }
 
 fn view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile], feet: Vec3) -> View<'a> {
-    View { grid, feet, mobs, bystanders: &[], me: STONE, since_swing: 0, charge: 13, sweeping: true, has_food: false, blocks: 32 }
+    View { grid, feet, mobs, bystanders: &[], me: STONE, since_swing: 0, charge: 13, sweeping: true, spare: true, has_food: false, blocks: 32 }
 }
 
 #[test]
@@ -45,6 +45,19 @@ fn the_bot_leaves_an_edge_before_a_mob_reaches_it() {
     // nothing near enough to push: no reason to move
     let far = [zombie(1, 12.5, 0.5)];
     assert!(!matches!(decide(&view(&g, &far, feet), &mut Memory::default()), Decision::Move { why: Why::Edge, .. }));
+}
+
+#[test]
+fn beside_a_player_the_strike_is_asked_for_only_with_a_weapon_that_does_not_sweep_at_hand() {
+    let g = TestGrid::flat(64);
+    let mobs = [zombie(1, 2.8, 0.5)];
+    let player = [Vec3::new(2.8, 64.0, 1.9)];
+    let mut v = view(&g, &mobs, Vec3::new(0.5, 64.0, 0.5));
+    (v.since_swing, v.bystanders) = (20, &player);
+    // the hands answer this strike by taking the axe: `Fighter::strike` checks the sweep again
+    assert!(matches!(decide(&v, &mut Memory::default()), Decision::Strike { id: 1, .. }));
+    v.spare = false;
+    assert!(!matches!(decide(&v, &mut Memory::default()), Decision::Strike { .. }));
 }
 
 #[test]

@@ -44,11 +44,14 @@ fn strike(v: &View, targets: &[&Hostile]) -> Option<Decision> {
     if !v.charged() {
         return None;
     }
-    let hittable: Vec<(&Hostile, crate::world::Vec3)> = targets
-        .iter()
-        .filter(|m| !v.sweeping || sweep_safe(m.pos, v.bystanders))
-        .filter_map(|m| hit_point(v.grid, v.feet, m).map(|aim| (*m, aim)))
-        .collect();
+    let safe = |m: &Hostile| !v.sweeping || sweep_safe(m.pos, v.bystanders);
+    let mut hittable: Vec<(&Hostile, crate::world::Vec3)> =
+        targets.iter().filter_map(|m| hit_point(v.grid, v.feet, m).map(|aim| (*m, aim))).collect();
+    // with only mobs beside a bystander in reach, asking to strike one makes the hands change to
+    // the weapon that does not sweep (the sword is never swung there)
+    if hittable.iter().any(|h| safe(h.0)) || !v.spare {
+        hittable.retain(|h| safe(h.0));
+    }
     let kind = hittable.first()?.0.kind();
     let (m, aim) = hittable.into_iter().filter(|h| h.0.kind() == kind).min_by(|a, b| a.0.health.total_cmp(&b.0.health))?;
     // a sprinting hit throws a creeper back out of its swelling range

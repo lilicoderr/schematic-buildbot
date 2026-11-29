@@ -18,6 +18,8 @@ pub struct View<'a> {
     pub charge: i32,
     /// The held weapon sweeps (a sword).
     pub sweeping: bool,
+    /// A weapon that does not sweep is carried too.
+    pub spare: bool,
     pub has_food: bool,
     /// Blocks in the inventory that can be placed.
     pub blocks: i32,

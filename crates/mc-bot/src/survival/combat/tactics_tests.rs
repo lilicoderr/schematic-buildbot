@@ -14,7 +14,7 @@ fn mob(id: i32, type_id: i32, x: f64, z: f64) -> Hostile {
 fn view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile], charged: bool) -> View<'a> {
     let feet = Vec3::new(0.5, 64.0, 0.5);
     let since_swing = if charged { 20 } else { 0 };
-    View { grid, feet, mobs, bystanders: &[], me: IRON, since_swing, charge: 13, sweeping: true, has_food: true, blocks: 32 }
+    View { grid, feet, mobs, bystanders: &[], me: IRON, since_swing, charge: 13, sweeping: true, spare: true, has_food: true, blocks: 32 }
 }
 
 #[test]
@@ -26,6 +26,7 @@ fn a_player_is_never_targeted() {
     let player = [Vec3::new(2.8, 64.0, 1.9)];
     let mut v = view(&g, &mobs, true);
     v.bystanders = &player;
+    v.spare = false;
     assert!(!matches!(decide(&v, &mut Memory::default()), Decision::Strike { .. }));
     v.bystanders = &[];
     assert!(matches!(decide(&v, &mut Memory::default()), Decision::Strike { id: 1, .. }));

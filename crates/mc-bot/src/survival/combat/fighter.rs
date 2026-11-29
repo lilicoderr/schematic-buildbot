@@ -2,7 +2,7 @@
 
 use super::body::Body;
 use super::deadend::is_dead_end;
-use super::gear::{charge_ticks, weapon_stats};
+use super::gear::{best_weapon, charge_ticks, weapon_stats};
 use super::world_grid::WorldGrid;
 use super::kit;
 use super::tactics::{decide, ENGAGE};
@@ -100,6 +100,7 @@ impl Fighter {
             since_swing: self.since_swing,
             charge: charge_ticks(weapon),
             sweeping: weapon.is_some_and(|w| w.ends_with("_sword")),
+            spare: best_weapon(&kit::carried(h), false).is_some(),
             has_food: h.food_available().is_some(),
             blocks: kit::blocks(h),
         };
