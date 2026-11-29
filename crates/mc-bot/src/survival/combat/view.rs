@@ -98,6 +98,8 @@ pub struct Memory {
     /// Decisions since the spot was last chosen.
     pub spot_age: u32,
     pub fleeing: bool,
+    /// Progress watch of the retreat (breakout.rs): no progress means fighting.
+    pub flee_stall: super::breakout::Stall,
     /// Decisions spent breaking archers' sight since the last swing.
     pub cover_ticks: u32,
     /// Decisions spent getting out of a ring since the last swing.

@@ -94,6 +94,9 @@ pub fn step(v: &View, dir: &mut Option<usize>) -> Option<Decision> {
     let pick = dir.and_then(|k| options.iter().find(|o| o.0 == k)).filter(|o| o.2 <= best.2 + STICK).unwrap_or(best);
     *dir = Some(pick.0);
     let path = pick.1.clone();
+    if let Some(d) = adjacent_strike(v, path.clone()) {
+        return Some(d);
+    }
     // one mob in the way: a sprinting swing throws it back, and the walk goes on in the same tick
     let blocker = v.mobs.iter().filter(|m| melee(m)).find(|m| path.iter().skip(1).take(2).any(|c| cell_feet(*c).horiz_dist(m.pos) < 1.0));
     if let Some(m) = blocker {
@@ -104,4 +107,112 @@ pub fn step(v: &View, dir: &mut Option<usize>) -> Option<Decision> {
         }
     }
     Some(Decision::Move { path, face: None, sprint: true, why: Why::Flee })
+}
+
+/// Ticks of movement watched for a stall, and ticks spent fighting after one.
+pub const WINDOW: usize = 24;
+pub const FIGHT: u32 = 30;
+/// A window of cells that stays within this many blocks of the current one is no progress.
+const NO_PROGRESS: f64 = 2.5;
+
+/// A melee mob in reach that the charged weapon can hit now: swing first, the walk goes on in
+/// the same tick (never turn the back on an adjacent mob with a ready weapon).
+pub fn adjacent_strike(v: &View, path: Vec<Cell>) -> Option<Decision> {
+    if !v.charged() || v.bow.in_hand {
+        return None;
+    }
+    let m = v.mobs.iter().filter(|m| melee(m) && m.in_melee_of(v.feet, 0.0)).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))?;
+    let aim = hit_point(v.grid, v.feet, m)?;
+    Some(Decision::Strike { id: m.id(), aim, sprint: true, path })
+}
+
+/// Stand and fight the nearest melee mob: swing when charged, else shield, else hold.
+pub fn stand(v: &View) -> Option<Decision> {
+    let m = v.mobs.iter().filter(|m| melee(m)).min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))?;
+    if let Some(d) = adjacent_strike(v, Vec::new()) {
+        return Some(d);
+    }
+    if v.me.shield {
+        return Some(Decision::Block { face: m.center(), path: Vec::new() });
+    }
+    Some(Decision::Hold { face: m.center() })
+}
+
+/// Progress watch for a retreat: when the bot stays within a cell or two for a whole window
+/// (ping-pong between two cells, a blocked way), it fights the adjacent mob for a while.
+#[derive(Debug, Default, Clone)]
+pub struct Stall {
+    hist: Vec<Cell>,
+    fight: u32,
+}
+
+impl Stall {
+    pub fn reset(&mut self) {
+        self.hist.clear();
+        self.fight = 0;
+    }
+
+    /// `Some` while the bot is to stand and fight instead of moving on.
+    pub fn check(&mut self, v: &View) -> Option<Decision> {
+        if self.fight > 0 {
+            self.fight -= 1;
+            return stand(v);
+        }
+        let c = feet_cell(v.feet);
+        self.hist.push(c);
+        if self.hist.len() > WINDOW {
+            self.hist.remove(0);
+        }
+        if self.hist.len() == WINDOW && self.hist.iter().all(|h| cell_feet(*h).horiz_dist(cell_feet(c)) < NO_PROGRESS) {
+            self.hist.clear();
+            self.fight = FIGHT;
+            return stand(v);
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod stall_tests {
+    use super::*;
+    use crate::survival::combat::grid::TestGrid;
+    use crate::survival::combat::threat::Strength;
+    use crate::world::Vec3;
+
+    const IRON: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 20.0, food: 20 };
+
+    fn view<'a>(g: &'a TestGrid, mobs: &'a [Hostile], x: f64, charged: bool) -> View<'a> {
+        View { grid: g, feet: Vec3::new(x, 64.0, 0.5), mobs, bystanders: &[], projectiles: &[], me: IRON, since_swing: if charged { 20 } else { 0 }, charge: 13, sweeping: true, has_food: false, blocks: 0, bow: Default::default(), wear: Default::default(), eating: 0 }
+    }
+
+    #[test]
+    fn a_charged_weapon_strikes_the_adjacent_mob_before_walking_away() {
+        let g = TestGrid::flat(64);
+        let mobs = [Hostile::new(1, 124, Vec3::new(1.5, 64.0, 0.5)).unwrap()];
+        let path = vec![(0, 64, 0), (-1, 64, 0)];
+        assert!(matches!(adjacent_strike(&view(&g, &mobs, 0.5, true), path.clone()), Some(Decision::Strike { id: 1, .. })));
+        assert!(adjacent_strike(&view(&g, &mobs, 0.5, false), path).is_none());
+    }
+
+    #[test]
+    fn pacing_between_two_cells_ends_in_a_fight() {
+        let g = TestGrid::flat(64);
+        let mobs = [Hostile::new(1, 124, Vec3::new(1.5, 64.0, 0.5)).unwrap()];
+        let mut st = Stall::default();
+        for i in 0..WINDOW - 1 {
+            assert!(st.check(&view(&g, &mobs, if i % 2 == 0 { 0.5 } else { -0.5 }, false)).is_none(), "tick {i}");
+        }
+        assert!(st.check(&view(&g, &mobs, 0.5, true)).is_some_and(|d| matches!(d, Decision::Strike { id: 1, .. })));
+        assert!(st.check(&view(&g, &mobs, 0.5, false)).is_some(), "the fight lasts");
+    }
+
+    #[test]
+    fn real_progress_never_counts_as_a_stall() {
+        let g = TestGrid::flat(64);
+        let mobs = [Hostile::new(1, 124, Vec3::new(1.5, 64.0, 0.5)).unwrap()];
+        let mut st = Stall::default();
+        for i in 0..WINDOW * 2 {
+            assert!(st.check(&view(&g, &mobs, -0.5 - i as f64 * 0.4, false)).is_none());
+        }
+    }
 }
