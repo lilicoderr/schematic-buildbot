@@ -8,17 +8,22 @@
 
 pub mod alloc;
 pub mod board;
+pub mod cli;
 pub mod coop;
 pub mod coord;
+pub mod hook;
 pub mod danger;
 pub mod ledger;
 pub mod msg;
 pub mod remote;
+pub mod runner;
 pub mod split;
 pub mod tcp;
 pub mod transport;
 pub mod view;
 
+#[cfg(test)]
+mod live_tests;
 #[cfg(test)]
 mod sim_tests;
 #[cfg(test)]
