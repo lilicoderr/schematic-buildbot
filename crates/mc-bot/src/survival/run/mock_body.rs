@@ -150,6 +150,25 @@ impl Body for Mock {
         self.hunger = (self.hunger + 6).min(20);
         Ok(())
     }
+    fn blazes(&self) -> Vec<super::body::BlazeSeen> {
+        self.blazes.iter().map(|b| super::body::BlazeSeen { id: b.0, distance: 2.5, sees_me: true, volley: false }).collect()
+    }
+    fn place_at(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        self.put(item, p)
+    }
+    fn camp_move(&mut self, m: super::body::CampMove) -> Res<()> {
+        self.camp_log.push(m);
+        if let super::body::CampMove::Strike(id) = m {
+            if let Some(b) = self.blazes.iter_mut().find(|b| b.0 == id) {
+                b.1 -= 6.0;
+            }
+            if self.blazes.iter().any(|b| b.1 <= 0.0) {
+                self.blazes.retain(|b| b.1 > 0.0);
+                *self.inv.items.entry("blaze_rod".into()).or_insert(0) += 1;
+            }
+        }
+        Ok(())
+    }
     fn health(&self) -> f32 {
         self.health
     }

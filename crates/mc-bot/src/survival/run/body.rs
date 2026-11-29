@@ -142,6 +142,21 @@ pub trait Body {
     fn wall_off(&mut self, _toward: Cell) -> Res<()> {
         soft("this body cannot wall itself off")
     }
+    /// Blazes in sight (fortress camp), with what the camp decision needs of each.
+    fn blazes(&self) -> Vec<BlazeSeen> {
+        Vec::new()
+    }
+    /// Put `item` into the open cell `p` (a camp wall); the cell must be in reach.
+    fn place_at(&mut self, _item: &str, _p: BlockPos) -> Res<()> {
+        soft("this body cannot place blocks at a cell")
+    }
+    /// One tick of the camp fight: shield up toward a blaze, sword it, shoot it, leave fire.
+    fn camp_move(&mut self, _m: CampMove) -> Res<()> {
+        soft("this body cannot fight a blaze camp")
+    }
+    fn on_fire(&self) -> bool {
+        false
+    }
     /// Let time pass while answering the server.
     fn rest(&mut self, millis: u64) -> Res<()>;
 
@@ -165,4 +180,21 @@ pub struct Animal {
     pub named: bool,
     /// Not sheared or dyed (matters for sheep and `white_wool`; true for the others).
     pub white: bool,
+}
+
+/// A blaze in sight: `volley` is true from just before its fireballs leave until they landed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BlazeSeen {
+    pub id: i32,
+    pub distance: f64,
+    pub sees_me: bool,
+    pub volley: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CampMove {
+    Shield(i32),
+    Strike(i32),
+    Shoot(i32),
+    StepOutOfFire,
 }

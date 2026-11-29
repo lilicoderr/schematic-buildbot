@@ -31,8 +31,8 @@ pub fn nether_ready<B: Body>(_run: &mut Run<B>) -> Outcome {
 }
 
 /// Stage 3: `n` blaze rods in the inventory. Owner: `nether/fortress.rs` and `nether/blaze.rs`.
-pub fn blaze_rods<B: Body>(_run: &mut Run<B>, _n: u32) -> Outcome {
-    pending("BlazeRods", "nether/fortress.rs, nether/blaze.rs")
+pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
+    crate::survival::nether::blaze_run::blaze_rods(run, n, &[])
 }
 
 /// Stage 3: `n` ender pearls (piglin bartering first, endermen as backup).
