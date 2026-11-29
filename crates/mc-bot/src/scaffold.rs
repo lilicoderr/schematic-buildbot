@@ -91,22 +91,20 @@ pub struct Site {
     /// Ways down to the ground found so far.
     way: WayHome,
     pub timing: Timing,
-    /// Survival: scaffold is only broken from where a face of it is in sight.
-    pub sighted: bool,
 }
 
 fn pos(c: Cell) -> BlockPos {
     BlockPos::new(c.0, c.1, c.2)
 }
 
-/// Whether the sight rule (if it applies) lets a player in `g` break `c`.
-fn shows(terrain: &Terrain, sighted: bool, g: Cell, c: Cell) -> bool {
-    !sighted || crate::sight::in_sight(&|p| terrain.solid((p.x, p.y, p.z)), g, pos(c))
+/// Whether a player in `g` has a face of `c` in sight: nothing else is ever broken.
+fn shows(terrain: &Terrain, g: Cell, c: Cell) -> bool {
+    crate::sight::in_sight(&|p| terrain.solid((p.x, p.y, p.z)), g, pos(c))
 }
 
 impl Site {
     pub fn new(terrain: Terrain) -> Self {
-        Site { terrain, scaffold: HashSet::new(), spent: None, removed: HashSet::new(), way: WayHome::default(), timing: Timing::default(), sighted: false }
+        Site { terrain, scaffold: HashSet::new(), spent: None, removed: HashSet::new(), way: WayHome::default(), timing: Timing::default() }
     }
 
     /// A temporary block placed by the caller that stays for cleanup.
@@ -287,6 +285,24 @@ impl Site {
         Ok(())
     }
 
+    /// Move until `target` (any block) is in reach and in sight; false if no way leads there.
+    pub fn approach_sight(&mut self, bot: &mut impl Mover, target: BlockPos) -> io::Result<bool> {
+        let c = (target.x, target.y, target.z);
+        let over = |g: Cell| g.0 == c.0 && g.2 == c.2 && g.1 > c.1;
+        for _ in 0..4 {
+            let here = feet_cell(bot.feet());
+            if !over(here) && !blocks_cell(here, target) && shows(&self.terrain, here, c) {
+                return Ok(true);
+            }
+            let avoid = self.terrain.avoid.clone();
+            let goal = |g: Cell| !over(g) && !blocks_cell(g, target) && !avoid.contains(&g) && shows(&self.terrain, g, c);
+            let query = Query { terrain: &self.terrain, scaffold: &self.scaffold, keep_free: &[c], spent: self.spent.as_ref(), max_nodes: SEARCH_NODES };
+            let Some(acts) = query.search(here, target, &goal) else { break };
+            self.perform(bot, &acts)?;
+        }
+        Ok(false)
+    }
+
     /// Break one specific scaffold block, moving to a spot that reaches it if needed.
     fn clear_one(&mut self, bot: &mut impl Mover, c: Cell) -> io::Result<bool> {
         for _ in 0..4 {
@@ -303,7 +319,7 @@ impl Site {
                 }
             }
             let over = |g: Cell| g.0 == c.0 && g.2 == c.2 && g.1 > c.1;
-            if !over(here) && eye_to_box(bot.feet(), pos(c)) <= CLICK_REACH && shows(&self.terrain, self.sighted, here, c) {
+            if !over(here) && eye_to_box(bot.feet(), pos(c)) <= CLICK_REACH && shows(&self.terrain, here, c) {
                 if self.safe_without(here, c) {
                     self.remove(bot, c)?;
                     return Ok(true);
@@ -316,7 +332,7 @@ impl Site {
                 self.perform(bot, &acts)?;
                 continue;
             }
-            let goal = |g: Cell| eye_to_box(cell_feet(g), pos(c)) <= CLICK_REACH && !over(g) && shows(&self.terrain, self.sighted, g, c);
+            let goal = |g: Cell| eye_to_box(cell_feet(g), pos(c)) <= CLICK_REACH && !over(g) && shows(&self.terrain, g, c);
             let query = Query { terrain: &self.terrain, scaffold: &self.scaffold, keep_free: &[], spent: self.spent.as_ref(), max_nodes: SEARCH_NODES };
             let Some(acts) = query.search(here, pos(c), &goal) else { return Ok(false) };
             self.perform(bot, &acts)?;

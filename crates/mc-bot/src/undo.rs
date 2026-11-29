@@ -16,7 +16,7 @@ use crate::scaffold::Site;
 use crate::sim::{self, World};
 use crate::slice::Recorder;
 use crate::sim_rules::{needs_support, second_half};
-use crate::world::{eye_to_box, within_reach, BlockPos, CLICK_REACH};
+use crate::world::{eye_to_box, BlockPos, CLICK_REACH};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Blocks ahead the navigator may pick a standing place for.
@@ -153,10 +153,11 @@ pub fn plan(header: &Header, targets: &HashMap<Cell, String>, foreign: &HashMap<
         // never stand on the block about to go
         site.terrain.avoid.insert((c.0, c.1 + 1, c.2));
         site.approach(&mut rec, &ahead).map_err(|e| e.to_string())?;
+        let seen = site.approach_sight(&mut rec, p).map_err(|e| e.to_string())?;
         site.terrain.avoid.clear();
         let here = feet_cell(rec.feet);
         let over = here.0 == c.0 && here.2 == c.2 && here.1 > c.1;
-        if !within_reach(rec.feet, p) || blocks_cell(here, p) || over || eye_to_box(rec.feet, p) > CLICK_REACH {
+        if !seen || blocks_cell(here, p) || over || eye_to_box(rec.feet, p) > CLICK_REACH {
             unreachable.push(c);
             continue;
         }
@@ -181,6 +182,7 @@ pub fn check(plan: &Plan, d: &Demolition) -> Result<(), String> {
     let mut w = World::new(plan.header.origin.1, plan.header.start);
     w.blocks = d.blocks.clone();
     w.demolish = d.targets.clone();
+    w.sighted = true;
     for (i, st) in plan.steps.iter().enumerate() {
         sim::apply(&mut w, st).map_err(|m| format!("the undo plan is illegal at step {}: {st}: {m}", i + 1))?;
     }

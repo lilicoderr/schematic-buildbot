@@ -131,27 +131,16 @@ pub fn slice(schem: &Schematic, origin: (i32, i32, i32), protocol: i32) -> Resul
 /// down, nowhere to stand) or leaves blocks out, the structure is planned again with
 /// [`Order::LAYERED`] and the better result is kept.
 pub fn slice_with(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, budget: &mut Budget) -> Result<Plan, String> {
-    slice_best(schem, origin, protocol, budget, &Setup::default())
-}
-
-/// A plan for survival: every `BREAK` has a face in sight from the cell the plan stands in at
-/// that step, and the simulator holds the plan to that ([`sim::SIGHT_STAT`]).
-pub fn slice_survival(schem: &Schematic, origin: (i32, i32, i32), protocol: i32) -> Result<Plan, String> {
-    let mut budget = Budget::new(std::time::Duration::from_secs(3600), usize::MAX);
-    slice_best(schem, origin, protocol, &mut budget, &Setup { sighted: true, ..Setup::default() })
-}
-
-fn slice_best(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, budget: &mut Budget, setup: &Setup) -> Result<Plan, String> {
     TIMES.with(|t| t.set(Times::default()));
     let missing = |p: &Plan| p.header.unreachable.len();
-    let banded = slice_setup(schem, origin, protocol, budget, Order::BANDED, setup);
+    let banded = slice_ordered(schem, origin, protocol, budget, Order::BANDED);
     if banded.as_ref().is_ok_and(|p| missing(p) == 0) {
         return banded;
     }
     if let Err(e) = &banded {
         eprintln!("  banded build order failed ({e}); planning layer by layer");
     }
-    match (banded, slice_setup(schem, origin, protocol, budget, Order::LAYERED, setup)) {
+    match (banded, slice_ordered(schem, origin, protocol, budget, Order::LAYERED)) {
         (Ok(a), Ok(b)) => Ok(if missing(&b) < missing(&a) { b } else { a }),
         (Ok(a), Err(_)) => Ok(a),
         (Err(_), Ok(b)) => Ok(b),
@@ -169,8 +158,6 @@ pub struct Setup {
     pub fence: crate::territory::Fence,
     /// Blocks other bots have finished before this plan starts.
     pub prebuilt: Vec<(BlockPos, String)>,
-    /// Survival: nothing is broken that cannot be seen ([`slice_survival`]).
-    pub sighted: bool,
 }
 
 /// [`slice_with`] for one build order only.
@@ -203,7 +190,6 @@ pub fn slice_setup(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, bu
     let mut stalled = 0usize;
 
     site.terrain.fence = fence;
-    site.sighted = setup.sighted;
     for (p, state) in &setup.prebuilt {
         let (name, props) = crate::schematic::split_state(state);
         let standable = crate::nav::is_standable_surface(&name, props.get("type").map(String::as_str));
@@ -446,14 +432,14 @@ pub fn slice_setup(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, bu
             continue;
         }
         rec.steps.push(Step::Place { pos: world, state: state.clone(), yaw: pl.yaw, clicks: click_steps(&pl) });
-        // the temporary blocks come down again, from here; in survival only what is in sight
-        // from here. The others stay up as scaffold until cleanup can see them.
+        // the temporary blocks come down again, from here, as far as they are in sight from
+        // here. The others stay up as scaffold until cleanup can see them.
         let other = crate::sim_rules::second_half(&b.name, &b.props, world);
         let covers = crate::sight::blocks_view(&state);
         let mut standing: HashSet<BlockPos> = chain.iter().map(|l| l.pos).collect();
         for l in chain.iter().rev() {
             let solid = |p: BlockPos| (covers && (p == world || other == Some(p))) || standing.contains(&p) || site.terrain.solid((p.x, p.y, p.z));
-            if setup.sighted && !crate::sight::in_sight(&solid, feet_cell(rec.feet), l.pos) {
+            if !crate::sight::in_sight(&solid, feet_cell(rec.feet), l.pos) {
                 continue;
             }
             standing.remove(&l.pos);
@@ -524,9 +510,6 @@ pub fn slice_setup(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, bu
     plan.header.stats.push(("state_neighbour_derived".into(), crate::slice_stats::neighbour_derived(schem).to_string()));
     crate::slice_stats::fill_mismatches(&mut plan);
     plan.header.stats.extend(fallbacks.into_iter().map(|f| ("fallback_block".to_string(), f)));
-    if setup.sighted {
-        plan.header.stats.push((sim::SIGHT_STAT.into(), "every_break".into()));
-    }
     let t_sim = std::time::Instant::now();
     let mut whole = schem.clone();
     whole.blocks.extend(setup.prebuilt.iter().map(|(p, s)| {

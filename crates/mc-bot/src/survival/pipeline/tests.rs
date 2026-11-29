@@ -46,7 +46,7 @@ fn tower() -> Plan {
     for y in 0..9 {
         text += &format!("layer {y}\n{}", if y == 8 { ring.replace('C', "P") } else { ring.to_string() });
     }
-    crate::slice::slice_survival(&Schematic::parse(&text).unwrap(), (0, 64, 0), 767).unwrap()
+    crate::slice::slice(&Schematic::parse(&text).unwrap(), (0, 64, 0), 767).unwrap()
 }
 
 fn known(item: &str) -> bool {
@@ -155,7 +155,7 @@ fn materials_in_a_far_chest_are_hauled_in_trips_to_a_chest_by_the_site() {
 fn unobtainable_materials_are_refused_before_anything_is_dug() {
     let _bound = watchdog(60);
     let schem = Schematic::parse("palette W white_wool\nlayer 0\nWW\n").unwrap();
-    let plan = crate::slice::slice_survival(&schem, (0, 64, 0), 767).unwrap();
+    let plan = crate::slice::slice(&schem, (0, 64, 0), 767).unwrap();
     let job = Job::new(&plan, SITE, "dirt", &known).unwrap();
     let mut run = runner(Mock::new(woods));
     let Provision::Refused(why) = run.provision(&job) else { panic!("not refused") };

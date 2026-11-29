@@ -4,8 +4,11 @@
 use mc_bot::plan::{ClickStep, Plan, Step};
 use mc_bot::schematic::Schematic;
 use mc_bot::sim::{self, World};
+use mc_bot::world::Face;
 use mc_bot::{guard::Budget, sight, slice, watchdog::watchdog};
 use std::time::{Duration, Instant};
+
+const SIDES: [Face; 6] = [Face::Down, Face::Up, Face::North, Face::South, Face::West, Face::East];
 
 #[derive(Debug, Default)]
 struct Seen {
@@ -15,6 +18,10 @@ struct Seen {
     unseen_places: usize,
     /// Of those: clicks whose clicked cell holds nothing yet (not even the ground).
     air_places: usize,
+    /// Of the unseen ones: some other neighbour shows a face towards the block from this very
+    /// spot. An upper bound on what only another click would fix (the click also sets the
+    /// block's direction and half).
+    other_face_seen: usize,
     supports: usize,
     unseen_supports: usize,
 }
@@ -37,11 +44,16 @@ fn measure(plan: &Plan) -> Seen {
                 seen.breaks += 1;
                 seen.unseen_breaks += usize::from(!sight::in_sight(&|q| world.opaque(q), world.feet, *p));
             }
-            Step::Place { clicks, .. } => {
+            Step::Place { pos, clicks, .. } => {
                 let (unseen, air) = judge(&world, clicks);
                 seen.places += 1;
                 seen.unseen_places += usize::from(unseen);
                 seen.air_places += usize::from(air);
+                let other = || SIDES.into_iter().any(|f| {
+                    let n = pos.offset(f);
+                    world.solid((n.x, n.y, n.z)) && sight::face_in_sight(&|q| world.opaque(q), world.feet, n, f.opposite())
+                });
+                seen.other_face_seen += usize::from(unseen && other());
             }
             Step::Support { clicks, .. } => {
                 seen.supports += 1;

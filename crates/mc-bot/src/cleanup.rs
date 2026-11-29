@@ -84,7 +84,7 @@ impl Site {
                         later.insert(c);
                     }
                 }
-            } else if takes(here, c) && shows(&self.terrain, self.sighted, here, c) {
+            } else if takes(here, c) && shows(&self.terrain, here, c) {
                 if self.safe_without(here, c) {
                     self.remove(bot, c)?;
                     any = true;
@@ -139,11 +139,11 @@ impl Site {
             let here = feet_cell(bot.feet());
             let t = std::time::Instant::now();
             let found = {
-                let (terrain, sighted) = (&self.terrain, self.sighted);
+                let terrain = &self.terrain;
                 let goal = |g: Cell| {
                     ((g.0 - 6) >> 3..=(g.0 + 6) >> 3).any(|x| {
                         ((g.2 - 6) >> 3..=(g.2 + 6) >> 3).any(|z| {
-                            columns.get(&(x, z)).is_some_and(|v| v.iter().any(|&c| takes(g, c) && shows(terrain, sighted, g, c)))
+                            columns.get(&(x, z)).is_some_and(|v| v.iter().any(|&c| takes(g, c) && shows(terrain, g, c)))
                         })
                     })
                 };

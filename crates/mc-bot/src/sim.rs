@@ -43,7 +43,8 @@ pub struct World {
     pub demolish: HashSet<Cell>,
     /// The columns this bot works in (cooperative builds; open for a single bot).
     pub fence: crate::territory::Fence,
-    /// Survival: every `Break` needs a face in sight from where the player stands.
+    /// Every `Break` needs a face in sight from where the player stands. Off only while
+    /// replaying steps that already happened; accepting a plan always sets it.
     pub sighted: bool,
 }
 
@@ -326,9 +327,6 @@ pub(crate) fn merge_check(w: &World, st: &Step) -> Result<(), String> {
     }
 }
 
-/// The header stat of a survival plan: the simulator holds it to the sight rule.
-pub const SIGHT_STAT: &str = "break_in_sight";
-
 /// Run the whole plan and compare the final world with the schematic placed at the plan origin.
 pub fn simulate(plan: &Plan, schem: &Schematic) -> Result<SimReport, SimError> {
     simulate_in(plan, schem, &[])
@@ -340,7 +338,7 @@ pub fn simulate_in(plan: &Plan, schem: &Schematic, prebuilt: &[(BlockPos, String
     let o = plan.header.origin;
     let mut w = World::new(o.1, plan.header.start);
     w.preload(prebuilt);
-    w.sighted = plan.header.stats.iter().any(|(k, _)| k == SIGHT_STAT);
+    w.sighted = true;
     if !w.standable(w.feet) {
         return Err(SimError { step: 0, msg: "start cell is not standable".into() });
     }

@@ -189,7 +189,9 @@ impl Shared {
 
 /// Replay all phases under one schedule; returns the world for the end checks.
 fn replay(multi: &MultiPlan, ground: i32, schedule: Schedule) -> Result<Shared, String> {
-    let world = World::new(ground, (0, ground, 0));
+    let mut world = World::new(ground, (0, ground, 0));
+    // in the shared world too: another bot's blocks must not hide what a bot breaks
+    world.sighted = true;
     let mut shared = Shared { world, owner: HashMap::new(), order: Vec::new(), placed: 0, scaffold: 0 };
     let mut rng = match schedule {
         Schedule::Random(seed) => seed,

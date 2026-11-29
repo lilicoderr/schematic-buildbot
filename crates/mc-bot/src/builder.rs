@@ -566,6 +566,16 @@ impl PlayClient {
         self.tick()
     }
 
+    /// Whether a face of the block at `pos` can be seen from where the bot stands, by the blocks
+    /// the server has shown. A normal player breaks nothing else, so neither does the bot.
+    pub fn sees(&self, pos: BlockPos) -> bool {
+        let solid = |q: BlockPos| {
+            let name = self.chunks.state(q).and_then(|s| self.ver.tables.block_of_state(s));
+            name.is_some_and(crate::sight::blocks_view)
+        };
+        crate::sight::seen_from(&solid, self.feet, pos)
+    }
+
     /// Break a scaffold block within reach and wait for the server to apply it.
     pub fn break_block(&mut self, pos: BlockPos) -> io::Result<()> {
         self.dig(pos)?;

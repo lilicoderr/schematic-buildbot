@@ -13,7 +13,11 @@ pub fn blocks_view(state: &str) -> bool {
 
 /// Whether a player standing in cell `from` has a face of `target` in reach and in sight.
 pub fn in_sight(solid: &dyn Fn(BlockPos) -> bool, from: Cell, target: BlockPos) -> bool {
-    let feet = cell_feet(from);
+    seen_from(solid, cell_feet(from), target)
+}
+
+/// [`in_sight`] for a player whose feet are at `feet`.
+pub fn seen_from(solid: &dyn Fn(BlockPos) -> bool, feet: Vec3, target: BlockPos) -> bool {
     let eye = Vec3::new(feet.x, feet.y + EYE_HEIGHT, feet.z);
     eye_to_box(feet, target) <= CLICK_REACH && visible_face(solid, eye, target).is_some()
 }

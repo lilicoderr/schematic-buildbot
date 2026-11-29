@@ -57,12 +57,12 @@ pub fn fix(bot: &mut PlayClient, run: &mut Run, list: &[BlockPos], say: &mut dyn
         if empty(bot, at) {
             continue;
         }
-        if approach(bot, &mut site, at)? {
+        if approach(bot, &mut site, at)? && bot.sees(at) {
             bot.break_block(at)?;
             settle(bot)?;
             site.terrain.remove_block((at.x, at.y, at.z));
         } else {
-            say(&format!("repair: no way to break {at:?}"));
+            say(&format!("repair: no way to break {at:?} in sight"));
         }
     }
     // plan order; cells without a placement step (pillar blocks) first, they only carry others
@@ -145,7 +145,11 @@ fn place_again(bot: &mut PlayClient, run: &mut Run, site: &mut Site, step: Optio
     }
     settle(bot)?;
     for l in chain.iter().rev() {
-        bot.break_block(l.pos)?;
+        if bot.sees(l.pos) {
+            bot.break_block(l.pos)?;
+        } else {
+            say(&format!("repair: the temporary block at {:?} is out of sight and stays", l.pos));
+        }
     }
     run.ledger.placed.insert(at);
     site.terrain.add_block((at.x, at.y, at.z), crate::nav::is_standable_surface(&name, props.get("type").map(String::as_str)));

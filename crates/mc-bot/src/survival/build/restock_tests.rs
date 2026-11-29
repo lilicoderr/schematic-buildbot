@@ -116,7 +116,7 @@ impl Pantry {
 fn shipped(name: &str) -> Plan {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blueprints").join(name);
     let schem = crate::fetch::parse(&crate::fetch::fetch(path.to_str().unwrap()).unwrap()).unwrap();
-    crate::slice::slice_survival(&schem, (0, 64, 0), 767).unwrap()
+    crate::slice::slice(&schem, (0, 64, 0), 767).unwrap()
 }
 
 /// The whole stock the up-front check asks for, and not one item more.

@@ -24,7 +24,7 @@ pub struct Options {
 pub fn then_build(schem: &Schematic, gather_state: &Path, o: &Options, connect: impl FnOnce() -> Run<Fighter>) -> i32 {
     let version = mc_bot::version::DEFAULT;
     // the same input always gives the same plan, which is what resuming relies on
-    let plan = slice::slice_survival(schem, (0, 64, 0), version.protocol).unwrap_or_else(|e| fail(e));
+    let plan = slice::slice(schem, (0, 64, 0), version.protocol).unwrap_or_else(|e| fail(e));
     let known = |i: &str| version.tables.item_id(i).is_some();
     let wanted = needs(&plan, &known);
     print_needs(&wanted);

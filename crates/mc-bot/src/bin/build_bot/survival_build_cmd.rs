@@ -90,7 +90,7 @@ pub fn survival_build_cmd(args: &[String]) {
     mc_bot::version::set_active(version);
     mc_bot::guard::lower_priority();
     // the same input always gives the same plan, which is what resuming relies on
-    let plan = slice::slice_survival(&schem, (0, 64, 0), version.protocol).unwrap_or_else(|e| fail(e));
+    let plan = slice::slice(&schem, (0, 64, 0), version.protocol).unwrap_or_else(|e| fail(e));
     let wanted = needs(&plan, &|i| version.tables.item_id(i).is_some());
     print_needs(&wanted);
     for (p, n) in plan.header.unreachable.iter().take(10) {

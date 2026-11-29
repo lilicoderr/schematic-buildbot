@@ -50,8 +50,11 @@ impl Extras {
     /// Break the extra blocks standing in any of `needed` (world cells).
     pub fn clear(&mut self, bot: &mut PlayClient, needed: &[Cell]) -> io::Result<()> {
         for c in needed {
-            if self.cells.remove(c) {
-                bot.break_block(BlockPos::new(c.0, c.1, c.2))?;
+            let at = BlockPos::new(c.0, c.1, c.2);
+            // one that cannot be seen from here stays on record
+            if self.cells.contains(c) && bot.sees(at) {
+                self.cells.remove(c);
+                bot.break_block(at)?;
                 self.save();
             }
         }
