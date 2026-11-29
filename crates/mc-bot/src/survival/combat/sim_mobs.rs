@@ -30,6 +30,12 @@ impl Actor {
         Actor { mob, cooldown: 0, arrow: None, aim: Vec3::new(0.0, 0.0, 0.0) }
     }
 
+    /// An arrow hit; true when it kills.
+    pub fn shot(&mut self, damage: f32) -> bool {
+        self.mob.health -= damage;
+        self.mob.health <= 0.0
+    }
+
     /// A full-charge sword hit; true when it kills. Sprinting adds knockback.
     pub fn hurt(&mut self, grid: &TestGrid, from: Vec3, sprint: bool) -> bool {
         self.mob.health -= if self.mob.kind() == MobKind::Zombie { 5.6 } else { 6.0 };
@@ -74,7 +80,7 @@ pub fn act(sim: &mut Sim) {
         let d = a.mob.pos.horiz_dist(feet);
         let walks;
         match kind {
-            MobKind::Zombie | MobKind::Spider => {
+            MobKind::Zombie | MobKind::Spider | MobKind::Other(_) => {
                 if a.cooldown <= 0 && sees && a.mob.in_melee_of(feet, 0.0) {
                     a.cooldown = 20;
                     hits.push((a.mob.pos, if kind == MobKind::Zombie { 3.0 } else { 2.0 }, true));

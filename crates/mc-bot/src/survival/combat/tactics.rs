@@ -36,7 +36,7 @@ pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
     let mut out: Vec<(f64, &Hostile)> = v
         .mobs
         .iter()
-        .filter(|m| v.feet.dist(m.pos) < ENGAGE)
+        .filter(|m| v.feet.dist(m.pos) < ENGAGE && super::special::targetable(v, m))
         .map(|m| (priority(m, v.feet, mob_sees(v.grid, m, v.feet)), m))
         .collect();
     out.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -248,7 +248,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     let targets = ranked(v);
     let Some(&top) = targets.first() else {
         *mem = Memory::default();
-        return Decision::Done;
+        return super::special::decide_special(v).unwrap_or(Decision::Done);
     };
     let (verdict, from, side) = track_arrows(v, mem);
     if let Some(d) = guard(v, mem, &targets) {
@@ -272,11 +272,18 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     if let Some(d) = super::block_tactics::heal(v, mem) {
         return d;
     }
+    if let Some(d) = super::special::decide_special(v) {
+        mem.spot = None;
+        return d;
+    }
     if let Some(d) = strike(v, &targets) {
         (mem.cover_ticks, mem.ring_ticks) = (0, 0);
         return d;
     }
     if let Some(d) = super::block_tactics::fire_cover(v, mem) {
+        return d;
+    }
+    if let Some(d) = super::bowplay::shoot(v, &targets) {
         return d;
     }
     if let Some(d) = archery(v, mem) {
