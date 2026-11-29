@@ -22,6 +22,8 @@ pub struct View<'a> {
     /// Blocks in the inventory that can be placed.
     pub blocks: i32,
     pub bow: Bow,
+    /// Ticks since the meal in progress began (0: not eating).
+    pub eating: i32,
     /// Gear wear and carried food (supply.rs).
     pub wear: super::supply::Wear,
 }
@@ -56,7 +58,10 @@ pub enum Decision {
     Shoot { yaw: f32, pitch: f32, release: bool },
     /// Stand and watch `face`.
     Hold { face: Vec3 },
+    /// Start eating, or go on with the meal.
     Eat,
+    /// Let go of the food: nothing is consumed before the meal is finished.
+    StopEat,
     /// Put one block of the hotbar into the free cell `at` (block_tactics.rs).
     Place { at: BlockPos },
     /// Break one of the bot's own blocks (the door of its shelter, shelter.rs).
@@ -97,6 +102,14 @@ pub struct Memory {
     pub funnel: Option<crate::nav::Cell>,
     /// The cells of the shelter door while it is open or being opened (foot, head).
     pub gap: Vec<BlockPos>,
+    /// Shelter bookkeeping: ticks waited, the fewest threats seen, the shooting window, an escape
+    /// under way, the cell of the shelter and the phase name for logs.
+    pub shelter_ticks: u32,
+    pub shelter_threats: usize,
+    pub window: Option<BlockPos>,
+    pub escaping: bool,
+    pub shelter_cell: Option<Cell>,
+    pub phase: &'static str,
     /// Ticks the shield stays up for an arrow that was loosed but has not landed yet.
     pub arrow_hold: u32,
     /// An arrow assumed to be flying: ticks until it lands, and where it was loosed from.

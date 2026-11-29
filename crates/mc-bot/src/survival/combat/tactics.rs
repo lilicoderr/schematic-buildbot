@@ -46,7 +46,8 @@ pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
 /// The most urgent kind of mob that may legally and safely be hit right now; of that kind, the
 /// most wounded one in reach, because only a kill thins a crowd.
 fn strike(v: &View, targets: &[&Hostile]) -> Option<Decision> {
-    if !v.charged() {
+    // a swing needs the sword in hand: with the bow out it is taken up first
+    if !v.charged() || v.bow.in_hand {
         return None;
     }
     let hittable: Vec<(&Hostile, crate::world::Vec3)> = targets
@@ -252,6 +253,9 @@ fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
 }
 
 pub fn decide(v: &View, mem: &mut Memory) -> Decision {
+    if v.eating > 0 {
+        return super::block_tactics::meal(v);
+    }
     let targets = ranked(v);
     let Some(&top) = targets.first() else {
         *mem = Memory::default();

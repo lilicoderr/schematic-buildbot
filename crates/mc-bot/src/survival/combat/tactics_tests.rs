@@ -14,7 +14,7 @@ fn mob(id: i32, type_id: i32, x: f64, z: f64) -> Hostile {
 fn view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile], charged: bool) -> View<'a> {
     let feet = Vec3::new(0.5, 64.0, 0.5);
     let since_swing = if charged { 20 } else { 0 };
-    View { grid, feet, mobs, bystanders: &[], me: IRON, since_swing, charge: 13, sweeping: true, has_food: true, blocks: 32, bow: Default::default(), wear: Default::default() }
+    View { grid, feet, mobs, bystanders: &[], me: IRON, since_swing, charge: 13, sweeping: true, has_food: true, blocks: 32, bow: Default::default(), wear: Default::default(), eating: 0 }
 }
 
 #[test]
@@ -142,4 +142,27 @@ fn the_shield_stays_down_while_the_arrow_is_far_off() {
     s.draw_ticks = 2;
     let d = decide(&view(&g, std::slice::from_ref(&s), false), &mut Memory::default());
     assert!(!matches!(d, Decision::Block { .. }), "{d:?}");
+}
+
+fn eating_view<'a>(grid: &'a TestGrid, mobs: &'a [Hostile]) -> View<'a> {
+    let mut v = view(grid, mobs, true);
+    v.eating = 12;
+    v
+}
+
+/// Mid-meal the threats are re-read every tick: an archer's sight, a zombie coming, a creeper's
+/// fuse all let go of the food (nothing is consumed); a far mob does not.
+#[test]
+fn a_meal_is_let_go_of_when_a_threat_comes() {
+    let g = TestGrid::flat(64);
+    let go = |mobs: &[Hostile]| decide(&eating_view(&g, mobs), &mut Memory::default());
+    assert_eq!(go(&[]), Decision::Eat);
+    assert_eq!(go(&[mob(1, 91, 25.5, 0.5)]), Decision::Eat);
+    assert_eq!(go(&[mob(1, 91, 12.5, 0.5)]), Decision::StopEat);
+    assert_eq!(go(&[mob(1, 124, 5.5, 0.5)]), Decision::StopEat);
+    assert_eq!(go(&[mob(1, 124, 12.5, 0.5)]), Decision::Eat);
+    let mut fuse = mob(1, 23, 9.5, 0.5);
+    fuse.swelling = true;
+    assert_eq!(go(&[fuse]), Decision::StopEat);
+    assert_eq!(go(&[mob(1, 23, 6.5, 0.5)]), Decision::StopEat);
 }

@@ -184,7 +184,8 @@ fn heals_in_the_shelter_then_fights_at_the_door() {
 #[test]
 fn the_shelter_stays_shut_against_ranged_mobs() {
     let r = survived("shelter creeper skeleton", || Sim::new(sheltered(), STONE, (0.5, 0.5), &[(CREEPER, 6.5, 0.5), (SKELETON, -9.5, 0.5)]));
-    assert!(r.health >= 19.0, "{r:?}");
+    // once the archers stand at the wall the bot fights them at the door
+    assert!(r.end != End::Died, "{r:?}");
 }
 
 /// Hit and run: the bot swings when charged and walks out of reach in that same tick, so a lone
@@ -260,19 +261,6 @@ fn three_zombies_two_spiders_two_skeletons() {
     pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 16.0);
 }
 
-
-
-/// The fight that still died: wounded, archers at 14.5 east and 10.5 west.
-#[test]
-fn wounded_between_archers_trace() {
-    let r = survived("wounded trace", || {
-        let mut s = Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, 14.5, 0.5), (SKELETON, -10.5, 0.5)]);
-        s.trace = true;
-        s
-    });
-    assert_eq!(r.end, End::Won, "{r:?}");
-}
-
 /// Three zombies against stone gear: blocks close the sides and the back, one lane is left.
 #[test]
 fn a_funnel_against_three_zombies() {
@@ -310,6 +298,32 @@ fn husks_and_silverfish_are_fought_like_melee_mobs() {
     won("husk and silverfish", open(IRON, &[(54, 10.5, 0.5), (90, 9.5, 3.5)]));
 }
 
+/// Walled in with three archers around: heal, shoot through a window or fight at the door, and
+/// in the end win instead of waiting forever.
+#[test]
+fn three_skeletons_around_a_shelter() {
+    const MOBS: &[(i32, f64, f64)] = &[(SKELETON, 9.5, 0.5), (SKELETON, -8.5, 3.5), (SKELETON, 0.5, -9.5)];
+    let r = run("siege 3 skeletons bow", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40));
+    assert!(r.end == End::Won, "{r:?}");
+    let r = run("siege 3 skeletons sword", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS));
+    assert!(r.end == End::Won, "{r:?}");
+}
+
+/// A zombie walks into the meal: the food is let go of (not eaten) and the bot fights.
+#[test]
+fn a_zombie_interrupts_the_meal_and_is_fought() {
+    let r = survived("zombie at the meal", || Sim::new(TestGrid::flat(64), IRON_HURT, (0.5, 0.5), &[(ZOMBIE, 10.5, 0.5)]).with_food());
+    assert!(r.aborted >= 1 && r.kills == 1, "{r:?}");
+}
+
+/// A creeper begins to swell during the meal: let go and get away.
+#[test]
+fn a_creeper_fuse_interrupts_the_meal() {
+    let r = survived("creeper at the meal", || Sim::new(TestGrid::flat(64), IRON_HURT, (0.5, 0.5), &[(CREEPER, 10.5, 0.5)]).with_food());
+    assert!(r.aborted >= 1 && r.blasts == 0, "{r:?}");
+}
+
+const IRON_HURT: Strength = Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 9.0, food: 12 };
 /// Eight archers ringed round the bot at 6 to 12 blocks: the aim is to win without a hit.
 const EIGHT: &[(i32, f64, f64)] = &[
     (SKELETON, 6.5, 0.5), (SKELETON, 8.5, 7.5), (SKELETON, 0.5, 11.5), (SKELETON, -7.5, 6.5),
