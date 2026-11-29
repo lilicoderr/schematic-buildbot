@@ -52,6 +52,16 @@ impl Hands {
         }
         let mut hands = Self::new(client);
         hands.watch = watch;
+        // a bot that logged out on the death screen joins dead: the health packet comes right
+        // after the first position, so let it in before deciding, then ask for a respawn
+        let settle = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < settle && hands.client.kicked.is_none() {
+            hands.client.pump_once()?;
+            hands.apply();
+        }
+        if hands.dead() {
+            hands.come_back()?;
+        }
         // the inventory and health follow the first position packet
         hands.wait(Duration::from_secs(5), |h| h.inv.state_id > 0)?;
         hands.idle(Duration::from_millis(1500))?;
@@ -121,6 +131,12 @@ impl Hands {
             }
         }
         Some(())
+    }
+
+    /// The server says the bot is dead: it logged out on the death screen (health 0 arrives
+    /// before the first position), or it was killed just now.
+    pub fn dead(&self) -> bool {
+        self.vitals.health <= 0.0 || matches!(self.client.kicked.as_deref(), Some("died") | Some("사망"))
     }
 
     /// Fail if the server disconnected the bot (or it died).

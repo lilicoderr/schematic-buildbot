@@ -2,7 +2,7 @@
 
 use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
-use super::mobs::{Hostile, MobKind};
+use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS};
 use super::position::{approach, break_out, cover_from_archers, take_spot};
 use super::sight::{hit_point, mob_sees};
 use super::spot::{backed, choose};
@@ -18,6 +18,12 @@ const CREEPER_STANDOFF: f64 = 3.15;
 /// A creeper this close gets the whole attention.
 const CREEPER_CLOSE: f64 = 6.0;
 const CROWD_CLOSE: f64 = 4.0;
+/// A melee mob this much nearer than its reach is stepped away from while the weapon recharges.
+const AWAY_MARGIN: f64 = 1.2;
+/// Ticks of margin on top of the shield's warm-up before an arrow is loosed.
+/// Blocks per tick an arrow flies.
+const ARROW_SPEED: f64 = 1.6;
+const ARROW_SLACK: i32 = 4;
 /// Decisions of taking cover before the bot goes after the archers anyway.
 const COVER_PATIENCE: u32 = 80;
 /// The same for running out of a ring: after this, they are fought where they are.
@@ -48,8 +54,23 @@ fn strike(v: &View, targets: &[&Hostile]) -> Option<Decision> {
         .collect();
     let kind = hittable.first()?.0.kind();
     let (m, aim) = hittable.into_iter().filter(|h| h.0.kind() == kind).min_by(|a, b| a.0.health.total_cmp(&b.0.health))?;
-    // a sprinting hit throws a creeper back out of its swelling range
-    Some(Decision::Strike { id: m.id(), aim, sprint: kind == MobKind::Creeper })
+    // a sprinting hit throws the mob back: more distance for the step away
+    let sprint = kind != MobKind::Skeleton;
+    Some(Decision::Strike { id: m.id(), aim, sprint, path: step_away(v, m) })
+}
+
+/// A melee mob this close would trade blows while the weapon recharges: swing, then walk away in
+/// the same tick. Skeletons are not walked away from.
+fn step_away(v: &View, m: &Hostile) -> Vec<crate::nav::Cell> {
+    let close = match m.kind() {
+        MobKind::Skeleton => false,
+        MobKind::Creeper => v.feet.horiz_dist(m.pos) < CREEPER_STANDOFF + 1.0,
+        _ => m.in_melee_of(v.feet, AWAY_MARGIN),
+    };
+    if !close {
+        return Vec::new();
+    }
+    retreat_path(v.grid, feet_cell(v.feet), v.mobs, 4).filter(|p| p.len() > 1).unwrap_or_default()
 }
 
 fn back_off(v: &View, face: &Hostile, steps: u32) -> Option<Decision> {
@@ -87,6 +108,14 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
 fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     let archers = archers_on(v, v.feet);
     let first = archers.first()?;
+    // the shield goes up as the bow is drawn and stays up until the loosed arrow has landed
+    if first.drawing {
+        let flight = (v.feet.dist(first.pos) / ARROW_SPEED).ceil() as u32;
+        mem.arrow_hold = flight + ARROW_SLACK as u32;
+    } else {
+        mem.arrow_hold = mem.arrow_hold.saturating_sub(1);
+    }
+    let incoming = first.drawing || mem.arrow_hold > 0;
     let pressed = v.mobs.iter().any(|m| m.in_melee_of(v.feet, 0.6));
     if pressed {
         return None;
@@ -96,15 +125,18 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
         if let Some(path) = cover_from_archers(v) {
             mem.spot = None;
             mem.cover_ticks += 1;
-            return Some(if v.me.shield && first.drawing {
+            return Some(if v.me.shield && incoming {
                 Decision::Block { face: first.center(), path }
             } else {
                 Decision::Move { path, face: Some(first.center()), sprint: false, why: Why::Cover }
             });
         }
     }
-    let incoming = first.drawing && first.draw_ticks >= 6;
-    if !v.me.shield || !incoming || (v.charged() && v.feet.dist(first.pos) < 4.5) {
+    // the shield is lowered only to strike; a charged weapon may dash the last blocks unshielded
+    // while no arrow is flying and the next one is still far from loosed
+    let flying = !first.drawing && mem.arrow_hold > 0;
+    let dash = v.charged() && v.feet.dist(first.pos) < 4.5 && !flying && !(first.drawing && first.draw_ticks > BOW_DRAW_TICKS - 8);
+    if !v.me.shield || !incoming || dash {
         return None;
     }
     Some(Decision::Block { face: first.center(), path: approach(v, first).unwrap_or_default() })
@@ -151,14 +183,15 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         }
     }
     // too close with the weapon still charging: shield up, or step back without one
-    if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, 0.9)) {
-        if v.me.shield {
-            return Decision::Block { face: m.center(), path: Vec::new() };
-        }
+    if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, AWAY_MARGIN)) {
+        // out of its reach before it swings, rather than trading blows
         if !v.charged() {
             if let Some(back) = back_off(v, m, 4) {
                 return back;
             }
+        }
+        if v.me.shield {
+            return Decision::Block { face: m.center(), path: Vec::new() };
         }
     }
     if defend {
