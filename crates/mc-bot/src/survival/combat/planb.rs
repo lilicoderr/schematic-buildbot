@@ -19,6 +19,8 @@ const DOORSTEP: f64 = 1.1;
 /// come down to fight.
 pub const HEALED: f32 = 16.0;
 pub const DESCEND_AT: usize = 2;
+/// Decisions after a breakout in which no pillar is started.
+pub const BREAKOUT_COOL: u32 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Plan {
@@ -88,6 +90,8 @@ pub struct PlanMem {
     pub poured: bool,
     /// Coming down from the tower or box.
     pub descending: bool,
+    /// Decisions left before a pillar may start after a breakout (the mobs are on its heels).
+    pub cool: u32,
 }
 
 /// Mobs that stand in the cell `at` (a block cannot be placed onto them).
@@ -135,6 +139,7 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
     let ring = super::breakout::surrounded(v);
     if ring && pm.plan != Some(Plan::Pillar) {
         pm.plan = Some(Plan::BreakOut);
+        pm.cool = BREAKOUT_COOL;
         return super::breakout::step(v, &mut pm.dir);
     }
     if pm.plan == Some(Plan::BreakOut) {
@@ -150,7 +155,8 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
         }
         // not while a mob is already on the bot: the rise takes a second, and the way out is then a breakout
         let close = v.mobs.iter().any(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && v.feet.horiz_dist(m.pos) < 2.5);
-        let crowd = (melee >= CROWD || archers >= ARCHER_CROWD) && !close;
+        pm.cool = pm.cool.saturating_sub(1);
+        let crowd = (melee >= CROWD || archers >= ARCHER_CROWD) && !close && pm.cool == 0;
         let facts = Facts { melee, archers, spiders, blocks: v.blocks, ..Facts::default() };
         if crowd && choose(&facts) == Some(Plan::Pillar) {
             pm.plan = Some(Plan::Pillar);
