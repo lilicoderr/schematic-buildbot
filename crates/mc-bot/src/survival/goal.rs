@@ -146,7 +146,7 @@ mod tests {
         }
         let bow = Inventory::parse("bow 1").unwrap();
         assert_eq!(Goal::IronGear.stages(&bow, Some(r))[0]["arrow"], 16);
-        assert!(Goal::IronGear.stages(&bow, None)[0].get("arrow").is_none());
+        assert!(!Goal::IronGear.stages(&bow, None)[0].contains_key("arrow"));
         assert_eq!(RESERVE.food + RESERVE.arrows, 0, "only what the bot can gather itself");
     }
 
