@@ -91,6 +91,23 @@ impl<B: Body> Run<B> {
                 _ => false,
             };
             if !done {
+                if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                    let body = &self.body;
+                    let ahead = crate::world::BlockPos::new(to.0, to.1, to.2);
+                    let rules = self.rules();
+                    let safe = super::safety::safe_to_dig(&|p| body.block(p), &rules, ahead);
+                    let own = |q| rules.own.contains(&q);
+                    let why = (super::structure::built_near(&|p| body.block(p), &own, ahead), super::protect::near_crafted(&|p| body.block(p), &rules, ahead), rules.may_dig_in(ahead));
+                    let mut signs = Vec::new();
+                    for dx in -6..=6 { for dy in -4..=4 { for dz in -6..=6 {
+                        let q = crate::world::BlockPos::new(ahead.x + dx, ahead.y + dy, ahead.z + dz);
+                        if let Some(n) = body.block(q).filter(|n| super::structure::sign_of_people(n)) { signs.push((q.x, q.y, q.z, n)); }
+                    } } }
+                    let note = format!("DIAG why {why:?} own {} signs {:?}", rules.own.len(), &signs[..signs.len().min(3)]);
+                    let name = body.block(ahead);
+                    self.say(note);
+                    self.say(format!("DIAG explore: no step from {:?} to {to:?}; block {name:?} safe_to_dig {safe}", (x, y, z)));
+                }
                 // water, lava, gravel or a cave ahead: another way
                 explorer.dir = (explorer.dir + 1) % 4;
                 explorer.side = 0;

@@ -57,6 +57,7 @@ fn torches_go_up_in_tunnels_only() {
         r.lit_tunnel();
     }
     assert_eq!(r.body.count("torch"), 2, "one torch after eight blocks");
+    assert_eq!(r.state.placed.len(), 1, "and it is on record as the bot's own");
     let mut open = run(Mock::new(flat));
     open.body.inv.add("torch", 3, None);
     for _ in 0..20 {

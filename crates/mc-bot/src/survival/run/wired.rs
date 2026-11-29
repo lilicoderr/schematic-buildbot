@@ -65,10 +65,13 @@ impl<B: Body> Run<B> {
             return;
         }
         self.dark += 1;
-        if torch_due(self.dark, self.body.count("torch")) {
-            if self.body.place_nearby("torch").is_ok() {
-                self.dark = 0;
-            }
+        if !torch_due(self.dark, self.body.count("torch")) {
+            return;
+        }
+        if let Ok(p) = self.body.place_nearby("torch") {
+            // on record as its own, so it does not shield the rock around it from digging
+            self.state.placed.insert((p.x, p.y, p.z));
+            self.dark = 0;
         }
     }
 

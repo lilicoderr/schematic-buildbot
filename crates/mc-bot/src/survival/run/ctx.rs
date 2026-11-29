@@ -81,7 +81,7 @@ impl<B: Body> Run<B> {
     }
 
     fn may_be_scaffold(&self, c: (i32, i32, i32)) -> bool {
-        self.body.block(at(c)).is_none_or(|b| SCAFFOLD.contains(&b))
+        self.body.block(at(c)).is_none_or(|b| SCAFFOLD.contains(&b) || b == "torch")
     }
 
     /// Forget scaffold that is gone, so that what is put there later is not taken for it.
