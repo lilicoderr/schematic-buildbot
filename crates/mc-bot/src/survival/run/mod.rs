@@ -11,6 +11,8 @@ mod gather;
 mod hands;
 mod hands_chest;
 mod hands_moves;
+mod hunt;
+mod farm;
 pub mod grid;
 pub mod ground;
 pub mod guard;
@@ -59,3 +61,5 @@ mod residual_tests;
 mod wired_tests;
 #[cfg(test)]
 mod structure_tests;
+#[cfg(test)]
+mod hunt_tests;

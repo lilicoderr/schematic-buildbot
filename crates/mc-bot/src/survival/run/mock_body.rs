@@ -1,8 +1,8 @@
 //! The mock as a [`Body`].
 
-use super::body::{soft, Body, CraftJob, Res, SmeltJob};
+use super::body::{soft, Animal, Body, CraftJob, Res, SmeltJob};
 use super::ground::{carries, passable};
-use super::mock::Mock;
+use super::mock::{animal_drops as mock_animal_drops, Mock};
 use super::safety::at;
 use crate::nav::{cell_feet, Cell};
 use crate::survival::act::terrain::visible_face;
@@ -25,7 +25,7 @@ impl Body for Mock {
         self.slots.saturating_sub(used + self.inv.tools.len())
     }
     fn food(&self) -> i32 {
-        20
+        self.hunger
     }
     fn step(&mut self, to: Cell) -> Res<()> {
         let (dx, dy, dz) = (to.0 - self.feet.0, to.1 - self.feet.1, to.2 - self.feet.2);
@@ -48,6 +48,25 @@ impl Body for Mock {
         Ok(())
     }
     fn dig(&mut self, p: BlockPos) -> Res<()> {
+        if let Some(age) = self.crop_age(p) {
+            if !self.can_reach(p) {
+                return soft("the crop is not in reach");
+            }
+            let ripe = age >= 7;
+            let gives: &[&'static str] = match (self.get(p), ripe) {
+                ("wheat", true) => &["wheat", "wheat_seeds"],
+                ("wheat", false) => &["wheat_seeds"],
+                ("carrots", true) => &["carrot", "carrot"],
+                ("potatoes", true) => &["potato", "potato"],
+                ("carrots", false) => &["carrot"],
+                ("potatoes", false) => &["potato"],
+                _ => &[],
+            };
+            self.drops.extend(gives.iter().map(|d| (p, *d)));
+            self.changed.insert(p, "air");
+            self.ages.remove(&p);
+            return Ok(());
+        }
         self.dig_rules(p)
     }
     fn bridge(&mut self, item: &str, floor: BlockPos) -> Res<()> {
@@ -129,6 +148,75 @@ impl Body for Mock {
         // everything carried drops at the place of death
         self.inv = Inventory::default();
         Ok(())
+    }
+    fn animals(&self, radius: f64) -> Vec<Animal> {
+        let here = cell_feet(self.feet);
+        let mut found: Vec<(f64, Animal)> = self.animals.iter()
+            .map(|a| (here.dist(cell_feet(a.at)), Animal { id: a.id, species: a.species, at: a.at, baby: a.baby, named: a.named, white: a.white }))
+            .filter(|f| f.0 <= radius)
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
+        found.into_iter().map(|f| f.1).collect()
+    }
+    fn attack(&mut self, id: i32) -> Res<()> {
+        let here = cell_feet(self.feet);
+        let Some(i) = self.animals.iter().position(|a| a.id == id) else { return soft("no such animal") };
+        let a = self.animals[i].clone();
+        assert!(!a.named && !mock_animal_drops(a.species).is_empty(), "attacked what must be left alone: {a:?}");
+        if here.horiz_dist(cell_feet(a.at)) > 3.2 || (a.at.1 - self.feet.1).abs() > 2 {
+            return soft("the animal is out of reach");
+        }
+        self.swings += 1;
+        let sword = self.inv.tools.iter().any(|t| t.0.ends_with("_sword"));
+        self.animals[i].hp -= if sword { 6 } else { 2 };
+        if self.animals[i].hp <= 0 {
+            self.animals.remove(i);
+            let p = BlockPos::new(a.at.0, a.at.1, a.at.2);
+            self.drops.extend(mock_animal_drops(a.species).iter().map(|d| (p, *d)));
+        }
+        Ok(())
+    }
+    fn feed(&mut self, id: i32, item: &str) -> Res<()> {
+        if !self.animals.iter().any(|a| a.id == id) {
+            return soft("no such animal");
+        }
+        self.take(item, 1)?;
+        self.fed.push(id);
+        Ok(())
+    }
+    fn use_on(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        let above = BlockPos::new(p.x, p.y + 1, p.z);
+        if !self.can_reach(p) {
+            return soft("not in reach");
+        }
+        match item {
+            h if h.ends_with("_hoe") => {
+                if !self.inv.tools.iter().any(|t| t.0 == h) || !matches!(self.get(p), "dirt" | "grass_block") || self.get(above) != "air" {
+                    return soft("cannot till here");
+                }
+                self.changed.insert(p, "farmland");
+            }
+            "wheat_seeds" | "carrot" | "potato" | "beetroot_seeds" => {
+                if self.get(p) != "farmland" || self.get(above) != "air" {
+                    return soft("no farmland there");
+                }
+                self.take(item, 1)?;
+                let crop = match item { "wheat_seeds" => "wheat", "carrot" => "carrots", "potato" => "potatoes", _ => "beetroots" };
+                self.changed.insert(above, crop);
+                self.ages.insert(above, 0);
+            }
+            "bone_meal" => {
+                self.take(item, 1)?;
+                if let Some(a) = self.ages.get_mut(&p) {
+                    *a = (*a + 3).min(7);
+                }
+            }
+            other => return soft(format!("mock: nothing to do with {other}")),
+        }
+        Ok(())
+    }
+    fn crop_age(&self, p: BlockPos) -> Option<u8> {
+        matches!(self.get(p), "wheat" | "carrots" | "potatoes" | "beetroots").then(|| self.ages.get(&p).copied().unwrap_or(0))
     }
     fn rest(&mut self, _millis: u64) -> Res<()> {
         Ok(())

@@ -99,6 +99,26 @@ pub trait Body {
     fn toss(&mut self, _item: &str, _count: u32) -> Res<u32> {
         soft("this body cannot throw things away")
     }
+    /// Passive animals of the huntable species within `radius` blocks, nearest first.
+    fn animals(&self, _radius: f64) -> Vec<Animal> {
+        Vec::new()
+    }
+    /// Swing the best weapon at animal `id`, which must be within reach: one hit.
+    fn attack(&mut self, _id: i32) -> Res<()> {
+        soft("this body cannot attack")
+    }
+    /// Offer `item` to animal `id` (breeding).
+    fn feed(&mut self, _id: i32, _item: &str) -> Res<()> {
+        soft("this body cannot feed animals")
+    }
+    /// Right-click the top of the block `p` holding `item` (hoe, seeds, bone meal).
+    fn use_on(&mut self, _item: &str, _p: BlockPos) -> Res<()> {
+        soft("this body cannot use items on blocks")
+    }
+    /// The `age` of the crop block at `p`, if it is one.
+    fn crop_age(&self, _p: BlockPos) -> Option<u8> {
+        None
+    }
     /// Let time pass while answering the server.
     fn rest(&mut self, millis: u64) -> Res<()>;
 
@@ -107,4 +127,19 @@ pub trait Body {
         let tools = inv.tools.iter().filter(|t| t.0 == item).count() as u32;
         inv.items.get(item).copied().unwrap_or(0) + tools
     }
+}
+
+/// A living animal in sight, as far as hunting and breeding need to know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Animal {
+    pub id: i32,
+    /// "cow", "pig", "sheep", "chicken" or "rabbit": only these are ever reported, so a
+    /// player, a villager, an iron golem or a pet can never be picked as prey.
+    pub species: &'static str,
+    pub at: Cell,
+    pub baby: bool,
+    /// Has a custom name (somebody's pet or livestock): left alone.
+    pub named: bool,
+    /// Not sheared or dyed (matters for sheep and `white_wool`; true for the others).
+    pub white: bool,
 }

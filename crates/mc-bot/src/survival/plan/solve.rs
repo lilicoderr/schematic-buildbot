@@ -88,6 +88,7 @@ impl Solver {
         self.busy.push(item.into());
         match catalog.method(item) {
             Some(Method::Gather(source)) => self.gather(item, source, missing),
+            Some(Method::Hunt(source)) => self.hunt(item, source, missing),
             Some(Method::Make(recipe)) if !looping => self.make(recipe, missing.div_ceil(recipe.count)),
             Some(Method::Manual(rule)) if !looping => self.manual(item, rule, missing),
             _ => {
@@ -147,7 +148,7 @@ impl Solver {
         let catalog = Catalog::get();
         let mut batch = times;
         let mut making: Vec<String> =
-            self.busy.iter().filter(|b| !matches!(catalog.method(b), Some(Method::Gather(_)))).cloned().collect();
+            self.busy.iter().filter(|b| !matches!(catalog.method(b), Some(Method::Gather(_) | Method::Hunt(_)))).cloned().collect();
         if self.no_coal {
             making.push("coal".into());
         }

@@ -42,7 +42,7 @@ pub enum Food {
 }
 
 const RAW: [&str; 7] = ["beef", "porkchop", "mutton", "chicken", "rabbit", "cod", "salmon"];
-const READY: [&str; 12] = [
+pub const READY: [&str; 12] = [
     "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_rabbit", "cooked_cod",
     "cooked_salmon", "bread", "baked_potato", "carrot", "apple", "golden_carrot",
 ];

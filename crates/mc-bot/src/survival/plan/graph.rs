@@ -61,6 +61,17 @@ pub enum Action {
     },
     /// Smelt `count` x `input` into `item` in a furnace, burning `fuel_count` x `fuel`.
     Smelt { item: String, count: u32, input: String, fuel: String, fuel_count: u32 },
+    /// Kill `mobs` until `count` more `item` are in the inventory (about `kills` kills).
+    Hunt {
+        item: String,
+        count: u32,
+        mobs: Vec<String>,
+        kills: u32,
+        /// Monsters: only when the run may go after them, and at night or in the dark.
+        hostile: bool,
+        /// Estimated time of the kills alone.
+        seconds: u32,
+    },
     /// Upgrade at a smithing table (`inputs` = template, base, addition per result).
     Smith { item: String, count: u32, inputs: Vec<(String, u32)> },
     /// The bot cannot do this: a person has to provide `count` x `item`. `inputs` get used up.
@@ -71,7 +82,7 @@ impl Action {
     /// The item the task adds to the inventory, and how many.
     pub fn output(&self) -> (&str, u32) {
         match self {
-            Action::Gather { item, count, .. } | Action::Smelt { item, count, .. } => (item, *count),
+            Action::Gather { item, count, .. } | Action::Smelt { item, count, .. } | Action::Hunt { item, count, .. } => (item, *count),
             Action::Smith { item, count, .. } | Action::Manual { item, count, .. } => (item, *count),
             Action::Craft { item, per_craft, times, .. } => (item, per_craft * times),
         }

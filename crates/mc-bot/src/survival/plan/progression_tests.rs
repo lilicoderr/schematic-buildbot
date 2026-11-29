@@ -181,10 +181,13 @@ fn bow_arrows_torches_and_bed() {
     let kit = [("bow", 1), ("arrow", 16), ("torch", 16), ("white_bed", 1)];
     let p = run(&kit, &Inventory::default(), Options::default());
     assert_tools_first(&p);
-    for item in ["string", "feather", "white_wool"] {
-        let ok = p.tasks.iter().any(|t| matches!(&t.action, Action::Manual { item: i, reason: ManualReason::MobDrop, .. } if i == item));
-        assert!(ok, "{item} comes from mobs\n{}", report::render(&p));
+    for item in ["feather", "white_wool"] {
+        let ok = p.tasks.iter().any(|t| matches!(&t.action, Action::Hunt { item: i, hostile: false, .. } if i == item));
+        assert!(ok, "{item} comes from animals
+{}", report::render(&p));
     }
+    // string: a cobweb with shears, or a spider; either way not left to a person
+    assert!(!p.tasks.iter().any(|t| matches!(t.action, Action::Manual { .. })), "{}", report::render(&p));
     assert!(p.tasks.iter().any(|t| matches!(&t.action, Action::Gather { item, .. } if item == "flint")));
     assert!(p.tasks.len() <= 40, "{}", report::render(&p));
 }

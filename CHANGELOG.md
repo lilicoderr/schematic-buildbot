@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Survival (planning only)
+- Mob drops are planned as hunt tasks instead of hand-work: beef, porkchop, mutton, chicken, rabbit, leather, feather and white wool from passive animals (two of each species are never killed; named animals, babies, pets, villagers, golems and players are never targets); string, bone, gunpowder, spider eye and rotten flesh from monsters only when the run allows it and it is night. The default reserve is now 12 cooked meat and, with a bow, 16 arrows. Food chores: breeding with wheat and a small crop field near water (till, sow, harvest at full age, sow again). Live behaviour is unverified.
 - Breaking: `survival` and live `nether portal|cast` refuse to run without `--gather-area` or `--allow-gather-anywhere`.
 - More caution around natural-looking builds; guarded live nether actions; resume files are tied to server and goal.
 - `build-bot survival-plan <schematic> [--have file]`: offline plan of what to mine, craft and smelt (tools, durability,

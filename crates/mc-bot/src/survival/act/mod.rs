@@ -4,6 +4,7 @@
 //!
 //! Ground only. Every action waits for the server's confirmation and fails instead of assuming.
 
+pub mod animals;
 pub mod click;
 pub mod craft;
 mod data_v767;
