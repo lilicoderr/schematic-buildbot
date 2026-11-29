@@ -72,7 +72,9 @@ pub fn needs_food(v: &View) -> bool {
 }
 
 /// A skeleton this far away cannot get into bow range during a meal, seen or not.
-pub const EAT_FAR: f64 = BOW_RANGE + 6.0;
+pub const EAT_FAR: f64 = BOW_RANGE + 8.0;
+/// Unseen archers must be this far: a meal lets a skeleton walk about 4.5 blocks.
+pub const EAT_HIDDEN: f64 = BOW_RANGE + 5.0;
 
 /// Whether a 1.6 second meal at `feet` is safe: archers out of range AND out of sight (or far
 /// enough not to arrive), no creeper near or swelling, no melee mob able to reach.
@@ -80,7 +82,7 @@ pub fn safe_to_eat(v: &View, feet: Vec3) -> bool {
     v.mobs.iter().all(|m| {
         let d = feet.dist(m.pos);
         match m.kind() {
-            MobKind::Skeleton => d > EAT_FAR || (d > BOW_RANGE && !mob_sees(v.grid, m, feet)),
+            MobKind::Skeleton => d > EAT_FAR || (d > EAT_HIDDEN && !mob_sees(v.grid, m, feet)),
             MobKind::Creeper => !m.swelling && d > SWELL_CANCEL + 1.0,
             _ => d > 4.0 + m.kind().speed() * 1.8,
         }

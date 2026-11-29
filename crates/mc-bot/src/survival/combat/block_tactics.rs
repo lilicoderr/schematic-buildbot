@@ -145,6 +145,9 @@ pub fn wall_up(v: &View, mem: &mut Memory) -> Option<Decision> {
     let above = wall_cell(v.feet, archer.pos, true);
     let free = |p: BlockPos| v.grid.kind(p) == super::grid::Kind::Air;
     let held = |p: BlockPos| v.grid.kind(p.below()).is_solid();
+    if in_body(v.feet, here) || in_body(v.feet, above) {
+        return None;
+    }
     let at = if free(here) && held(here) {
         here
     } else if free(above) && !free(here) {
@@ -159,9 +162,15 @@ pub fn wall_up(v: &View, mem: &mut Memory) -> Option<Decision> {
 /// In a fight: wall up when two archers or a wounded bot are under fire.
 pub fn fire_cover(v: &View, mem: &mut Memory) -> Option<Decision> {
     let archers = archers_on(v, v.feet);
-    let first = archers.first()?;
-    if archers.len() >= 2 || v.me.health < 12.0 || first.drawing {
+    archers.first()?;
+    if archers.len() >= 2 || v.me.health < 12.0 {
         return wall_up(v, mem);
     }
     None
+}
+
+/// Whether the standing bot's body overlaps the cell `p` (a block cannot be placed there).
+pub fn in_body(feet: Vec3, p: BlockPos) -> bool {
+    let over = |v: f64, c: i32| v + 0.3 > f64::from(c) && v - 0.3 < f64::from(c) + 1.0;
+    over(feet.x, p.x) && over(feet.z, p.z) && feet.y + 1.8 > f64::from(p.y) && feet.y < f64::from(p.y) + 1.0
 }

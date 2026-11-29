@@ -11,7 +11,7 @@ use crate::world::BlockPos;
 
 /// Open the door at this health or above, close it again below `CLOSE_BELOW`.
 pub const OPEN_AT: f32 = 16.0;
-pub const CLOSE_BELOW: f32 = 9.0;
+pub const CLOSE_BELOW: f32 = 11.0;
 /// Mobs farther than this are not waited for.
 const WATCH: f64 = 20.0;
 /// A mob this close to a door cell makes placing a block there impossible.
