@@ -96,7 +96,7 @@ fn crossing_leaves_first_then_holds_until_the_dimension_changes() {
 
 #[test]
 fn crossing_always_gives_up() {
-    for pattern in [|_: u32| true, |_: u32| false, |i: u32| i > 30 && i % 2 == 0] {
+    for pattern in [|_: u32| true, |_: u32| false, |i: u32| i > 30 && i & 1 == 0] {
         let mut c = Crossing::new(Dim::Overworld);
         let failed = (0..1000).any(|i| matches!(c.tick(Dim::Overworld, pattern(i)), Act::Fail(_)));
         assert!(failed);
