@@ -97,4 +97,6 @@ pub struct Memory {
     pub gap: Vec<BlockPos>,
     /// Ticks the shield stays up for an arrow that was loosed but has not landed yet.
     pub arrow_hold: u32,
+    /// An arrow assumed to be flying: ticks until it lands, and where it was loosed from.
+    pub arrow: Option<(i32, Vec3)>,
 }
