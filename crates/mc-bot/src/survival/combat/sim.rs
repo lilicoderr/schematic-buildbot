@@ -194,7 +194,7 @@ impl Sim {
             if self.trace && tick % 10 == 0 {
                 let near: Vec<String> = self.mobs.iter().map(|a| format!("({:.1},{:.1})", a.mob.pos.x, a.mob.pos.z)).collect();
                 let short: String = format!("{decision:?}").chars().take(60).collect();
-                println!("TRACE t{tick} hp{:.0} ({:.1},{:.1}) {} {short}", self.health, self.body.feet.x, self.body.feet.z, near.join(""));
+                println!("TRACE t{tick} {} hp{:.0} ({:.1},{:.1}) {} {short}", memory.phase, self.health, self.body.feet.x, self.body.feet.z, near.join(""));
             }
             quiet = decision == Decision::Done;
             if !matches!(decision, Decision::Shoot { .. }) {

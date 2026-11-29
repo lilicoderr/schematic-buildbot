@@ -267,7 +267,11 @@ fn husks_and_silverfish_are_fought_like_melee_mobs() {
 #[test]
 fn three_skeletons_around_a_shelter() {
     const MOBS: &[(i32, f64, f64)] = &[(SKELETON, 9.5, 0.5), (SKELETON, -8.5, 3.5), (SKELETON, 0.5, -9.5)];
-    let r = run("siege 3 skeletons bow", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40));
+    let r = run("siege 3 skeletons bow", || {
+        let mut s = Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40);
+        s.trace = true;
+        s
+    });
     assert!(r.end == End::Won, "{r:?}");
     let r = run("siege 3 skeletons sword", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS));
     assert!(r.end == End::Won, "{r:?}");
