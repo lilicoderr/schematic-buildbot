@@ -50,16 +50,33 @@ const REACH_XZ: f64 = 0.55;
 
 /// Ticks until the projectile enters the bot's hit box (feet at `feet`), if it ever does.
 pub fn arrival(p: &Projectile, feet: Vec3) -> Option<i32> {
+    arrival_within(p, feet, REACH_XZ)
+}
+
+/// The same with a wider reach: a bot that walks meanwhile moves into the line of an arrow
+/// that would pass beside it, so the shield is raised for those as well.
+pub fn arrival_within(p: &Projectile, feet: Vec3, reach: f64) -> Option<i32> {
     let (mut pos, mut vel) = (p.pos, p.vel);
     for t in 1..=LOOKAHEAD {
         pos = Vec3::new(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
         vel = Vec3::new(vel.x * p.kind.drag(), vel.y * p.kind.drag() - p.kind.gravity(), vel.z * p.kind.drag());
-        let inside = (pos.x - feet.x).abs() < REACH_XZ && (pos.z - feet.z).abs() < REACH_XZ && pos.y > feet.y - 0.25 && pos.y < feet.y + 2.05;
+        let inside = (pos.x - feet.x).abs() < reach && (pos.z - feet.z).abs() < reach && pos.y > feet.y - 0.25 && pos.y < feet.y + 2.05;
         if inside {
             return Some(t);
         }
     }
     None
+}
+
+/// Where the projectile is after `ticks` more ticks of flight: just before it lands, this is
+/// the side the shield has to face (an arrow that passes close by changes its bearing fast).
+pub fn position_after(p: &Projectile, ticks: i32) -> Vec3 {
+    let (mut pos, mut vel) = (p.pos, p.vel);
+    for _ in 0..ticks.max(0) {
+        pos = Vec3::new(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
+        vel = Vec3::new(vel.x * p.kind.drag(), vel.y * p.kind.drag() - p.kind.gravity(), vel.z * p.kind.drag());
+    }
+    pos
 }
 
 /// What the shield must do: face `from` and be up by `raise_at` ticks from now.

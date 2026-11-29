@@ -19,11 +19,16 @@ impl Default for Reserve {
     }
 }
 
+const OTHER_FOOD: [&str; 8] =
+    ["cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_rabbit", "cooked_cod", "cooked_salmon", "bread", "baked_potato"];
+
 /// `wanted` plus the reserve. Arrows only count when a bow is held or wanted.
 pub fn with_reserve(wanted: &BTreeMap<String, u32>, have: &Inventory, r: Reserve) -> BTreeMap<String, u32> {
     let mut out = wanted.clone();
     let bow = wanted.contains_key("bow") || have.tools.iter().any(|t| t.0 == "bow") || have.items.contains_key("bow");
-    let list = [("cooked_beef", r.food), ("cobblestone", r.blocks), ("torch", r.torches), ("arrow", if bow { r.arrows } else { 0 })];
+    // other cooked food (and bread) held is food already; cooked beef itself is counted by the plan
+    let food = r.food.saturating_sub(have.items.iter().filter(|(i, _)| OTHER_FOOD.contains(&i.as_str())).map(|(_, n)| *n).sum());
+    let list = [("cooked_beef", food), ("cobblestone", r.blocks), ("torch", r.torches), ("arrow", if bow { r.arrows } else { 0 })];
     for (item, n) in list.into_iter().filter(|l| l.1 > 0) {
         *out.entry(item.to_string()).or_default() += n;
     }

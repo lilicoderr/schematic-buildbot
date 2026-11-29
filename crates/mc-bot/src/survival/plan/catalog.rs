@@ -4,6 +4,7 @@
 
 use super::data::{Data, Ingredient, Recipe, RecipeKind};
 use super::graph::ManualReason;
+use super::hunt::{self, HuntSource};
 use super::manual::{self, Rule};
 use super::sources::{self, GatherSource};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,6 +16,8 @@ const NO_SOURCE_COST: f32 = 100_000.0;
 #[derive(Debug, Clone)]
 pub enum Method {
     Gather(GatherSource),
+    /// Kill animals or monsters for the drop.
+    Hunt(HuntSource),
     Make(&'static Recipe),
     Manual(Rule),
 }
@@ -98,6 +101,11 @@ fn build() -> Catalog {
     let silk = sources::silk_only();
     for (item, source) in sources::gather_sources() {
         c.best.insert(item, (source.cost, Method::Gather(source)));
+    }
+    for (item, source) in hunt::hunt_sources() {
+        if !c.best.contains_key(item) {
+            c.best.insert(item, (source.cost, Method::Hunt(source)));
+        }
     }
     // Hand-work and last resorts first, so recipes that use such items can be priced.
     let mut ruled: Vec<(&'static str, Rule)> = Vec::new();

@@ -104,6 +104,11 @@ impl Body for Fighter {
     }
     fn wear_best(&mut self) -> Res<()> { Body::wear_best(&mut self.hands) }
     fn toss(&mut self, item: &str, count: u32) -> Res<u32> { Body::toss(&mut self.hands, item, count) }
+    fn animals(&self, radius: f64) -> Vec<super::body::Animal> { Body::animals(&self.hands, radius) }
+    fn attack(&mut self, id: i32) -> Res<()> { Body::attack(&mut self.hands, id) }
+    fn feed(&mut self, id: i32, item: &str) -> Res<()> { Body::feed(&mut self.hands, id, item) }
+    fn use_on(&mut self, item: &str, p: BlockPos) -> Res<()> { Body::use_on(&mut self.hands, item, p) }
+    fn crop_age(&self, p: BlockPos) -> Option<u8> { Body::crop_age(&self.hands, p) }
 }
 
 #[cfg(test)]

@@ -9,9 +9,10 @@ use crate::survival::plan::{Action, Dimension, SurvivalPlan, Task};
 use std::collections::BTreeSet;
 
 /// Whether the bot cannot do this: it is for a person or in another dimension.
-fn beyond(action: &Action) -> bool {
+fn beyond(action: &Action, monsters: bool) -> bool {
     match action {
         Action::Manual { .. } | Action::Smith { .. } => true,
+        Action::Hunt { hostile, .. } => *hostile && !monsters,
         Action::Gather { dimension, .. } => *dimension != Dimension::Overworld,
         _ => false,
     }
@@ -20,7 +21,7 @@ fn beyond(action: &Action) -> bool {
 /// What stands between the bot and the whole plan, as "count x item" lines. Empty: the bot can
 /// do all of it.
 pub fn out_of_reach(plan: &SurvivalPlan) -> Vec<String> {
-    let tasks = plan.tasks.iter().filter(|t| beyond(&t.action)).map(|t| {
+    let tasks = plan.tasks.iter().filter(|t| beyond(&t.action, false)).map(|t| {
         let (item, n) = t.action.output();
         format!("{n} x {item}")
     });
@@ -30,9 +31,14 @@ pub fn out_of_reach(plan: &SurvivalPlan) -> Vec<String> {
 
 /// The first task the bot can do: not for a person, in the overworld, and not waiting for one.
 pub fn next_task(plan: &SurvivalPlan) -> Option<&Task> {
+    next_task_with(plan, false)
+}
+
+/// [`next_task`]; `monsters`: hunting them is allowed right now.
+pub fn next_task_with(plan: &SurvivalPlan, monsters: bool) -> Option<&Task> {
     let mut blocked = BTreeSet::new();
     for task in &plan.tasks {
-        if beyond(&task.action) || task.deps.iter().any(|d| blocked.contains(d)) {
+        if beyond(&task.action, monsters) || task.deps.iter().any(|d| blocked.contains(d)) {
             blocked.insert(task.id);
         } else {
             return Some(task);
@@ -96,6 +102,10 @@ impl<B: Body> Run<B> {
                     },
                     explorer,
                 )
+            }
+            Action::Hunt { item, count, mobs, hostile, .. } => {
+                self.reclaim_stations()?;
+                self.hunt_task(item, *count, mobs, *hostile, explorer)
             }
             Action::Craft { item, times, table, inputs, pattern, .. } => {
                 self.craft_task(&woods, item, *times, *table, inputs, pattern.as_deref())

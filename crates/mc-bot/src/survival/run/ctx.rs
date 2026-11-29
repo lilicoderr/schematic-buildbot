@@ -41,6 +41,13 @@ pub struct Run<B: Body> {
     pub(super) last_beat: Option<Instant>,
     /// The rest of the vein being followed (see `vein`), nearest first.
     pub(super) vein: Vec<BlockPos>,
+    /// May the loop go after monsters for their drops (string, bone, gunpowder)? At night only.
+    pub hunt_hostile: bool,
+    /// The crop field being tended, once there is one.
+    pub(super) farm: Option<crate::nav::Cell>,
+    /// When food chores (breeding, farming) last ran, and when animals were last bred.
+    pub(super) chores_at: Option<Instant>,
+    pub(super) bred_at: Option<Instant>,
     /// Tunnel blocks dug since the last torch.
     pub(super) dark: u32,
 }
@@ -62,6 +69,10 @@ impl<B: Body> Run<B> {
             task_label: String::new(),
             last_beat: None,
             vein: Vec::new(),
+            hunt_hostile: false,
+            farm: None,
+            chores_at: None,
+            bred_at: None,
             dark: 0,
         }
     }

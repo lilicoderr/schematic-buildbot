@@ -15,9 +15,16 @@ impl<B: Body> Run<B> {
             }
         }
         let mut wanted = wanted.clone();
+        if let Some(meal) = self.food_first() {
+            // starving with game in sight: that meal before anything else
+            wanted = meal;
+        }
         if let Some((cooked, n)) = self.food_wants() {
-            // raw meat in the bag: have it cooked rather than carry it
-            *wanted.entry(cooked).or_default() += n;
+            // raw meat in the bag: have it cooked rather than carry it. Cooking what is held is
+            // not a reason to hunt for more, so this only raises the wish up to what is held.
+            let held = have.items.get(&cooked).copied().unwrap_or(0);
+            let wish = wanted.entry(cooked).or_default();
+            *wish = (*wish).max(n + held);
         }
         for s in self.stations_near() {
             have.add(&s, 1, None);
@@ -36,6 +43,7 @@ pub(super) fn kind(a: &Action) -> &'static str {
         Action::Craft { .. } => "craft",
         Action::Smelt { .. } => "smelt",
         Action::Smith { .. } => "smith",
+        Action::Hunt { .. } => "hunt",
         Action::Manual { .. } => "manual",
     }
 }

@@ -24,6 +24,15 @@ pub struct Mock {
     pub lose_at_dig: Option<u32>,
     pub deaths: u32,
     pub slots: usize,
+    /// Hunger bar (20 is full).
+    pub hunger: i32,
+    /// Animals standing about (see `Body::animals`; the mock reports every one of them).
+    pub animals: Vec<MockAnimal>,
+    /// Ids fed so far, and swings taken.
+    pub fed: Vec<i32>,
+    pub swings: u32,
+    /// Growth stage of the crops planted (the block is `wheat`, `carrots` or `potatoes`).
+    pub ages: HashMap<BlockPos, u8>,
 }
 
 impl Mock {
@@ -31,7 +40,7 @@ impl Mock {
         Mock {
             terrain, changed: HashMap::new(), inv: Inventory::default(), feet: (0, 64, 0),
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
-            deaths: 0, slots: 36,
+            deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
         }
     }
 
@@ -77,5 +86,34 @@ pub(super) fn drop_of(block: &str) -> Option<&str> {
         "coal_ore" => Some("coal"),
         b if b.ends_with("_leaves") => None,
         b => Some(b),
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MockAnimal {
+    pub id: i32,
+    pub species: &'static str,
+    pub at: Cell,
+    pub hp: i32,
+    pub baby: bool,
+    pub named: bool,
+    pub white: bool,
+}
+
+impl MockAnimal {
+    pub fn new(id: i32, species: &'static str, at: Cell) -> MockAnimal {
+        MockAnimal { id, species, at, hp: 10, baby: false, named: false, white: true }
+    }
+}
+
+/// What a kill leaves lying there.
+pub(super) fn animal_drops(species: &str) -> &'static [&'static str] {
+    match species {
+        "cow" => &["beef", "beef", "leather"],
+        "pig" => &["porkchop", "porkchop"],
+        "sheep" => &["mutton", "white_wool"],
+        "chicken" => &["chicken", "feather"],
+        "rabbit" => &["rabbit"],
+        _ => &[],
     }
 }

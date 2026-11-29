@@ -29,7 +29,7 @@ fn demand(tasks: &[Task]) -> BTreeMap<String, u64> {
                     *d.entry(i.clone()).or_default() += u64::from(*n);
                 }
             }
-            Action::Gather { .. } => {}
+            Action::Gather { .. } | Action::Hunt { .. } => {}
         }
     }
     d

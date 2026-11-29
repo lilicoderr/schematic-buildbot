@@ -154,11 +154,11 @@ fn materials_in_a_far_chest_are_hauled_in_trips_to_a_chest_by_the_site() {
 #[test]
 fn unobtainable_materials_are_refused_before_anything_is_dug() {
     let _bound = watchdog(60);
-    let schem = Schematic::parse("palette W white_wool\nlayer 0\nWW\n").unwrap();
+    let schem = Schematic::parse("palette W sponge\nlayer 0\nWW\n").unwrap();
     let plan = crate::slice::slice_survival(&schem, (0, 64, 0), 767).unwrap();
     let job = Job::new(&plan, SITE, "dirt", &known).unwrap();
     let mut run = runner(Mock::new(woods));
     let Provision::Refused(why) = run.provision(&job) else { panic!("not refused") };
-    assert!(why.iter().any(|w| w.contains("wool")), "{why:?}");
+    assert!(why.iter().any(|w| w.contains("sponge")), "{why:?}");
     assert_eq!(run.body.dug, 0);
 }

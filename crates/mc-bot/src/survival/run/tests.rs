@@ -162,7 +162,7 @@ fn comes_down_from_a_tree_top() {
 #[test]
 fn what_needs_a_person_is_reported() {
     let mut r = run(Mock::new(oaks), State::default());
-    let outcome = r.run(&want("white_wool", 1));
+    let outcome = r.run(&want("ender_pearl", 1));
     assert!(matches!(outcome, Outcome::NeedsPerson(_)), "{outcome:?}");
 }
 

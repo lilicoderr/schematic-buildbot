@@ -5,7 +5,7 @@ use super::body::{Body, Fail, Res};
 use super::ctx::Run;
 use super::explore::Explorer;
 use super::replan::{kind, leftover};
-use super::task::{needed, next_task, stations_wanted};
+use super::task::{needed, next_task_with, stations_wanted};
 use super::wood::Woods;
 use std::collections::BTreeMap;
 
@@ -45,7 +45,8 @@ impl<B: Body> Run<B> {
         for _ in 0..MAX_ROUNDS {
             self.state.save();
             let todo = self.current_plan(wanted);
-            let Some(task) = next_task(&todo) else { return Ok(leftover(&todo)) };
+            let monsters = self.hunt_hostile && self.body.is_night();
+            let Some(task) = next_task_with(&todo, monsters) else { return Ok(leftover(&todo)) };
             self.keep_stations = stations_wanted(&todo);
             let (item, count) = task.action.output();
             let key = format!("{}:{item}", kind(&task.action));
@@ -55,7 +56,7 @@ impl<B: Body> Run<B> {
                 self.say(format!("[{} tasks left] {label}", todo.tasks.len()));
                 last = label;
             }
-            let done = self.upkeep().and_then(|_| self.execute(task, &mut explorer));
+            let done = self.upkeep().and_then(|_| self.food_chores()).and_then(|_| self.execute(task, &mut explorer));
             let why = match done {
                 Ok(()) => {
                     failures.remove(&key);

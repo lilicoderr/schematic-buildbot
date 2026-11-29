@@ -10,6 +10,7 @@ fn key(action: &Action) -> String {
         Action::Gather { item, blocks, tool, dimension, .. } => format!("g {item} {blocks:?} {tool:?} {dimension:?}"),
         Action::Craft { item, per_craft, inputs, pattern, .. } => format!("c {item} {per_craft} {inputs:?} {pattern:?}"),
         Action::Smelt { item, input, fuel, .. } => format!("s {item} {input} {fuel}"),
+        Action::Hunt { item, mobs, hostile, .. } => format!("u {item} {mobs:?} {hostile}"),
         Action::Smith { item, .. } => format!("m {item}"),
         Action::Manual { item, reason, hint, .. } => format!("h {item} {reason:?} {hint}"),
     }
@@ -21,6 +22,11 @@ fn add(into: &mut Action, from: &Action) {
             *count += c;
             *breaks += b;
             *dig_ticks += d;
+        }
+        (Action::Hunt { count, kills, seconds, .. }, Action::Hunt { count: c, kills: k, seconds: s, .. }) => {
+            *count += c;
+            *kills += k;
+            *seconds += s;
         }
         (Action::Craft { times, .. }, Action::Craft { times: t, .. }) => *times += t,
         (Action::Smelt { count, fuel, fuel_count, .. }, Action::Smelt { count: c, .. }) => {

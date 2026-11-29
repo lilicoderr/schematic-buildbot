@@ -21,6 +21,8 @@ pub struct Hands {
     pub client: PlayClient,
     pub inv: Inventory,
     pub drops: Drops,
+    /// Animals and other creatures in sight (see `animals`).
+    pub animals: super::animals::Animals,
     pub vitals: Vitals,
     /// The container the server just opened: (window id, menu type).
     pub(super) opened: Option<(i32, i32)>,
@@ -74,7 +76,7 @@ impl Hands {
 
     pub fn new(client: PlayClient) -> Self {
         let vitals = Vitals { health: 20.0, food: 20, saturation: 5.0 };
-        Hands { client, inv: Inventory::default(), drops: Drops::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None }
+        Hands { client, inv: Inventory::default(), drops: Drops::default(), animals: Default::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None }
     }
 
     /// Apply the tapped packets to the survival state.
@@ -106,7 +108,10 @@ impl Hands {
                 day.map(drop)
             }
             ids::CB_TAKE_ITEM_ENTITY => self.on_take(b),
-            other => self.drops.apply(other, b),
+            other => {
+                self.animals.apply(other, &mut b.clone());
+                self.drops.apply(other, b)
+            }
         };
         let inventory = matches!(id, ids::CB_CONTAINER_SET_CONTENT | ids::CB_CONTAINER_SET_SLOT);
         if ok.is_none() && inventory {

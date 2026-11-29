@@ -28,6 +28,7 @@ fn position(p: &SurvivalPlan, kind: &str, item: &str) -> usize {
                 Action::Craft { .. } => "craft",
                 Action::Smelt { .. } => "smelt",
                 Action::Smith { .. } => "smith",
+                Action::Hunt { .. } => "hunt",
                 Action::Manual { .. } => "manual",
             };
             k == kind && t.action.output().0 == item
@@ -124,7 +125,7 @@ fn inventory_shortens_the_plan_and_worn_tools_get_replaced() {
 
 #[test]
 fn nether_manual_and_creative_items_are_reported() {
-    let p = run(&want(&[("quartz_block", 2), ("white_wool", 2), ("bedrock", 4), ("stripped_oak_log", 2), ("netherite_block", 1)]), &Inventory::default());
+    let p = run(&want(&[("quartz_block", 2), ("ender_pearl", 2), ("bedrock", 4), ("stripped_oak_log", 2), ("netherite_block", 1)]), &Inventory::default());
     assert!(p.tasks.iter().any(|t| matches!(&t.action, Action::Gather { item, dimension: Dimension::Nether, .. } if item == "quartz")));
     assert!(p.tasks.iter().any(|t| matches!(&t.action, Action::Manual { reason: ManualReason::MobDrop, .. })));
     let strip = &p.tasks[position(&p, "manual", "stripped_oak_log")];

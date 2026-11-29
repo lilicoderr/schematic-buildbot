@@ -28,6 +28,7 @@ pub fn seconds(action: &Action) -> f64 {
     match action {
         Action::Gather { breaks, dig_ticks, .. } => *dig_ticks as f64 / 20.0 + f64::from(*breaks) * PER_BREAK,
         Action::Craft { times, table, .. } => WINDOW * f64::from(u8::from(*table)) + 0.5 + PER_CRAFT * f64::from(*times),
+        Action::Hunt { seconds, .. } => f64::from(*seconds),
         Action::Smelt { count, .. } => WINDOW * 2.0 + SMELT_SECS * f64::from(*count),
         Action::Smith { count, .. } => WINDOW + f64::from(*count),
         Action::Manual { .. } => MANUAL,
@@ -59,7 +60,7 @@ pub fn estimate(plan: &SurvivalPlan) -> Estimate {
                 bot = start + secs;
                 done[t.id] = bot;
                 match a {
-                    Action::Gather { .. } => e.gather += secs,
+                    Action::Gather { .. } | Action::Hunt { .. } => e.gather += secs,
                     _ => e.craft += secs,
                 }
             }
