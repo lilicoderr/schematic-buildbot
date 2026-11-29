@@ -2,7 +2,7 @@
 //! list (scaffold included), bring it to the site and build. Both phases resume.
 
 use super::plan_cmds::fail;
-use super::survival_build_cmd::{build_phase, print_needs, print_shortfalls, read_resume};
+use super::survival_build_cmd::{build_phase, print_needs, print_shortfalls, read_resume, refuses_unseen};
 use mc_bot::nav::Cell;
 use mc_bot::schematic::Schematic;
 use mc_bot::survival::build::needs::{needs, SCAFFOLD_ITEMS};
@@ -14,10 +14,12 @@ use mc_bot::survival::run::{Body, Outcome, Run};
 use mc_bot::{slice, tr};
 use std::path::{Path, PathBuf};
 
+#[derive(Default)]
 pub struct Options {
     pub site: Option<Cell>,
     pub scaffold: Option<String>,
     pub build_state: Option<String>,
+    pub break_unseen: bool,
 }
 
 /// `connect` joins the server; nothing connects before the blueprint is known to be buildable.
@@ -51,6 +53,9 @@ pub fn then_build(schem: &Schematic, gather_state: &Path, o: &Options, connect: 
                 job_file.display(), s.site, s.scaffold
             ));
         }
+    }
+    if refuses_unseen(&plan, building.map_or(0, |s| s.steps_done), o.break_unseen) {
+        return 3;
     }
     let mut run = connect();
     let fresh = known_job.is_none();
@@ -88,7 +93,7 @@ pub fn then_build(schem: &Schematic, gather_state: &Path, o: &Options, connect: 
     // nobody reads the combat layer's packets any more
     hands.watch = &[];
     hands.watched.clear();
-    let config = Config { chests, state_file: Some(build_file) };
+    let config = Config { chests, state_file: Some(build_file), break_unseen: o.break_unseen };
     let code = build_phase(hands, &plan, &config, Some(&chosen.scaffold), building);
     if code == 0 {
         let _ = std::fs::remove_file(&job_file);

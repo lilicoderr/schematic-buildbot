@@ -4,6 +4,7 @@
 use super::plan_cmds::{fail, flag, positionals};
 use mc_bot::plan::Plan;
 use mc_bot::survival::act::Hands;
+use mc_bot::survival::build::excursion::hidden_breaks;
 use mc_bot::survival::build::needs::{needs, Needs, Shortfall};
 use mc_bot::survival::build::prepare::{prepare, Prepared};
 use mc_bot::survival::build::run::{run, Config, Report};
@@ -16,8 +17,8 @@ const VALUED: [&str; 5] = ["--chest", "--scaffold", "--name", "--state", "--lang
 
 fn usage() -> String {
     tr!(
-        "usage: build-bot survival-build <schematic file or URL> <host:port> [--chest x,y,z ...] [--scaffold dirt|cobblestone] [--name Bot] [--state file]\n       build-bot survival-build <schematic> --dry-run\n  1.21.1 only. The build starts where the bot stands, on flat clear ground. Run it again to resume.",
-        "사용법: build-bot survival-build <설계도 파일 또는 URL> <호스트:포트> [--chest x,y,z ...] [--scaffold dirt|cobblestone] [--name 이름] [--state 파일]\n       build-bot survival-build <설계도> --dry-run\n  1.21.1 전용. 평평하고 비어 있는 땅에서 봇이 선 자리부터 짓습니다. 다시 실행하면 이어서 짓습니다."
+        "usage: build-bot survival-build <schematic file or URL> <host:port> [--chest x,y,z ...] [--scaffold dirt|cobblestone] [--name Bot] [--state file] [--break-unseen-scaffold]\n       build-bot survival-build <schematic> --dry-run\n 1.21.1 only. The build starts where the bot stands, on flat clear ground. Run it again to resume.",
+        "사용법: build-bot survival-build <설계도 파일 또는 URL> <호스트:포트> [--chest x,y,z ...] [--scaffold dirt|cobblestone] [--name 이름] [--state 파일] [--break-unseen-scaffold]\n      build-bot survival-build <설계도> --dry-run\n  1.21.1 전용. 평평하고 비어 있는 땅에서 봇이 선 자리부터 짓습니다. 다시 실행하면 이어서 짓습니다."
     )
 }
 
@@ -81,7 +82,7 @@ pub fn survival_build_cmd(args: &[String]) {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         return println!("{}", usage());
     }
-    let positional = positionals(args, &VALUED, &["--dry-run"]).unwrap_or_else(|e| fail(e));
+    let positional = positionals(args, &VALUED, &["--dry-run", UNSEEN_FLAG]).unwrap_or_else(|e| fail(e));
     let dry = args.iter().any(|a| a == "--dry-run");
     let Some(source) = positional.first() else { fail(usage()) };
     let schem = super::load_schematic(source)
@@ -105,7 +106,11 @@ pub fn survival_build_cmd(args: &[String]) {
     let file = flag(args, "--state").unwrap_or_else(|| format!("{}.survival-state", schem.name.replace(|c: char| !c.is_alphanumeric(), "_")));
     let file = std::path::PathBuf::from(file);
     let saved = read_resume(&file, state::fingerprint(&plan), state::resume);
-    let config = Config { chests: chests(args), state_file: Some(file) };
+    let break_unseen = args.iter().any(|a| a == UNSEEN_FLAG);
+    if refuses_unseen(&plan, saved.map_or(0, |s| s.steps_done), break_unseen) {
+        std::process::exit(3);
+    }
+    let config = Config { chests: chests(args), state_file: Some(file), break_unseen };
     let forced = flag(args, "--scaffold");
 
     let mut hands = Hands::join(addr, host, port, &name).unwrap_or_else(|e| fail(e.to_string()));
@@ -113,6 +118,24 @@ pub fn survival_build_cmd(args: &[String]) {
     if code != 0 {
         std::process::exit(code);
     }
+}
+
+pub(super) const UNSEEN_FLAG: &str = "--break-unseen-scaffold";
+
+/// Whether the plan has scaffold, from step `from` on, that the sight rule would stop at, and
+/// the user has not allowed breaking it by reach. Said before anything is gathered or placed.
+pub(super) fn refuses_unseen(plan: &Plan, from: usize, allowed: bool) -> bool {
+    let hidden: Vec<_> = hidden_breaks(plan).into_iter().filter(|h| h.0 >= from).collect();
+    let Some(&(first, _)) = hidden.first() else { return false };
+    println!(
+        "{}",
+        tr!(
+            "{} scaffold block(s) of this plan cannot be seen from anywhere the bot can stand (first at step {}). Add {} to break those by reach alone",
+            "이 계획의 비계 {}개는 봇이 설 수 있는 어느 자리에서도 보이지 않습니다 (처음은 {}단계). {} 를 붙이면 닿는 거리만으로 부숩니다",
+            hidden.len(), first + 1, UNSEEN_FLAG
+        )
+    );
+    !allowed
 }
 
 /// A resume file's contents (`None`: no file). A file of another plan ends the program.
