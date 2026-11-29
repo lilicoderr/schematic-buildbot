@@ -1,8 +1,9 @@
 //! Mine blocks of some kinds until the inventory holds enough of their drop.
 
 use super::error::{fail, Result};
-use super::safety::gather_refusal;
+use super::safety::{gather_refusal, tree_refusal};
 use super::session::Hands;
+use crate::survival::run::body::Body;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -45,7 +46,9 @@ impl Hands {
             let untried: Vec<_> = found
                 .into_iter()
                 .filter(|p| !failed.contains(p))
-                .filter(|&p| match gather_refusal(&|q| self.block_name(q), &kept, p) {
+                .filter(|&p| match gather_refusal(&|q| Body::block(self, q), &kept, p)
+                    .or_else(|| tree_refusal(&|q| Body::block(self, q), p))
+                {
                     Some(why) => {
                         refused = Some(why);
                         false

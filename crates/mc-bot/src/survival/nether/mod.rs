@@ -35,6 +35,8 @@ mod tests_lava;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
+mod tests_review;
+#[cfg(test)]
 mod tests_safety;
 #[cfg(test)]
 mod tests_search;

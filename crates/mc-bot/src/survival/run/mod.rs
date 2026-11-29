@@ -46,3 +46,5 @@ mod mock_dig;
 mod safety_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod residual_tests;
