@@ -151,6 +151,7 @@ fn bridge_over_gap() {
     assert!(!plan(&g, &tight, (0, 1, 0), &goal).complete);
     let mut c = cfg();
     c.can_place = true;
+    c.max_fall = 0;
     let p = plan(&g, &c, (0, 1, 0), &goal);
     assert!(p.complete);
     assert_eq!(p.moves.iter().filter(|m| m.kind == MoveKind::Bridge).count(), 3);
