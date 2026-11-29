@@ -114,3 +114,10 @@ fn the_unfinished_stages_stop_the_speedrun_with_a_message() {
     let mut run = Run::new(Mock::new(world), State::default());
     assert!(matches!(super::run(&mut run), Outcome::NeedsPerson(_) | Outcome::Stuck(_) | Outcome::NotImplemented(_)));
 }
+
+#[test]
+fn zz_print_times() {
+    use crate::survival::plan::time::estimate;
+    let e = estimate(&plan(&Goal::Speedrun.wanted(), &Inventory::default()));
+    panic!("TIMES std={:?} fast={:?} bed={:?} beds={} kitest={:?}", stages(Profile::Standard), stages(Profile::Speedrun { bed: false }), stages(Profile::Speedrun { bed: true }), super::time::beds_secs(), e);
+}
