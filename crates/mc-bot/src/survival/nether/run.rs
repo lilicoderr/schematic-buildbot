@@ -4,13 +4,14 @@
 use super::body::NetherBody;
 use super::bridge::{protected, BridgeStep};
 use super::frame::{inspect, Frame};
-use super::hazard::{safe_obsidian, safe_stand, safe_to_dig};
+use super::hazard::{at, safe_obsidian, safe_stand, safe_to_dig};
 use super::lava::{eye, fluid_aim, lava_reach, CastPlan, Scoop};
 use super::portal_build::{preflight, script, BuildStep, Supplies};
 use super::route::route;
 use super::world::{is, open};
 use crate::nav::{cell_feet, Cell};
 use crate::survival::act::error::{fail, Result};
+use crate::survival::act::safety::gather_refusal;
 use crate::survival::act::terrain::visible_face;
 use crate::world::{eye_to_box, BlockPos, Face, Vec3};
 
@@ -145,6 +146,13 @@ pub fn pick_up(body: &mut dyn NetherBody, item: &str) -> Result<()> {
     Ok(())
 }
 
+/// Gathering leaves alone what the survival loop would ([`gather_refusal`]: protected cells,
+/// anything not natural or next to a build) and every block that is part of or touches a portal.
+fn may_gather(body: &dyn NetherBody, target: BlockPos) -> bool {
+    let by_portal = (-1..=1).any(|x| (-1..=1).any(|y| (-1..=1).any(|z| is(body, at(target, x, y, z), "nether_portal"))));
+    !by_portal && gather_refusal(&|p| body.block(p), &|p| body.is_protected(p), target).is_none()
+}
+
 /// Mine `blocks` until `count` more `item` are carried. Returns the blocks broken.
 pub fn gather(body: &mut dyn NetherBody, blocks: &[&str], item: &str, count: u32) -> Result<u32> {
     let goal = body.count(item).saturating_add(count.min(2304) as i32);
@@ -159,7 +167,7 @@ pub fn gather(body: &mut dyn NetherBody, blocks: &[&str], item: &str, count: u32
         let found = body.find(blocks, 64);
         let untried: Vec<BlockPos> = found.into_iter().filter(|p| !failed.contains(p)).take(24).collect();
         for target in untried {
-            if mine(body, target).is_ok() {
+            if may_gather(&*body, target) && mine(body, target).is_ok() {
                 dug = true;
                 broken += 1;
                 pick_up(body, item)?;

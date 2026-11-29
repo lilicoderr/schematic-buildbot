@@ -111,4 +111,8 @@ fn gathering_leaves_ore_that_holds_back_lava() {
     assert_eq!(run::gather(&mut body, &["nether_quartz_ore"], "quartz", 1).unwrap(), 1);
     assert!(run::gather(&mut body, &["nether_quartz_ore"], "quartz", 1).is_err());
     assert_eq!(body.block(p(-8, 64, 0)), Some("nether_quartz_ore"));
+    // next to somebody's work: never taken
+    body.world.set(p(0, 64, 4), "nether_quartz_ore");
+    body.world.set(p(1, 64, 4), "cobblestone");
+    assert!(run::gather(&mut body, &["nether_quartz_ore"], "quartz", 1).is_err());
 }

@@ -33,6 +33,8 @@ pub trait NetherBody: View {
     fn wait_block(&mut self, at: BlockPos, done: &dyn Fn(&str) -> bool, ticks: u32) -> Result<bool>;
     /// Loaded blocks of these names, nearest first.
     fn find(&self, names: &[&str], limit: usize) -> Vec<BlockPos>;
+    /// Cells nobody may gather: the caller's protect list and the bot's own blocks.
+    fn is_protected(&self, at: BlockPos) -> bool;
     /// Where dropped stacks of `item` lie nearby.
     fn drops(&self, item: &str) -> Vec<Vec3>;
 }
@@ -142,6 +144,10 @@ impl NetherBody for Hands {
 
     fn find(&self, names: &[&str], limit: usize) -> Vec<BlockPos> {
         self.find_blocks(names, 32, limit)
+    }
+
+    fn is_protected(&self, at: BlockPos) -> bool {
+        self.protected.contains(&at) || self.placed.contains(&at)
     }
 
     fn drops(&self, item: &str) -> Vec<Vec3> {

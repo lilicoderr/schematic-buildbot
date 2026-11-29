@@ -191,6 +191,9 @@ impl NetherBody for Fake {
         found.truncate(limit);
         found
     }
+    fn is_protected(&self, _at: BlockPos) -> bool {
+        false
+    }
     fn drops(&self, _item: &str) -> Vec<Vec3> {
         Vec::new()
     }
