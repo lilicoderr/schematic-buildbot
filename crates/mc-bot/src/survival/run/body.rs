@@ -81,6 +81,10 @@ pub trait Body {
     /// Come back after [`Fail::Died`].
     fn respawn(&mut self) -> Res<()>;
     /// Whether it is dark enough for hostile mobs to spawn on the surface (unknown: no).
+    /// Hands that can work near lava (obsidian, portals); `None` for bodies that cannot.
+    fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> {
+        None
+    }
     fn is_night(&self) -> bool {
         false
     }
