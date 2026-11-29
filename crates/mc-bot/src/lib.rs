@@ -43,6 +43,7 @@ pub mod scaffold;
 pub mod schem;
 pub mod shapes;
 pub mod shorten;
+pub mod sight;
 pub mod sim;
 pub mod sim_rules;
 pub mod site_check;

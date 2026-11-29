@@ -40,14 +40,11 @@ pub struct Report {
 pub struct Config {
     pub chests: Vec<BlockPos>,
     pub state_file: Option<PathBuf>,
-    /// Break scaffold that no place with a way back shows by reach alone, instead of stopping.
-    pub break_unseen: bool,
 }
 
 struct Builder<'a> {
     plan: &'a Plan,
     chests: &'a [BlockPos],
-    break_unseen: bool,
     off: Offset,
     scaffold: String,
     world: World,
@@ -139,8 +136,9 @@ impl Builder<'_> {
                 self.flush(h, level)?;
                 let at = off.pos(*p);
                 let ours = self.ours.contains(&at);
-                let how = steps::remove(h, at, ours, self.break_unseen)?;
-                self.report.scaffold_broken += u32::from(how != steps::Removal::GoneAlready);
+                if steps::remove(h, at, ours)? {
+                    self.report.scaffold_broken += 1;
+                }
                 self.ours.remove(&at);
                 if !matches!(plan.steps.get(i + 1), Some(Step::Break(_))) {
                     self.on_plan(h)?;
@@ -182,7 +180,7 @@ pub fn run(h: &mut Hands, plan: &Plan, ready: &Ready, config: &Config, say: &mut
     let safe = safe_steps(plan);
     let supply = Supply { plan, scaffold: &ready.scaffold, trips: 0, quiet_until: 0, safe };
     let world = World::new(plan.header.origin.1, plan.header.start);
-    let mut b = Builder { plan, chests: &config.chests, break_unseen: config.break_unseen, off, scaffold: ready.scaffold.clone(), world, supply, scaffold_cells: HashSet::new(), ours: HashSet::new(), report: Report::default() };
+    let mut b = Builder { plan, chests: &config.chests, off, scaffold: ready.scaffold.clone(), world, supply, scaffold_cells: HashSet::new(), ours: HashSet::new(), report: Report::default() };
     // replay what an earlier run did
     for (i, st) in plan.steps[..from].iter().enumerate() {
         sim::apply(&mut b.world, st).or_else(|m| fail(format!("step {}: {m}", i + 1)))?;

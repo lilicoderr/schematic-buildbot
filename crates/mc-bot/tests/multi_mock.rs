@@ -19,6 +19,14 @@ const SPAWN: (i32, i32, i32) = (0, 65, 0);
 /// The blocks standing in the mock world, kept from one run to the next.
 type World = Arc<Mutex<BTreeSet<(i32, i32, i32)>>>;
 
+/// Wait (not for ever) until `flag` is up.
+fn until(flag: &AtomicBool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !flag.load(Ordering::SeqCst) && Instant::now() < end {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// One bot's connection: confirms placements and digs, bounces a bot that sinks below the ground,
 /// and hangs up at its `die_after`-th click. When one is to die, the others are held at their 5th
 /// click until it has, so none can finish its strip first, however slow the machine is.
@@ -26,11 +34,12 @@ fn serve(listener: TcpListener, die_after: Vec<Option<usize>>, world: World) {
     let mut conns = Vec::new();
     let someone_dies = die_after.iter().any(Option::is_some);
     let died = Arc::new(AtomicBool::new(false));
+    let working = Arc::new(AtomicBool::new(false));
     for die in die_after {
         let mut p = Peer::accept(listener.try_clone().unwrap(), SPAWN);
         let standing: Vec<_> = world.lock().unwrap().iter().map(|&c| (c, 1u32)).collect();
         p.flat_world(SPAWN.1 - 1, &standing);
-        let (world, died) = (world.clone(), died.clone());
+        let (world, died, working) = (world.clone(), died.clone(), working.clone());
         conns.push(thread::spawn(move || {
             let (mut moves, mut clicks) = (0, 0usize);
             while let Some((id, mut body)) = p.recv() {
@@ -45,17 +54,18 @@ fn serve(listener: TcpListener, die_after: Vec<Option<usize>>, world: World) {
                     let d = mock::FACES[face];
                     clicks += 1;
                     if die.is_some_and(|n| clicks > n) {
+                        // not before the other bot is inside its part: the last bot to reach a
+                        // barrier leaves it first, and could otherwise die and raise the stop
+                        // flag while the other had not started and so had nothing to report
+                        until(&working);
                         died.store(true, Ordering::SeqCst);
                         return;
                     }
                     if someone_dies && die.is_none() && clicks == 5 {
-                        let end = Instant::now() + Duration::from_secs(60);
-                        while !died.load(Ordering::SeqCst) && Instant::now() < end {
-                            thread::sleep(Duration::from_millis(10));
-                        }
-                        // time for the other bot to notice and raise the stop flag; half a
-                        // second was not always enough on a loaded CI runner
-                        thread::sleep(Duration::from_secs(3));
+                        working.store(true, Ordering::SeqCst);
+                        until(&died);
+                        // time for the other bot to notice and raise the stop flag
+                        thread::sleep(Duration::from_millis(500));
                     }
                     let cell = (at.0 + d.0, at.1 + d.1, at.2 + d.2);
                     world.lock().unwrap().insert(cell);
