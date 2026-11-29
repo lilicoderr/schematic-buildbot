@@ -5,7 +5,7 @@ use super::body::{Body, Fail, Res};
 use super::ctx::Run;
 use super::explore::Explorer;
 use super::replan::{kind, leftover};
-use super::task::{needed, next_task};
+use super::task::{needed, next_task, stations_wanted};
 use super::wood::Woods;
 use std::collections::BTreeMap;
 
@@ -46,9 +46,11 @@ impl<B: Body> Run<B> {
             self.state.save();
             let todo = self.current_plan(wanted);
             let Some(task) = next_task(&todo) else { return Ok(leftover(&todo)) };
+            self.keep_stations = stations_wanted(&todo);
             let (item, count) = task.action.output();
             let key = format!("{}:{item}", kind(&task.action));
             let label = format!("{} {count} x {item}", kind(&task.action));
+            self.task_label.clone_from(&label);
             if label != last {
                 self.say(format!("[{} tasks left] {label}", todo.tasks.len()));
                 last = label;

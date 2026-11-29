@@ -95,7 +95,7 @@ impl<B: Body> Run<B> {
     pub fn reclaim_stations(&mut self) -> Res<()> {
         let here = self.body.feet();
         let near: Vec<(String, Cell)> = self.state.stations.iter()
-            .filter(|s| TAKEN_ALONG.contains(&s.0.as_str()) && crate::survival::plan::stations::worth_reclaiming(s.0, distance(*s.1, here)))
+            .filter(|s| TAKEN_ALONG.contains(&s.0.as_str()) && !self.keep_stations.contains(s.0) && crate::survival::plan::stations::worth_reclaiming(s.0, distance(*s.1, here)))
             .map(|s| (s.0.clone(), *s.1))
             .collect();
         for (name, c) in near {

@@ -165,3 +165,27 @@ fn what_needs_a_person_is_reported() {
     let outcome = r.run(&want("white_wool", 1));
     assert!(matches!(outcome, Outcome::NeedsPerson(_)), "{outcome:?}");
 }
+
+#[test]
+fn smelting_and_table_crafts_keep_their_stations() {
+    use crate::survival::plan::{plan, Inventory};
+    let p = plan(&want("iron_ingot", 3), &Inventory::default());
+    let kept = super::task::stations_wanted(&p);
+    assert!(kept.contains(&"furnace".to_string()) && kept.contains(&"crafting_table".to_string()), "{kept:?}");
+    assert!(super::task::stations_wanted(&plan(&want("oak_planks", 4), &Inventory::default())).is_empty());
+}
+
+#[test]
+fn a_status_line_is_printed_once_a_minute() {
+    use std::{cell::RefCell, rc::Rc};
+    let lines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let mut r = Run::new(Mock::new(oaks), State::default());
+    let sink = lines.clone();
+    r.log = Box::new(move |l| sink.borrow_mut().push(l.to_string()));
+    r.task_label = "gather 1 x oak_log".into();
+    r.upkeep().unwrap();
+    r.upkeep().unwrap();
+    let got = lines.borrow();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].starts_with("status: at 0 64 0") && got[0].contains("gather 1 x oak_log"), "{got:?}");
+}
