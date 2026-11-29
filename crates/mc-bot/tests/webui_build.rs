@@ -107,6 +107,7 @@ fn number(j: &mc_bot::json::Json, key: &str) -> usize {
 
 #[test]
 fn build_stop_and_resume_through_the_page() {
+    let _bound = mock::watchdog(170);
     let ui = Ui::start("build");
     let id = upload(&ui);
     let (addr, first) = server(Duration::from_millis(100), 1);
@@ -157,6 +158,7 @@ fn resume_server(l: TcpListener) -> mpsc::Receiver<usize> {
 
 #[test]
 fn stop_before_the_first_step_ends_the_wait_at_once() {
+    let _bound = mock::watchdog(170);
     let ui = Ui::start("early");
     let id = upload(&ui);
     // survival mode: the build waits (up to 120 s) for the operator to switch it
@@ -171,6 +173,7 @@ fn stop_before_the_first_step_ends_the_wait_at_once() {
 
 #[test]
 fn closing_the_ui_stops_its_build() {
+    let _bound = mock::watchdog(170);
     let mut ui = Ui::start("closed");
     let id = upload(&ui);
     let (addr, session) = server(Duration::from_millis(150), 1);

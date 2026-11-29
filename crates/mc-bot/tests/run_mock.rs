@@ -40,6 +40,7 @@ fn serve(listener: TcpListener, spawn: (i32, i32, i32), drop_nth: usize, bounce_
 
 #[test]
 fn replays_a_plan_and_repairs_a_placement_the_server_dropped() {
+    let _bound = mock::watchdog(150);
     let schem = Schematic::parse("palette S stone\nlayer 0\nSSS\nS.S\nSSS\nlayer 1\nSSS\nS.S\nSSS\n").unwrap();
     let plan = slice::slice(&schem, (2, 65, 2), 767).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

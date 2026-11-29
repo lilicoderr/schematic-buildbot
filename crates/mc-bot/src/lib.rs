@@ -62,5 +62,6 @@ pub mod ui_link;
 pub mod schematic;
 pub mod verify;
 pub mod version;
+pub mod watchdog;
 pub mod wayhome;
 pub mod world;

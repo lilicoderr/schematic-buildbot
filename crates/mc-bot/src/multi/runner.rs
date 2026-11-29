@@ -64,6 +64,10 @@ pub(crate) struct Shared<'a> {
     /// The merged survey has been judged.
     pub judged: Gate,
     pub phase_end: Gate,
+    /// When any bot last got somewhere: what bounds the waits at the gates.
+    pub progress: Mutex<Instant>,
+    /// When the stop flag was first seen by a waiting bot.
+    pub stopping: Mutex<Option<Instant>>,
     /// What all parts need of the world, and what the bots have found there.
     pub area: Mutex<Option<Arc<Area>>>,
     pub found: Mutex<Survey>,
@@ -82,6 +86,14 @@ impl Shared<'_> {
         }
     }
 
+    pub fn gates(&self) -> [&Gate; 5] {
+        [&self.joined, &self.offset_known, &self.looked, &self.judged, &self.phase_end]
+    }
+
+    pub fn moved_on(&self) {
+        *self.progress.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    }
+
     pub fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
@@ -91,7 +103,34 @@ impl Shared<'_> {
     }
 }
 
-/// Run all phases. Every bot thread passes every gate, also after a failure, so none hangs.
+/// With the stop flag up every bot leaves its part at its next packet, so nobody needs longer.
+const STOP_PATIENCE: Duration = Duration::from_secs(120);
+/// No step by any bot for this long (beyond the creative-mode wait) is a hang.
+const STALL_LIMIT: Duration = Duration::from_secs(900);
+
+/// Why a waiting bot should give up, if it should: after a stop the others get
+/// [`STOP_PATIENCE`] to arrive; without one, some bot has to keep making progress.
+fn overdue(since_stop: Option<Duration>, since_progress: Duration, stall: Duration) -> Option<&'static str> {
+    match since_stop {
+        Some(t) => (t > STOP_PATIENCE).then_some("another bot did not stop in time"),
+        None => (since_progress > stall).then_some("no bot has made progress for too long"),
+    }
+}
+
+/// Releases the other bots if this thread unwinds.
+struct PanicAlarm<'a, 'b>(&'a Shared<'b>);
+
+impl Drop for PanicAlarm<'_, '_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.stop.store(true, Ordering::Relaxed);
+            self.0.gates().iter().for_each(|g| g.abandon());
+        }
+    }
+}
+
+/// Run all phases. Every bot thread passes every gate, also after a failure; a thread that
+/// panics abandons the gates, and every wait is bounded, so none hangs.
 pub fn run(multi: &MultiPlan, cfg: &Config) -> Result<Outcome, String> {
     if cfg.names.len() != multi.bots {
         return Err(format!("{} bot names for {} bots", cfg.names.len(), multi.bots));
@@ -111,17 +150,43 @@ pub fn run(multi: &MultiPlan, cfg: &Config) -> Result<Outcome, String> {
         keep: Mutex::new(HashSet::new()),
         offset: Mutex::new(None),
         out: Mutex::new(Outcome::default()),
+        progress: Mutex::new(Instant::now()),
+        stopping: Mutex::new(None),
     };
     std::fs::create_dir_all(&cfg.state_dir).map_err(|e| format!("{}: {e}", cfg.state_dir.display()))?;
     let started = Instant::now();
     std::thread::scope(|scope| {
-        for bot in 0..n {
-            let shared = &shared;
-            scope.spawn(move || runner_bot::bot_main(shared, bot));
+        let threads: Vec<_> = (0..n)
+            .map(|bot| {
+                let shared = &shared;
+                scope.spawn(move || {
+                    let _alarm = PanicAlarm(shared);
+                    runner_bot::bot_main(shared, bot)
+                })
+            })
+            .collect();
+        for (bot, thread) in threads.into_iter().enumerate() {
+            if thread.join().is_err() {
+                shared.fail(bot, "the bot's thread crashed".into());
+            }
         }
     });
     let mut out = shared.out.into_inner().unwrap_or_else(|e| e.into_inner());
     out.elapsed = started.elapsed();
     out.reports.sort_by_key(|r| (r.0, r.1));
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_end_after_a_stop_or_a_stall() {
+        let (s, stall) = (Duration::from_secs, STALL_LIMIT);
+        assert_eq!(overdue(None, s(60), stall), None);
+        assert!(overdue(None, stall + s(1), stall).is_some());
+        assert_eq!(overdue(Some(s(60)), stall + s(1), stall), None);
+        assert!(overdue(Some(STOP_PATIENCE + s(1)), s(0), stall).is_some());
+    }
 }

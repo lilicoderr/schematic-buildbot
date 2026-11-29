@@ -105,6 +105,7 @@ fn run_with(multi: &MultiPlan, dir: &std::path::Path, die: Vec<Option<usize>>, w
 }
 
 fn run_as(multi: &MultiPlan, dir: &std::path::Path, die: Vec<Option<usize>>, world: &World, set: fn(&mut runner::Config)) -> runner::Outcome {
+    let _bound = mock::watchdog(150);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let bots = die.len();

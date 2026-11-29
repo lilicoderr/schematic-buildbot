@@ -15,6 +15,8 @@ fn plan(schem: &Schematic, bots: usize) -> MultiPlan {
 
 #[test]
 fn small_factory_splits_between_two_and_four_bots_and_is_exact() {
+    // real CPU work (many whole-factory plans), not a hang; the test profile optimizes it
+    let _bound = crate::watchdog::watchdog(600);
     let schem = factory();
     let single = crate::slice::slice(&schem, ORIGIN, 767).unwrap();
     for bots in [2, 4] {
