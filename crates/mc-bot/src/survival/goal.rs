@@ -3,7 +3,9 @@
 //! (see `run`). The Nether leg itself is a separate command (`nether`), started by a person or
 //! the caller once `NetherVisit`'s materials are in hand.
 
-use crate::survival::plan::wanted_for;
+use crate::survival::plan::reserve::{with_reserve, Reserve};
+use crate::survival::plan::upgrade::diamond_upgrades;
+use crate::survival::plan::{wanted_for, Inventory};
 use crate::survival::run::{Body, Outcome, Run};
 use crate::schematic::Schematic;
 use std::collections::BTreeMap;
@@ -38,15 +40,63 @@ impl Goal {
     }
 }
 
-/// Gather and make everything the goal needs; see [`Outcome`] for how it ends.
+/// What the bot keeps in hand once a goal is done. Only what it can gather itself: food and
+/// arrows come from mobs, which the plan can only hand to a person.
+pub const RESERVE: Reserve = Reserve { food: 0, blocks: 64, torches: 16, arrows: 0 };
+
+impl Goal {
+    /// The wanted lists to run one after another, each holding the earlier ones. Diamond gear
+    /// goes pickaxe first, then sword, then armor, so a short supply of diamonds is spent in
+    /// that order; every other goal is one stage. The reserve is part of every stage.
+    pub fn stages(&self, have: &Inventory, reserve: Option<Reserve>) -> Vec<BTreeMap<String, u32>> {
+        let wanted = self.wanted();
+        let mut stages: Vec<BTreeMap<String, u32>> = match self {
+            Goal::DiamondGear => {
+                let order = diamond_upgrades(u32::MAX, &Inventory::default());
+                let mut at = BTreeMap::new();
+                order
+                    .into_iter()
+                    .map(|item| {
+                        at.insert(item.to_string(), 1);
+                        at.clone()
+                    })
+                    .collect()
+            }
+            _ => vec![wanted],
+        };
+        if let Some(r) = reserve {
+            for stage in &mut stages {
+                *stage = with_reserve(stage, have, r);
+            }
+        }
+        stages
+    }
+}
+
+/// Gather and make everything the goal needs, and keep the [`RESERVE`]; see [`Outcome`] for
+/// how it ends.
 pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
-    run.run(&goal.wanted())
+    survive_with(run, goal, Some(RESERVE))
+}
+
+/// [`survive_until`] with a chosen reserve (`None`: just the goal).
+pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
+    for stage in goal.stages(&run.body.carried(), reserve) {
+        match run.run(&stage) {
+            Outcome::Done => {}
+            other => return other,
+        }
+    }
+    Outcome::Done
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::survival::plan::{plan, Inventory};
+    use crate::survival::plan::plan;
+    use crate::survival::run::mock::Mock;
+    use crate::survival::run::State;
+    use crate::world::BlockPos;
 
     #[test]
     fn gear_goals_are_fully_obtainable_from_nothing() {
@@ -76,5 +126,55 @@ mod tests {
         assert!(w.contains_key("flint_and_steel") && w.contains_key("golden_helmet"));
         let own = BTreeMap::from([("dirt".to_string(), 3)]);
         assert_eq!(Goal::Build(own.clone()).wanted(), own);
+    }
+
+    #[test]
+    fn diamond_gear_is_staged_pickaxe_sword_then_armor() {
+        let stages = Goal::DiamondGear.stages(&Inventory::default(), None);
+        assert_eq!(stages.len(), 6);
+        assert_eq!(stages[0].keys().collect::<Vec<_>>(), ["diamond_pickaxe"]);
+        assert!(stages[1].contains_key("diamond_sword") && stages[1].contains_key("diamond_pickaxe"));
+        assert_eq!(stages[5], Goal::DiamondGear.wanted());
+        assert_eq!(Goal::IronGear.stages(&Inventory::default(), None).len(), 1);
+    }
+
+    #[test]
+    fn the_reserve_is_in_every_stage_and_arrows_follow_the_bow() {
+        let r = Reserve::default();
+        for stage in Goal::DiamondGear.stages(&Inventory::default(), Some(r)) {
+            assert!(stage["torch"] == 16 && stage["cobblestone"] == 64 && !stage.contains_key("arrow"));
+        }
+        let bow = Inventory::parse("bow 1").unwrap();
+        assert_eq!(Goal::IronGear.stages(&bow, Some(r))[0]["arrow"], 16);
+        assert!(Goal::IronGear.stages(&bow, None)[0].get("arrow").is_none());
+        assert_eq!(RESERVE.food + RESERVE.arrows, 0, "only what the bot can gather itself");
+    }
+
+    fn world(p: BlockPos) -> &'static str {
+        let (dx, dz) = (p.x - 4, p.z - 3);
+        match p.y {
+            64..=67 if dx == 0 && dz == 0 => "oak_log",
+            68..=69 if dx.abs() <= 1 && dz.abs() <= 1 => "oak_leaves",
+            y if y >= 64 => "air",
+            63 => "grass_block",
+            60..=62 => "dirt",
+            48 if p.x.rem_euclid(5) == 2 && p.z.rem_euclid(5) == 2 => "coal_ore",
+            y if y < -5 => "bedrock",
+            _ => "stone",
+        }
+    }
+
+    #[test]
+    fn a_fake_run_ends_with_the_goal_and_the_reserve_in_hand() {
+        let mut run = Run::new(Mock::new(world), State::default());
+        run.deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(150));
+        let _bound = crate::watchdog::watchdog(170);
+        let goal = Goal::Build(BTreeMap::from([("stone_pickaxe".to_string(), 1)]));
+        let reserve = Reserve { food: 0, blocks: 20, torches: 4, arrows: 0 };
+        assert_eq!(survive_with(&mut run, &goal, Some(reserve)), Outcome::Done);
+        let held = run.body.carried();
+        assert!(held.tools.iter().any(|t| t.0 == "stone_pickaxe"));
+        assert!(held.items.get("torch").copied().unwrap_or(0) >= 4, "{:?}", held.items);
+        assert!(held.items.get("cobblestone").copied().unwrap_or(0) >= 20, "{:?}", held.items);
     }
 }
