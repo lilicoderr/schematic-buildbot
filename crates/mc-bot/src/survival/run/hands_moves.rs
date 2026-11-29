@@ -104,7 +104,7 @@ impl Hands {
         Ok(())
     }
 
-    pub(super) fn come_back(&mut self) -> Result<()> {
+    pub(crate) fn come_back(&mut self) -> Result<()> {
         // death shows as a kick reason in the connection layer
         self.client.kicked = None;
         self.idle(Duration::from_millis(1500))?;
