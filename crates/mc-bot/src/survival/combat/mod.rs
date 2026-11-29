@@ -23,6 +23,7 @@ mod tactics_tests;
 pub mod threat;
 pub mod view;
 pub mod block_tactics;
+pub mod shelter;
 pub mod body;
 pub mod execute;
 pub mod fighter;

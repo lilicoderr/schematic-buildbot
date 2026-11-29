@@ -59,3 +59,109 @@ impl Fighter {
         Ok(broken)
     }
 }
+
+impl Fighter {
+    /// Break one of the bot's own blocks (a shelter door), nothing else.
+    pub fn open_tactical(&mut self, at: BlockPos) -> Result<()> {
+        self.lower_shield()?;
+        self.hands.apply();
+        let ours = self.hands.block_name(at).is_some_and(|n| kit::FILLERS.contains(&n)) && self.hands.placed.contains(&at);
+        if ours {
+            if let Err(e) = self.hands.dig_block(at) {
+                self.hands.alive()?;
+                if self.trace {
+                    eprintln!("open door: {e}");
+                }
+            }
+        } else {
+            self.hands.idle(std::time::Duration::from_millis(50))?;
+        }
+        if let Some(weapon) = super::gear::best_weapon(&kit::carried(&self.hands), true) {
+            self.hands.equip(weapon)?;
+        }
+        self.since_swing = 0;
+        self.body = super::body::Body::at(self.hands.client.feet);
+        Ok(())
+    }
+}
+
+use super::deadend::is_dead_end;
+use super::escape::{dark, passable};
+use super::field::{ledge, Flood};
+use super::mobs::{Hostile, MobKind};
+use super::survive::{archers_on, needs_food, safe_to_eat};
+use super::view::{Decision, Memory, View, Why};
+use crate::nav::{cell_feet, feet_cell};
+use crate::world::Vec3;
+
+/// How far (in steps) the bot looks for somewhere to hide and eat.
+const HIDE_STEPS: u32 = 18;
+/// Blocks of wall per fight.
+const WALL_BUDGET: u32 = 4;
+
+/// Heal safely: eat where no archer can see or reach the bot, walking there first (along a
+/// route that is no dead end), and put up a wall when there is no such place.
+pub fn heal(v: &View, mem: &mut Memory) -> Option<Decision> {
+    if !needs_food(v) {
+        return None;
+    }
+    if safe_to_eat(v, v.feet) {
+        return Some(Decision::Eat);
+    }
+    let busy = |m: &Hostile| match m.kind() {
+        MobKind::Creeper => m.swelling,
+        MobKind::Skeleton => false,
+        _ => v.feet.dist(m.pos) < 5.0,
+    };
+    if v.mobs.iter().any(busy) {
+        return None;
+    }
+    let from = feet_cell(v.feet);
+    let flood = Flood::run(v.grid, from, HIDE_STEPS, &|c| passable(from, c, v.mobs) && !dark(v.grid, from, c));
+    let spot = flood.order.iter().copied().filter(|&c| c != from).find(|&c| safe_to_eat(v, cell_feet(c)) && !ledge(v.grid, c) && !is_dead_end(v.grid, c));
+    if let Some(c) = spot {
+        return Some(Decision::Move { path: flood.path(c), face: None, sprint: true, why: Why::Cover });
+    }
+    wall_up(v, mem)
+}
+
+/// The cell where a ray from the bot toward `from` first leaves the bot's own column, at foot
+/// height (`head` false) or one higher.
+fn wall_cell(feet: Vec3, from: Vec3, head: bool) -> BlockPos {
+    let (dx, dz) = (from.x - feet.x, from.z - feet.z);
+    let len = dx.hypot(dz).max(1e-9);
+    let (x, z) = (feet.x + dx / len * 1.0, feet.z + dz / len * 1.0);
+    BlockPos::new(x.floor() as i32, feet.y.floor() as i32 + i32::from(head), z.floor() as i32)
+}
+
+/// One block of a wall between the bot and the archer that has it in sight: first the cell at
+/// foot height, then the one above (the eye line). Never with a melee mob at the bot.
+pub fn wall_up(v: &View, mem: &mut Memory) -> Option<Decision> {
+    if v.blocks < 1 || mem.placed_count >= WALL_BUDGET || v.mobs.iter().any(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 3.5) {
+        return None;
+    }
+    let archer = *archers_on(v, v.feet).first()?;
+    let here = wall_cell(v.feet, archer.pos, false);
+    let above = wall_cell(v.feet, archer.pos, true);
+    let free = |p: BlockPos| v.grid.kind(p) == super::grid::Kind::Air;
+    let held = |p: BlockPos| v.grid.kind(p.below()).is_solid();
+    let at = if free(here) && held(here) {
+        here
+    } else if free(above) && !free(here) {
+        above
+    } else {
+        return None;
+    };
+    mem.placed_count += 1;
+    Some(Decision::Place { at })
+}
+
+/// In a fight: wall up when two archers or a wounded bot are under fire.
+pub fn fire_cover(v: &View, mem: &mut Memory) -> Option<Decision> {
+    let archers = archers_on(v, v.feet);
+    let first = archers.first()?;
+    if archers.len() >= 2 || v.me.health < 12.0 || first.drawing {
+        return wall_up(v, mem);
+    }
+    None
+}

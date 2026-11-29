@@ -63,18 +63,28 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
 
 /// Eat when nothing can reach the bot during the 1.6 seconds it takes.
 pub fn eat(v: &View) -> Option<Decision> {
-    let hungry = v.me.food <= 6 || (v.me.food < 20 && v.me.health < 14.0) || v.me.food < 15;
-    if !v.has_food || !hungry {
-        return None;
-    }
-    let safe = v.mobs.iter().all(|m| {
-        let d = v.feet.dist(m.pos);
+    (needs_food(v) && safe_to_eat(v, v.feet)).then_some(Decision::Eat)
+}
+
+/// Food in the pack and a reason to eat it.
+pub fn needs_food(v: &View) -> bool {
+    v.has_food && (v.me.food <= 6 || (v.me.food < 20 && v.me.health < 14.0) || v.me.food < 15)
+}
+
+/// A skeleton this far away cannot get into bow range during a meal, seen or not.
+pub const EAT_FAR: f64 = BOW_RANGE + 6.0;
+
+/// Whether a 1.6 second meal at `feet` is safe: archers out of range AND out of sight (or far
+/// enough not to arrive), no creeper near or swelling, no melee mob able to reach.
+pub fn safe_to_eat(v: &View, feet: Vec3) -> bool {
+    v.mobs.iter().all(|m| {
+        let d = feet.dist(m.pos);
         match m.kind() {
-            MobKind::Skeleton => d > BOW_RANGE + 3.0 || !mob_sees(v.grid, m, v.feet),
+            MobKind::Skeleton => d > EAT_FAR || (d > BOW_RANGE && !mob_sees(v.grid, m, feet)),
+            MobKind::Creeper => !m.swelling && d > SWELL_CANCEL + 1.0,
             _ => d > 4.0 + m.kind().speed() * 1.8,
         }
-    });
-    safe.then_some(Decision::Eat)
+    })
 }
 
 /// Skeletons that see the bot within bow range, the longest-drawing first.

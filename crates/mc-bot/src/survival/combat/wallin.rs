@@ -35,6 +35,8 @@ impl Fighter {
                 if self.trace {
                     eprintln!("wall in: {e}");
                 }
+            } else {
+                self.wall_blocks.push(at);
             }
         }
         self.stats.walled_in |= missing == 0;

@@ -161,3 +161,27 @@ fn places_a_wall_against_two_skeletons() {
     assert!(placed >= 2, "never used a block: {placed}");
     assert_eq!(deaths, 0);
 }
+
+fn sheltered() -> TestGrid {
+    let mut g = TestGrid::flat(64);
+    for at in super::wallin::shell((0, 64, 0)) {
+        g.set.insert(at, Kind::Build);
+    }
+    g
+}
+
+/// Walled in and hurt: heal behind the walls, then open a door and kill them one by one.
+#[test]
+fn heals_in_the_shelter_then_fights_at_the_door() {
+    let r = run("shelter zombies", || Sim::new(sheltered(), HURT, (0.5, 0.5), &[(ZOMBIE, 7.5, 0.5), (ZOMBIE, -6.5, 2.5), (ZOMBIE, 2.5, -7.5)]).with_food());
+    assert!(r.end == End::Won && r.kills == 3, "{r:?}");
+    assert_eq!(r.exposed_ticks, 0, "{r:?}");
+    assert!(r.ate >= 1, "{r:?}");
+}
+
+/// A creeper and an archer outside: the shell stays shut.
+#[test]
+fn the_shelter_stays_shut_against_ranged_mobs() {
+    let r = survived("shelter creeper skeleton", || Sim::new(sheltered(), STONE, (0.5, 0.5), &[(CREEPER, 6.5, 0.5), (SKELETON, -9.5, 0.5)]));
+    assert!(r.health >= 19.0, "{r:?}");
+}

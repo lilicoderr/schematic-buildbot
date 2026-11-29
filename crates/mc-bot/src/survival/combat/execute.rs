@@ -145,6 +145,7 @@ impl Fighter {
             Decision::Eat => self.eat(),
             Decision::WallIn => self.wall_in(),
             Decision::Place { at } => self.place_tactical(at),
+            Decision::Open { at } => self.open_tactical(at),
             Decision::Done => {
                 self.lower_shield()?;
                 self.sprint(false)?;

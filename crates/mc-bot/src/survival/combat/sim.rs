@@ -131,16 +131,22 @@ impl Sim {
         let mut memory = Memory::default();
         let (mut since_swing, mut swings, mut kills) = (100, 0, 0);
         let (mut entries, mut inside, mut worst) = (0, false, 0);
-        let (mut eating, mut walled) = (0u32, false);
+        let (mut eating, mut walled, mut busy) = (0u32, false, 0u32);
         let (mut tick, mut quiet) = (0u32, true);
         let (mut ate, mut exposed_ticks, mut placed, mut last_place) = (0u32, 0u32, 0u32, 0u32);
-        while tick < limit && self.health > 0.0 && !self.mobs.is_empty() && !walled {
+        while tick < limit && self.health > 0.0 && !self.mobs.is_empty() {
             tick += 1;
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
             let me = Strength { health: self.health as f32, ..self.me };
             let counted = Counted(&self.grid, Default::default());
             let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: self.food, blocks: self.blocks };
-            let mut decision = decide(&view, &mut memory);
+            let f = self.body.feet;
+            let mut decision = if busy > 0 {
+                busy -= 1;
+                Decision::Hold { face: Vec3::new(f.x + 1.0, f.y + 1.6, f.z) }
+            } else {
+                decide(&view, &mut memory)
+            };
             worst = worst.max(counted.1.get());
             let continuing = eating > 0;
             if continuing {
@@ -207,11 +213,18 @@ impl Sim {
                 Decision::Place { at } => {
                     self.place(at, tick, &mut last_place);
                     placed += 1;
+                    busy = 3;
                 }
                 Decision::Eat => {
                     if !continuing {
                         (ate, eating) = (ate + 1, 31);
                     }
+                }
+                Decision::Open { at } => {
+                    assert!(self.grid.kind(at) == Kind::Build, "opened something that is not a placed block: {at:?}");
+                    assert!(eye(self.body.feet).dist(Vec3::new(f64::from(at.x) + 0.5, f64::from(at.y) + 0.5, f64::from(at.z) + 0.5)) <= 4.5, "door out of reach");
+                    self.grid.set.insert(at, Kind::Air);
+                    busy = 3;
                 }
                 Decision::Done => {}
             }
@@ -223,6 +236,9 @@ impl Sim {
             let under = self.grid.kind(BlockPos::new(cell.0, cell.1, cell.2));
             assert!(!matches!(under, Kind::Hazard | Kind::Water), "walked into {under:?} at {cell:?}");
             assert!(self.body.feet.y < f64::from(self.grid.floor) + 2.5, "flying: {:?}", self.body.feet);
+            if self.me.food >= 18 && tick % 80 == 0 {
+                self.health = (self.health + 1.0).min(20.0);
+            }
             since_swing += 1;
             act(&mut self);
             if tick % 5 == 0 && !walled {
@@ -236,10 +252,10 @@ impl Sim {
         let nearest = self.mobs.iter().map(|a| a.mob.pos.dist(self.body.feet)).fold(f64::MAX, f64::min);
         let end = if self.health <= 0.0 {
             End::Died
-        } else if walled {
-            End::Walled
         } else if self.mobs.is_empty() || (quiet && nearest >= ENGAGE) {
             End::Won
+        } else if walled {
+            End::Walled
         } else {
             End::TimeUp
         };
