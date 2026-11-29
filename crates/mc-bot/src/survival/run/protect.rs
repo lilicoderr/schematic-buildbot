@@ -89,23 +89,6 @@ pub fn near_crafted(view: &View, rules: &Rules, p: BlockPos) -> bool {
     cobble >= COBBLE_PILE
 }
 
-#[cfg(test)]
-mod cobble_tests {
-    use super::*;
-
-    #[test]
-    fn a_few_cobblestone_blocks_are_not_a_building_but_planks_are() {
-        let rules = Rules::default();
-        let p = BlockPos::new(0, 10, 0);
-        let few = |q: BlockPos| Some(if q.y == 10 && q.x == 1 && q.z < 3 { "cobblestone" } else { "stone" });
-        assert!(!near_crafted(&few, &rules, p));
-        let pile = |q: BlockPos| Some(if q.y == 10 && q.x >= 1 { "cobblestone" } else { "stone" });
-        assert!(near_crafted(&pile, &rules, p));
-        let planks = |q: BlockPos| Some(if q == BlockPos::new(1, 10, 0) { "oak_planks" } else { "stone" });
-        assert!(near_crafted(&planks, &rules, p));
-    }
-}
-
 const SOIL: [&str; 9] = [
     "dirt", "grass_block", "podzol", "coarse_dirt", "rooted_dirt", "mud", "moss_block", "mycelium",
     "muddy_mangrove_roots",
@@ -152,4 +135,21 @@ pub fn wild_tree(view: &View, p: BlockPos) -> bool {
         }
     }
     wild >= 4
+}
+
+#[cfg(test)]
+mod cobble_tests {
+    use super::*;
+
+    #[test]
+    fn a_few_cobblestone_blocks_are_not_a_building_but_planks_are() {
+        let rules = Rules::default();
+        let p = BlockPos::new(0, 10, 0);
+        let few = |q: BlockPos| Some(if q.y == 10 && q.x == 1 && q.z < 3 { "cobblestone" } else { "stone" });
+        assert!(!near_crafted(&few, &rules, p));
+        let pile = |q: BlockPos| Some(if q.y == 10 && q.x >= 1 { "cobblestone" } else { "stone" });
+        assert!(near_crafted(&pile, &rules, p));
+        let planks = |q: BlockPos| Some(if q == BlockPos::new(1, 10, 0) { "oak_planks" } else { "stone" });
+        assert!(near_crafted(&planks, &rules, p));
+    }
 }
