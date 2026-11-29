@@ -1,0 +1,202 @@
+//! The arbiter: the numbers (pure) and who holds the body on the mock world.
+
+use super::*;
+use crate::survival::run::mock::Mock;
+use crate::survival::run::{Run, State};
+
+fn calm() -> Facts {
+    Facts { hazard: false, health: 20.0, hunger: 20, armor: 0, threat: Threat { sword_damage: 1.0, ..Threat::default() } }
+}
+
+fn with(f: impl FnOnce(&mut Facts)) -> Facts {
+    let mut facts = calm();
+    f(&mut facts);
+    facts
+}
+
+fn zombies(n: u32) -> impl FnOnce(&mut Facts) {
+    move |f| {
+        f.threat.hostiles = n;
+        f.threat.nearest = Some((3, 64, 0));
+    }
+}
+
+#[test]
+fn capacity_follows_the_altoclef_formula() {
+    assert_eq!(capacity(0, 1.0), 2);
+    assert_eq!(capacity(10, 5.0), 7);
+    assert_eq!(capacity(20, 7.0), 11);
+}
+
+#[test]
+fn the_capacity_boundary_splits_fight_and_flee() {
+    assert_eq!(pick(&with(zombies(1))).0, Duty::Fight, "fists, capacity 2 > 1");
+    assert_eq!(pick(&with(zombies(2))).0, Duty::Flee, "capacity 2 is not more than 2");
+    let armed = with(|f| {
+        zombies(4)(f);
+        (f.armor, f.threat.sword_damage) = (10, 5.0);
+    });
+    assert_eq!(pick(&armed).0, Duty::Fight, "capacity 7 > 4");
+}
+
+#[test]
+fn nothing_around_leaves_the_task_alone() {
+    assert_eq!(pick(&calm()), (Duty::Task, 0));
+}
+
+#[test]
+fn a_hazard_beats_every_other_duty() {
+    let all = with(|f| {
+        f.hazard = true;
+        f.hunger = 3;
+        f.health = 2.0;
+        f.threat = Threat { hostiles: 3, creeper: true, fuse: 1.0, aimed: true, wither: true, ..f.threat };
+    });
+    assert_eq!(pick(&all), (Duty::Hazard, 100));
+}
+
+#[test]
+fn a_fused_creeper_beats_a_meal_and_an_idle_one_does_not() {
+    let fused = with(|f| (f.hunger, f.threat.creeper, f.threat.fuse) = (5, true, 0.6));
+    assert_eq!(pick(&fused), (Duty::Creeper, 80));
+    let idle = with(|f| (f.hunger, f.threat.creeper) = (5, true));
+    assert_eq!(pick(&idle).0, Duty::Eat);
+}
+
+#[test]
+fn an_aimed_skeleton_beats_a_meal_with_the_shield() {
+    let f = with(|f| {
+        f.hunger = 5;
+        zombies(1)(f);
+        f.threat.aimed = true;
+    });
+    assert_eq!(pick(&f), (Duty::Block, 65));
+}
+
+#[test]
+fn low_health_with_zombies_is_danger_even_when_strong_enough() {
+    let f = with(|f| {
+        zombies(2)(f);
+        (f.health, f.armor, f.threat.sword_damage) = (4.0, 0, 5.0);
+    });
+    assert_eq!(capacity(0, 5.0), 5);
+    assert_eq!(pick(&f), (Duty::Danger, 70));
+    let healthy = with(|f| {
+        zombies(2)(f);
+        f.threat.sword_damage = 5.0;
+    });
+    assert_eq!(pick(&healthy).0, Duty::Fight);
+}
+
+#[test]
+fn a_dying_starving_bot_runs_instead_of_eating() {
+    let f = with(|f| {
+        zombies(1)(f);
+        (f.health, f.hunger) = (2.0, 2);
+    });
+    assert_eq!(pick(&f).0, Duty::Danger);
+}
+
+#[test]
+fn a_hungry_bot_alone_eats() {
+    assert_eq!(pick(&with(|f| f.hunger = 10)), (Duty::Eat, 55));
+    assert_eq!(pick(&with(|f| (f.health, f.hunger) = (10.0, 18))).0, Duty::Eat, "hurt and not full");
+}
+
+/// Counts what the combat guard under the arbiter is asked.
+#[derive(Default)]
+struct Spy {
+    asked: u32,
+}
+
+impl Guard<Mock> for Spy {
+    fn watch(&mut self, _: &mut Mock) -> Res<bool> {
+        self.asked += 1;
+        Ok(false)
+    }
+}
+
+fn flat(p: BlockPos) -> &'static str {
+    if p.y >= 64 { "air" } else { "stone" }
+}
+
+fn beside_lava(p: BlockPos) -> &'static str {
+    if (p.x, p.y, p.z) == (1, 64, 0) { "lava" } else { flat(p) }
+}
+
+fn watched(mock: &mut Mock) -> (Arbiter<Spy>, bool) {
+    let mut a = Arbiter::new(Spy::default());
+    let moved = a.watch(mock).unwrap();
+    (a, moved)
+}
+
+#[test]
+fn lava_next_to_a_dig_target_pulls_the_bot_back_before_anything_else() {
+    let mut mock = Mock::new(beside_lava);
+    (mock.hunger, mock.meals) = (5, 2);
+    let (a, moved) = watched(&mut mock);
+    assert!(moved);
+    assert_eq!(a.last, Duty::Hazard);
+    assert_ne!(mock.feet, (0, 64, 0));
+    assert!(!hazard_at(&mock, mock.feet), "ended where no lava touches it");
+    assert_eq!((a.inner.asked, mock.meals), (0, 2), "no fight, no meal while next to lava");
+}
+
+#[test]
+fn a_skeleton_aiming_during_a_meal_gets_the_shield_not_the_food() {
+    let mut mock = Mock::new(flat);
+    (mock.hunger, mock.meals) = (5, 2);
+    mock.threat = Threat { hostiles: 1, aimed: true, nearest: Some((9, 64, 0)), sword_damage: 1.0, ..Threat::default() };
+    let (a, moved) = watched(&mut mock);
+    assert!(!moved);
+    assert_eq!((a.last, a.inner.asked, mock.meals), (Duty::Block, 1, 2));
+    assert!(!Guard::<Mock>::allows_eating(&a), "the loop's own meal is held back too");
+}
+
+#[test]
+fn a_creeper_fuse_during_mining_holds_the_body_above_the_meal() {
+    let mut mock = Mock::new(flat);
+    (mock.hunger, mock.meals) = (5, 2);
+    mock.threat = Threat { creeper: true, fuse: 0.5, sword_damage: 1.0, ..Threat::default() };
+    let (a, _) = watched(&mut mock);
+    assert_eq!((a.last, a.inner.asked, mock.meals), (Duty::Creeper, 1, 2));
+}
+
+#[test]
+fn a_safe_hungry_bot_eats_and_the_guard_is_still_asked() {
+    let mut mock = Mock::new(flat);
+    (mock.hunger, mock.meals) = (5, 2);
+    let (a, _) = watched(&mut mock);
+    assert_eq!((a.last, a.inner.asked, mock.meals, mock.hunger), (Duty::Eat, 1, 1, 11));
+}
+
+#[test]
+fn low_health_with_zombies_runs_away_then_hands_back_to_the_fight() {
+    let mut mock = Mock::new(flat);
+    mock.health = 4.0;
+    mock.threat = Threat { hostiles: 2, nearest: Some((3, 64, 0)), sword_damage: 5.0, ..Threat::default() };
+    let mut a = Arbiter::new(Spy::default());
+    assert!(a.watch(&mut mock).unwrap());
+    assert_eq!(a.last, Duty::Danger);
+    assert!(mock.feet.0 < -3, "ran from the zombies at x 3: {:?}", mock.feet);
+    assert_eq!(a.inner.asked, 0);
+    for _ in 0..FLEE_TICKS {
+        a.watch(&mut mock).unwrap();
+    }
+    assert_eq!(a.inner.asked, 1, "a mob that keeps up is fought after {FLEE_TICKS} ticks");
+}
+
+#[test]
+fn the_loop_skips_its_own_meal_while_a_higher_duty_holds_and_logs_the_duty() {
+    let mut mock = Mock::new(flat);
+    (mock.hunger, mock.meals) = (5, 2);
+    mock.threat = Threat { hostiles: 1, aimed: true, nearest: Some((9, 64, 0)), sword_damage: 1.0, ..Threat::default() };
+    let mut run = Run::new(mock, State::default());
+    run.guard = Box::new(Arbiter::new(Spy::default()));
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = lines.clone();
+    run.log = Box::new(move |l| sink.borrow_mut().push(l.to_string()));
+    run.upkeep().unwrap();
+    assert_eq!((run.body.meals, run.body.hunger), (2, 5));
+    assert!(lines.borrow().iter().any(|l| l.contains("duty Block")), "{:?}", lines.borrow());
+}

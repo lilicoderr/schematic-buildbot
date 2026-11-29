@@ -129,6 +129,10 @@ pub trait Body {
     fn has_bow(&self) -> bool {
         false
     }
+    /// The mobs around, as the arbiter ranks them (nothing known: no threat).
+    fn threat(&self) -> super::arbiter::Threat {
+        super::arbiter::Threat::default()
+    }
     /// Cells of the creepers known nearby.
     fn creepers(&self) -> Vec<Cell> {
         Vec::new()

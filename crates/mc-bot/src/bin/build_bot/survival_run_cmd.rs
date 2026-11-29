@@ -123,7 +123,7 @@ fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fig
     let fighter = Fighter::join(&format!("{host}:{port}"), &host, port, &a.name)
         .unwrap_or_else(|e| fail(tr!("cannot join: {}", "접속 실패: {}", e)));
     let mut run = Run::new(fighter, state);
-    run.guard = Box::new(CombatGuard::default());
+    run.guard = Box::new(mc_bot::survival::run::arbiter::Arbiter::new(CombatGuard::default()));
     run.protected = std::mem::take(&mut a.protected);
     run.within = within;
     run.wood_hint = a.seed.and_then(forest_hint);

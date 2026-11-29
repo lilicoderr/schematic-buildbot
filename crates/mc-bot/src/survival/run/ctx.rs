@@ -168,6 +168,9 @@ impl<B: Body> Run<B> {
         }
         self.heartbeat();
         let moved = self.guard.watch(&mut self.body)?;
+        if let Some(note) = self.guard.take_note() {
+            self.say(note);
+        }
         let feet = self.body.feet();
         let meal = super::foodplan::eat_policy(
             self.body.health(),
@@ -177,7 +180,7 @@ impl<B: Body> Run<B> {
             self.body.hostiles_near(feet, 8.0) > 0,
             true,
         );
-        if meal == super::foodplan::Meal::Eat {
+        if meal == super::foodplan::Meal::Eat && self.guard.allows_eating() {
             match self.body.eat() {
                 Ok(()) | Err(Fail::Soft(_)) => {}
                 Err(e) => return Err(e),

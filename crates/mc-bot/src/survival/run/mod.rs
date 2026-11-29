@@ -1,6 +1,7 @@
 //! The autonomous gather loop: executes the planner's task graph (`survival::plan`) through a
 //! [`Body`] until every material is carried or stored. See docs/SURVIVAL.md.
 
+pub mod arbiter;
 pub mod body;
 pub mod care;
 mod care_run;

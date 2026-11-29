@@ -161,6 +161,9 @@ impl Body for Mock {
     fn has_bow(&self) -> bool {
         self.inv.items.contains_key("bow")
     }
+    fn threat(&self) -> super::arbiter::Threat {
+        self.threat
+    }
     fn creepers(&self) -> Vec<Cell> {
         self.creepers.clone()
     }
