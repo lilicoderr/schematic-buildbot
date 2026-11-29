@@ -66,6 +66,10 @@ pub enum Decision {
     Place { at: BlockPos },
     /// Break one of the bot's own blocks (the door of its shelter, shelter.rs).
     Open { at: BlockPos },
+    /// Jump now; with `place`, also put a block there (under the feet, once they are above its top).
+    Rise { place: Option<BlockPos> },
+    /// Empty the lava bucket into the free cell `at` (bucket.rs).
+    Pour { at: BlockPos },
     /// No way out: close the cell with blocks.
     WallIn,
     /// No mob left nearby.
@@ -116,4 +120,6 @@ pub struct Memory {
     pub arrow: Option<(i32, Vec3)>,
     /// The archer the shield last faced, kept so that the facing does not flip between two.
     pub focus: Option<Vec3>,
+    /// Plan B state (planb.rs).
+    pub planb: super::planb::PlanMem,
 }

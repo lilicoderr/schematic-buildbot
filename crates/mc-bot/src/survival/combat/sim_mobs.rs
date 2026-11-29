@@ -1,7 +1,7 @@
 //! The simulated mobs: they walk toward the bot and attack with the server's timings.
 
 use super::field::{standable, Flood};
-use super::grid::TestGrid;
+use super::grid::{Grid, TestGrid};
 use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS, BOW_RANGE, FUSE_TICKS, SHIELD_WARMUP_TICKS, SWELL_CANCEL, SWELL_START};
 use super::sight::{mob_sees, shield_covers};
 use super::sim::Sim;
@@ -152,9 +152,16 @@ pub fn act(sim: &mut Sim) {
             shift(&sim.grid, &mut a.mob.pos, 0.0, dz / len * step);
         }
     }
+    // lava burns what stands in it
+    for a in &mut sim.mobs {
+        if sim.grid.kind(crate::world::BlockPos::new(a.mob.pos.x.floor() as i32, a.mob.pos.y.floor() as i32, a.mob.pos.z.floor() as i32)) == super::grid::Kind::Hazard {
+            a.mob.health -= 1.0;
+        }
+    }
     for i in gone.into_iter().rev() {
         sim.mobs.remove(i);
     }
+    sim.mobs.retain(|a| a.mob.health > 0.0);
     for (source, raw, push) in hits {
         damage(sim, source, raw, push);
     }

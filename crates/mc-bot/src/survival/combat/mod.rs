@@ -48,4 +48,11 @@ pub mod run;
 pub mod tracker;
 pub mod wallin;
 pub mod wire;
+pub mod bucket;
+pub mod breakout;
+pub mod pillar;
+pub mod planb;
+pub mod planb_live;
+#[cfg(test)]
+mod sim_planb;
 pub mod world_grid;

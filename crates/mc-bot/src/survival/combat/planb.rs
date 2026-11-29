@@ -1,0 +1,183 @@
+//! Plan B: when the fight cannot be won by standing and swinging. A pure scored chooser over
+//! breakout, pillar, lava bucket, retreat and dig, plus the walling helper that knocks a mob out
+//! of a needed cell. The hook is `step`, called from `tactics::decide`.
+
+use super::mobs::{Hostile, MobKind};
+use super::pillar::{Pillar, BOX_BLOCKS, RISE_ARCHERS, RISE_MELEE};
+use super::sight::hit_point;
+use super::view::{Decision, View};
+use crate::world::{BlockPos, Vec3};
+
+/// Melee mobs within this many blocks of a wanted cell: pushing them one by one is pointless.
+pub const PUSH_LIMIT: usize = 4;
+/// Ring size (melee mobs within 8 blocks) that makes the bot leave the ground.
+pub const CROWD: usize = 6;
+/// Archers that make a fight not worth taking.
+pub const ARCHER_CROWD: usize = 7;
+const DOORSTEP: f64 = 1.1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plan {
+    BreakOut,
+    Pillar,
+    Lava,
+    Retreat,
+    Dig,
+}
+
+/// What the chooser looks at.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Facts {
+    pub melee: usize,
+    pub archers: usize,
+    pub blocks: i32,
+    pub surrounded: bool,
+    pub lava_spot: bool,
+    /// Archers that see the end of the quietest route, `None` without a route.
+    pub retreat: Option<u32>,
+    pub dig: bool,
+}
+
+/// Blocks a pillar needs: the tower, and the air box against archers.
+pub fn blocks_needed(archers: bool) -> i32 {
+    if archers { RISE_ARCHERS + BOX_BLOCKS } else { RISE_MELEE }
+}
+
+/// Every possible plan with its score, best first. Surrounded means breaking out, always.
+pub fn score(f: &Facts) -> Vec<(Plan, f32)> {
+    let mut out = Vec::new();
+    if f.surrounded {
+        out.push((Plan::BreakOut, 10.0));
+    }
+    if f.blocks >= blocks_needed(f.archers > 0) {
+        out.push((Plan::Pillar, 0.5 + 0.05 * f.melee as f32 + if f.archers > 0 { 0.0 } else { 0.1 }));
+    }
+    if f.lava_spot {
+        out.push((Plan::Lava, if f.archers == 0 { 0.8 } else { 0.3 }));
+    }
+    if let Some(seen) = f.retreat {
+        out.push((Plan::Retreat, 0.7 - 0.15 * seen as f32 - 0.04 * f.melee as f32));
+    }
+    if f.dig {
+        out.push((Plan::Dig, 0.35));
+    }
+    out.retain(|p| p.1 > 0.0);
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out
+}
+
+pub fn choose(f: &Facts) -> Option<Plan> {
+    score(f).first().map(|p| p.0)
+}
+
+/// Persistent Plan B state, in `Memory`.
+#[derive(Debug, Default, Clone)]
+pub struct PlanMem {
+    pub plan: Option<Plan>,
+    pub pillar: Pillar,
+    pub dir: Option<usize>,
+    pub poured: bool,
+}
+
+/// Mobs that stand in the cell `at` (a block cannot be placed onto them).
+fn in_cell<'a>(v: &'a View, at: BlockPos) -> Vec<&'a Hostile> {
+    let c = Vec3::new(f64::from(at.x) + 0.5, 0.0, f64::from(at.z) + 0.5);
+    v.mobs.iter().filter(|m| m.pos.horiz_dist(Vec3::new(c.x, m.pos.y, c.z)) < DOORSTEP && (m.pos.y - f64::from(at.y)).abs() < 2.0).collect()
+}
+
+/// Place a block at `at`; with a mob standing there, strike it with a sprinting swing (it is
+/// thrown back) and place on the next tick. `None` when too many mobs crowd the cell for
+/// pushing to help: the caller switches to another plan.
+pub fn place_or_push(v: &View, at: BlockPos) -> Option<Decision> {
+    let blockers = in_cell(v, at);
+    if blockers.is_empty() {
+        return Some(Decision::Place { at });
+    }
+    let crowd = v.mobs.iter().filter(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && m.pos.horiz_dist(Vec3::new(f64::from(at.x) + 0.5, m.pos.y, f64::from(at.z) + 0.5)) < 3.0).count();
+    if crowd >= PUSH_LIMIT {
+        return None;
+    }
+    if v.charged() && !v.bow.in_hand {
+        for m in blockers.iter().filter(|m| m.kind() != MobKind::Creeper) {
+            if let Some(aim) = hit_point(v.grid, v.feet, m) {
+                return Some(Decision::Strike { id: m.id(), aim, sprint: true, path: Vec::new() });
+            }
+        }
+    }
+    Some(Decision::Hold { face: blockers[0].center() })
+}
+
+fn counts(v: &View) -> (usize, usize) {
+    let melee = v.mobs.iter().filter(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && v.feet.dist(m.pos) < 8.0).count();
+    (melee, super::survive::archers_on(v, v.feet).len())
+}
+
+/// The hook: `None` leaves the decision to the normal fight logic.
+pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
+    let (melee, archers) = counts(v);
+    let ring = super::breakout::surrounded(v);
+    if ring && pm.plan != Some(Plan::Pillar) {
+        pm.plan = Some(Plan::BreakOut);
+        return super::breakout::step(v, &mut pm.dir);
+    }
+    if pm.plan == Some(Plan::BreakOut) {
+        pm.plan = None;
+        pm.dir = None;
+    }
+    if pm.plan.is_none() {
+        let keep = super::escape::retreat_path(v.grid, crate::nav::feet_cell(v.feet), v.mobs, 8).unwrap_or_default();
+        let lava = if v.wear.lava_bucket && !pm.poured && melee >= 3 { super::bucket::pour_spot(v, &keep) } else { None };
+        if let Some((at, _)) = lava {
+            pm.poured = true;
+            return Some(Decision::Pour { at });
+        }
+        let crowd = melee >= CROWD || archers >= ARCHER_CROWD;
+        let facts = Facts { melee, archers, blocks: v.blocks, ..Facts::default() };
+        if crowd && choose(&facts) == Some(Plan::Pillar) {
+            pm.plan = Some(Plan::Pillar);
+            pm.pillar = Pillar::new(archers > 0);
+        }
+    }
+    if pm.plan == Some(Plan::Pillar) {
+        if let Some(d) = pm.pillar.step(v) {
+            return Some(d);
+        }
+        if pm.pillar.done(v) {
+            let near = v.mobs.iter().min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))?;
+            if v.has_food && v.me.food < 20 && v.me.health < 18.0 && super::survive::needs_food(v) {
+                return Some(Decision::Eat);
+            }
+            return Some(Decision::Hold { face: near.center() });
+        }
+        pm.plan = None;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn being_surrounded_always_means_breaking_out() {
+        let f = Facts { melee: 6, blocks: 30, surrounded: true, ..Facts::default() };
+        assert_eq!(choose(&f), Some(Plan::BreakOut));
+    }
+
+    #[test]
+    fn a_crowd_of_zombies_is_met_by_a_pillar_and_archers_need_the_box() {
+        let f = Facts { melee: 6, blocks: 5, ..Facts::default() };
+        assert_eq!(choose(&f), Some(Plan::Pillar));
+        let archers = Facts { archers: 8, blocks: 10, retreat: Some(8), ..Facts::default() };
+        assert_eq!(choose(&archers), None);
+        assert!(score(&archers).iter().all(|p| p.0 != Plan::Pillar), "ten blocks do not make a box");
+        assert_eq!(choose(&Facts { archers: 8, blocks: 30, retreat: Some(8), ..Facts::default() }), Some(Plan::Pillar));
+    }
+
+    #[test]
+    fn lava_beats_the_pillar_against_melee_only_when_there_is_a_spot() {
+        let f = Facts { melee: 5, blocks: 30, lava_spot: true, ..Facts::default() };
+        assert_eq!(choose(&f), Some(Plan::Lava));
+        assert_eq!(choose(&Facts { lava_spot: false, ..f }), Some(Plan::Pillar));
+    }
+}
