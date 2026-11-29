@@ -1,11 +1,11 @@
 //! Entities from the server's packets: the four mobs, everything else that lives (bystanders,
 //! never harmed) and the pushes the server gives the bot.
 
-use super::mobs::{Hostile, MobKind, ARROW_TYPE};
+use super::mobs::{Hostile, MobKind, ARROW_TYPE, PLAYER_TYPE};
 use super::wire::{self, DataValue};
 use crate::world::Vec3;
 use mc_proto::buf::PacketBuf;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Ticks an arrow may still be flying after the skeleton lowered its bow.
 const ARROW_FLIGHT: i32 = 14;
@@ -16,6 +16,8 @@ const LIFELESS: [i32; 4] = [58, 36, ARROW_TYPE, 3];
 pub struct Tracker {
     mobs: HashMap<i32, Hostile>,
     others: HashMap<i32, Vec3>,
+    /// Which of the others are players.
+    players: HashSet<i32>,
     loosed: HashMap<i32, i32>,
     /// A velocity (blocks per tick) the server just gave the bot.
     pub push: Option<Vec3>,
@@ -39,6 +41,9 @@ impl Tracker {
     pub fn bystanders(&self) -> Vec<Vec3> {
         self.others.values().copied().collect()
     }
+    pub fn players(&self) -> Vec<Vec3> {
+        self.players.iter().filter_map(|id| self.others.get(id).copied()).collect()
+    }
     pub fn forget_all(&mut self) {
         *self = Tracker::default();
     }
@@ -61,6 +66,10 @@ impl Tracker {
                 self.mobs.remove(&eid);
                 self.others.remove(&eid);
                 self.loosed.remove(&eid);
+                self.players.remove(&eid);
+                if type_id == PLAYER_TYPE {
+                    self.players.insert(eid);
+                }
                 match Hostile::new(eid, type_id, pos) {
                     Some(m) => drop(self.mobs.insert(eid, m)),
                     None if !LIFELESS.contains(&type_id) => drop(self.others.insert(eid, pos)),
@@ -80,6 +89,7 @@ impl Tracker {
                 for eid in wire::id_list(b)? {
                     self.mobs.remove(&eid);
                     self.others.remove(&eid);
+                    self.players.remove(&eid);
                 }
             }
             wire::CB_ENTITY_EVENT => {
@@ -178,7 +188,7 @@ mod tests {
         add(&mut t, 9, 124);
         add(&mut t, 9, PLAYER_TYPE);
         assert!(t.mob(9).is_none() && t.mobs().is_empty());
-        assert_eq!(t.bystanders().len(), 1);
+        assert_eq!((t.bystanders().len(), t.players().len()), (1, 1));
         // and back: the player's old position must not linger as a bystander
         add(&mut t, 9, 23);
         assert!(t.mob(9).is_some() && t.bystanders().is_empty());

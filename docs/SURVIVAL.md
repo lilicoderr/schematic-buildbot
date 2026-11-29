@@ -159,3 +159,20 @@ Fixed after failures on natural terrain: bots in or surrounded by water (they no
 the surface when there is no dry way), tree tops (a fall of up to 6 blocks from leaves, up to 3
 health), and lily pads (no footing). Not exercised live: chests, death recovery, bridging over wide
 gaps, protected areas and combat. `SURVIVAL_DIAG=1` prints the surroundings when no way is found.
+
+## Nether combat: design notes only
+
+Nothing here is implemented or simulated. It turns the needs list in docs/PROGRESS.md into a design.
+Server behaviour must be read and written into docs/RE before any constant is chosen.
+
+| need | design idea |
+|---|---|
+| Ghasts | Track fireballs as their own entity kind, never as a `Hostile`. In sight of a ghast, answer "unsafe to bridge". Take cover first; deflecting needs its own aim and timing trial. |
+| Blazes | Treat like skeletons for cover (`cover_from_archers`), with fire damage and a burst of three shots. Collect rods only after the room is quiet. |
+| Piglins | A gear rule (one gold armour piece) checked before entry. A no-open, no-break list for their chests and gold blocks. Brutes count as `Flee`. |
+| Zombified piglins | Never in the allowlist, so never a target. Count them as bystanders for the sweep rule, but not as players for the berth. |
+| Hoglins, magma cubes, wither skeletons | Extend `near_drop` to their longer knockback. Retreat goals must also pass `nether::hazard::safe_stand`. |
+| All fights | Run the route searches on a grid wrapper (as `shun.rs` does for players) that closes every cell failing `safe_stand`. |
+
+Order of work: the wrapper grid and its scenarios in the simulator, then one mob kind at a time.
+Each new kind needs its own allowlist test showing that neutral mobs and players stay untargetable.

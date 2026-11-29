@@ -1,11 +1,14 @@
 //! The decisions that come before attacking: blasts, running away, eating and walling in.
 
-use super::escape::{escape_path, nearest, retreat_path};
+use super::deadend::is_dead_end;
+use super::escape::{escape_path, nearest, passable, retreat_path};
+use super::field::{at, near_drop, Flood};
+use super::grid::Kind;
 use super::mobs::{Hostile, MobKind, BOW_RANGE, FUSE_TICKS, SWELL_CANCEL};
 use super::sight::mob_sees;
-use super::threat::{estimate, Verdict};
+use super::threat::{estimate, Verdict, ARMOURED};
 use super::view::{Decision, Memory, View, Why};
-use crate::nav::{feet_cell, Cell};
+use crate::nav::{cell_feet, feet_cell, Cell};
 use crate::world::Vec3;
 
 /// Blocks needed to close a cell: eight around, a step and the roof.
@@ -13,6 +16,27 @@ pub const WALL_IN_BLOCKS: i32 = 10;
 
 fn run(path: Vec<Cell>, why: Why) -> Decision {
     Decision::Move { path, face: None, sprint: true, why }
+}
+
+/// In lava, fire or water: make for the nearest dry floor. The usual routes cannot say how,
+/// since every cell beside lava is closed to them, the way out included.
+pub fn get_out(v: &View) -> Option<Decision> {
+    let (x, y, z) = (v.feet.x.floor() as i32, (v.feet.y + 0.01).floor() as i32, v.feet.z.floor() as i32);
+    let here: Cell = (x, y, z);
+    if !matches!(at(v.grid, here, 0), Kind::Hazard | Kind::Water) {
+        return None;
+    }
+    let dry = |c: Cell| {
+        at(v.grid, c, -1).is_solid() && at(v.grid, c, 0) == Kind::Air && at(v.grid, c, 1) == Kind::Air
+    };
+    let goal = (-4..=4)
+        .flat_map(|dx| (-4..=4).flat_map(move |dz| (0..=1).map(move |dy| (x + dx, y + dy, z + dz))))
+        .filter(|&c| dry(c))
+        .min_by(|a, b| {
+            let cost = |c: &Cell| cell_feet(*c).dist(v.feet);
+            cost(a).total_cmp(&cost(b))
+        })?;
+    Some(run(vec![here, goal], Why::GetOut))
 }
 
 /// A swelling creeper within blast range: get beyond its cancel distance, else face it with
@@ -46,6 +70,9 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
     let close = nearest(from, v.mobs);
     // once fleeing, only stop when healthy enough or well away
     mem.fleeing = verdict == Verdict::Flee || (mem.fleeing && close < 24.0 && v.me.health < 12.0);
+    if !mem.fleeing && verdict == Verdict::Careful && trapped_early(v, from, close) {
+        return Some(Decision::WallIn);
+    }
     if !mem.fleeing {
         return None;
     }
@@ -59,6 +86,39 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
         return Some(Decision::WallIn);
     }
     None
+}
+
+/// Blocks cannot go where a mob stands: this much room is needed to close the cell.
+const WALL_ROOM: f64 = 2.5;
+
+/// Outnumbered, unarmoured and with no way out: close the cell while the mobs are still too far
+/// off to be in the way. Waiting until the fight is lost is too late for that.
+fn trapped_early(v: &View, from: Cell, close: f64) -> bool {
+    v.me.armor_points < ARMOURED
+        && v.blocks >= WALL_IN_BLOCKS
+        && (WALL_ROOM..WALL_ALARM).contains(&close)
+        && escape_path(v.grid, from, v.mobs).is_none()
+}
+
+const WALL_ALARM: f64 = 12.0;
+
+/// A mob this near can knock the bot over a nearby edge before it has moved away.
+const EDGE_REACH: f64 = 6.0;
+
+/// Fighting next to a cliff or lava ends with one hit: move to the nearest cell away from it.
+pub fn off_edge(v: &View) -> Option<Decision> {
+    let from = feet_cell(v.feet);
+    let pushed = v.mobs.iter().any(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < EDGE_REACH);
+    if !pushed || !near_drop(v.grid, from) {
+        return None;
+    }
+    let inland = |mobs: &[Hostile]| {
+        let flood = Flood::run(v.grid, from, 10, &|c| passable(from, c, mobs));
+        let goal = flood.order.iter().copied().find(|&c| !near_drop(v.grid, c) && !is_dead_end(v.grid, c));
+        goal.map(|c| flood.path(c))
+    };
+    // getting past a mob beats staying on the edge
+    inland(v.mobs).or_else(|| inland(&[])).map(|path| run(path, Why::Edge))
 }
 
 /// Eat when nothing can reach the bot during the 1.6 seconds it takes.

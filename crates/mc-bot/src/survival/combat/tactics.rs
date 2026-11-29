@@ -3,10 +3,11 @@
 use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind};
-use super::position::{approach, break_out, cover_from_archers, take_spot};
+use super::position::{approach, approach_through, break_out, cover_from_archers, take_spot};
+use super::shun::Shun;
 use super::sight::{hit_point, mob_sees};
 use super::spot::{backed, choose};
-use super::survive::{archers_on, blast, eat, flee};
+use super::survive::{get_out, archers_on, blast, eat, flee, off_edge};
 use super::threat::{estimate, priority, Verdict};
 use super::view::{Decision, Memory, View, Why};
 use crate::nav::feet_cell;
@@ -22,6 +23,9 @@ const CROWD_CLOSE: f64 = 4.0;
 const COVER_PATIENCE: u32 = 80;
 /// The same for running out of a ring: after this, they are fought where they are.
 const RING_PATIENCE: u32 = 100;
+/// Decisions of waiting for mobs that do not come (they are busy with someone else, or stuck)
+/// before going to them.
+const WAIT_PATIENCE: u32 = 100;
 
 /// The mobs of the fight, most urgent first.
 pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
@@ -41,11 +45,14 @@ fn strike(v: &View, targets: &[&Hostile]) -> Option<Decision> {
     if !v.charged() {
         return None;
     }
-    let hittable: Vec<(&Hostile, crate::world::Vec3)> = targets
-        .iter()
-        .filter(|m| !v.sweeping || sweep_safe(m.pos, v.bystanders))
-        .filter_map(|m| hit_point(v.grid, v.feet, m).map(|aim| (*m, aim)))
-        .collect();
+    let safe = |m: &Hostile| !v.sweeping || sweep_safe(m.pos, v.bystanders);
+    let mut hittable: Vec<(&Hostile, crate::world::Vec3)> =
+        targets.iter().filter_map(|m| hit_point(v.grid, v.feet, m).map(|aim| (*m, aim))).collect();
+    // with only mobs beside a bystander in reach, asking to strike one makes the hands change to
+    // the weapon that does not sweep (the sword is never swung there)
+    if hittable.iter().any(|h| safe(h.0)) || !v.spare {
+        hittable.retain(|h| safe(h.0));
+    }
     let kind = hittable.first()?.0.kind();
     let (m, aim) = hittable.into_iter().filter(|h| h.0.kind() == kind).min_by(|a, b| a.0.health.total_cmp(&b.0.health))?;
     // a sprinting hit throws a creeper back out of its swelling range
@@ -111,16 +118,24 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
 }
 
 pub fn decide(v: &View, mem: &mut Memory) -> Decision {
+    // every way to run or stand is chosen on ground that leads away from players; only the
+    // step toward a target and the strike itself see the world as it is
+    let shunned = Shun { grid: v.grid, feet: v.feet, players: v.players };
+    let wary = View { grid: &shunned, ..*v };
     let targets = ranked(v);
     let Some(&top) = targets.first() else {
         *mem = Memory::default();
         return Decision::Done;
     };
-    if let Some(d) = blast(v) {
+    if let Some(d) = get_out(v) {
         mem.spot = None;
         return d;
     }
-    if let Some(d) = flee(v, mem) {
+    if let Some(d) = blast(&wary) {
+        mem.spot = None;
+        return d;
+    }
+    if let Some(d) = flee(&wary, mem) {
         mem.spot = None;
         return d;
     }
@@ -128,23 +143,27 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         return d;
     }
     if let Some(d) = strike(v, &targets) {
-        (mem.cover_ticks, mem.ring_ticks) = (0, 0);
+        (mem.cover_ticks, mem.ring_ticks, mem.idle_ticks) = (0, 0, 0);
         return d;
     }
-    if let Some(d) = archery(v, mem) {
+    if let Some(d) = off_edge(&wary) {
+        mem.spot = None;
+        return d;
+    }
+    if let Some(d) = archery(&wary, mem) {
         return d;
     }
     // a creeper still some way off must not make the bot ignore the mobs already on it
     let others_close = targets.iter().any(|m| m.kind() != MobKind::Creeper && v.feet.dist(m.pos) < CROWD_CLOSE);
     if top.kind() == MobKind::Creeper && (v.feet.horiz_dist(top.pos) < CREEPER_CLOSE || !others_close) {
-        return creeper(v, top);
+        return creeper(&wary, top);
     }
     let from = feet_cell(v.feet);
     let crowd = targets.iter().filter(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 12.0).count();
     let careful = estimate(v.me, v.mobs, v.feet) == Verdict::Careful;
     let defend = crowd >= 2 || (careful && crowd >= 1);
     if defend && mem.ring_ticks < RING_PATIENCE {
-        if let Some(path) = break_out(v) {
+        if let Some(path) = break_out(&wary) {
             mem.spot = None;
             mem.ring_ticks += 1;
             return Decision::Move { path, face: None, sprint: true, why: Why::Kite };
@@ -152,29 +171,34 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     }
     // too close with the weapon still charging: shield up, or step back without one
     if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, 0.9)) {
+        mem.idle_ticks = 0;
         if v.me.shield {
             return Decision::Block { face: m.center(), path: Vec::new() };
         }
         if !v.charged() {
-            if let Some(back) = back_off(v, m, 4) {
+            if let Some(back) = back_off(&wary, m, 4) {
                 return back;
             }
         }
     }
-    if defend {
-        if let Some(path) = take_spot(v, mem) {
+    let waited = mem.idle_ticks > WAIT_PATIENCE;
+    if defend && !waited {
+        if let Some(path) = take_spot(&wary, mem) {
             if path.len() > 1 {
                 let sprint = nearest(from, v.mobs) > 3.0;
                 return Decision::Move { path, face: None, sprint, why: Why::TakeSpot };
             }
             // let them come to the wall
+            mem.idle_ticks += 1;
             return Decision::Hold { face: top.center() };
         }
     }
     if v.charged() || v.feet.dist(top.pos) > 5.0 {
-        if let Some(path) = approach(v, top) {
+        let path = approach(v, top).or_else(|| if waited { approach_through(v, top) } else { None });
+        if let Some(path) = path {
             return Decision::Move { path, face: None, sprint: false, why: Why::Approach };
         }
     }
+    mem.idle_ticks += 1;
     Decision::Hold { face: top.center() }
 }
