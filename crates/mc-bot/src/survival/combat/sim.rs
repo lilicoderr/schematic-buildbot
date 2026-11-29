@@ -300,6 +300,7 @@ impl Sim {
                     if let Some(at) = place {
                         self.place(at, tick, &mut last_place);
                         placed += 1;
+                        busy = 3;
                     }
                 }
                 Decision::Pour { at } => {
