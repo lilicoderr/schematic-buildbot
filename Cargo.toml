@@ -7,7 +7,9 @@ version = "0.2.0"
 edition = "2021"
 license = "MIT"
 
-# the simulated fights search a lot of blocks: unoptimised they take minutes
+# The simulated fights search many blocks, and the tests slice whole blueprints and replay them:
+# unoptimized, the factory split alone burns five minutes of CPU and looks like a hang. Tests
+# inherit this; debug assertions and overflow checks stay on.
 [profile.dev.package.mc-bot]
 opt-level = 2
 

@@ -59,14 +59,24 @@ impl Hands {
         terrain::visible_face(&|p| self.is_solid(p), eye_of(feet), target)
     }
 
+    /// [`Hands::terrain`] reaching `radius` cells out.
+    pub fn terrain_within(&self, radius: i32) -> Terrain {
+        terrain::terrain_within(self.client.ver.tables, &self.client.chunks, self.cell(), radius)
+    }
+
     /// Walk to the nearest standing cell satisfying `goal`; false if no ground route exists.
     pub fn walk_to_goal(&mut self, goal: &dyn Fn(&Self, Cell) -> bool) -> Result<bool> {
+        self.walk_within(RADIUS, MAX_NODES, goal)
+    }
+
+    /// [`Hands::walk_to_goal`] searching `radius` cells out and at most `nodes` cells.
+    pub fn walk_within(&mut self, radius: i32, nodes: usize, goal: &dyn Fn(&Self, Cell) -> bool) -> Result<bool> {
         for _ in 0..4 {
             self.idle(std::time::Duration::from_millis(60))?;
             let start = self.cell();
-            let t = self.terrain();
+            let t = self.terrain_within(radius);
             let ok = |c: Cell| (c == start || t.can_stand(c)) && goal(self, c);
-            let Some(route) = t.route(start, &ok, RADIUS - 1, MAX_NODES) else { return Ok(false) };
+            let Some(route) = t.route(start, &ok, radius - 1, nodes) else { return Ok(false) };
             if route.len() == 1 {
                 return Ok(true);
             }

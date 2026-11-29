@@ -7,7 +7,7 @@ use super::prepare::Ready;
 use super::restock::Supply;
 use super::state::{self, Saved};
 use super::steps::{self, wrong_state};
-use super::supply::{fetch_drops, go_to};
+use super::supply::{fetch_drops, go_to, Live};
 use crate::exec_repair::Offset;
 use crate::nav::Cell;
 use crate::plan::{Plan, Step};
@@ -40,10 +40,14 @@ pub struct Report {
 pub struct Config {
     pub chests: Vec<BlockPos>,
     pub state_file: Option<PathBuf>,
+    /// Break scaffold that no place with a way back shows by reach alone, instead of stopping.
+    pub break_unseen: bool,
 }
 
 struct Builder<'a> {
     plan: &'a Plan,
+    chests: &'a [BlockPos],
+    break_unseen: bool,
     off: Offset,
     scaffold: String,
     world: World,
@@ -102,7 +106,7 @@ impl Builder<'_> {
         let st = &plan.steps[i];
         if matches!(st, Step::Place { .. } | Step::Support { .. } | Step::Pillar(_)) {
             self.flush(h, level)?;
-            self.supply.ensure(h, i)?;
+            self.supply.ensure(&mut Live { hands: h, chests: self.chests }, i)?;
         }
         match st {
             Step::Move(to) => return self.do_move(h, i, before, *to, level),
@@ -126,7 +130,7 @@ impl Builder<'_> {
                 if steps::place(h, &item, at, state, clicks, *yaw, off).is_err() {
                     // once more after a pause: a lagging server refuses clicks sent too early
                     h.idle(Duration::from_secs(1))?;
-                    self.supply.ensure(h, i)?;
+                    self.supply.ensure(&mut Live { hands: h, chests: self.chests }, i)?;
                     steps::place(h, &item, at, state, clicks, *yaw, off)?;
                 }
                 self.report.placed += 1;
@@ -135,9 +139,8 @@ impl Builder<'_> {
                 self.flush(h, level)?;
                 let at = off.pos(*p);
                 let ours = self.ours.contains(&at);
-                if steps::remove(h, at, ours)? {
-                    self.report.scaffold_broken += 1;
-                }
+                let how = steps::remove(h, at, ours, self.break_unseen)?;
+                self.report.scaffold_broken += u32::from(how != steps::Removal::GoneAlready);
                 self.ours.remove(&at);
                 if !matches!(plan.steps.get(i + 1), Some(Step::Break(_))) {
                     self.on_plan(h)?;
@@ -177,9 +180,9 @@ impl Builder<'_> {
 pub fn run(h: &mut Hands, plan: &Plan, ready: &Ready, config: &Config, say: &mut dyn FnMut(&str)) -> Result<Report> {
     let (from, off) = (ready.from, ready.off);
     let safe = safe_steps(plan);
-    let supply = Supply { plan, chests: &config.chests, scaffold: &ready.scaffold, trips: 0, quiet_until: 0, safe };
+    let supply = Supply { plan, scaffold: &ready.scaffold, trips: 0, quiet_until: 0, safe };
     let world = World::new(plan.header.origin.1, plan.header.start);
-    let mut b = Builder { plan, off, scaffold: ready.scaffold.clone(), world, supply, scaffold_cells: HashSet::new(), ours: HashSet::new(), report: Report::default() };
+    let mut b = Builder { plan, chests: &config.chests, break_unseen: config.break_unseen, off, scaffold: ready.scaffold.clone(), world, supply, scaffold_cells: HashSet::new(), ours: HashSet::new(), report: Report::default() };
     // replay what an earlier run did
     for (i, st) in plan.steps[..from].iter().enumerate() {
         sim::apply(&mut b.world, st).or_else(|m| fail(format!("step {}: {m}", i + 1)))?;
@@ -197,7 +200,7 @@ pub fn run(h: &mut Hands, plan: &Plan, ready: &Ready, config: &Config, say: &mut
     }
     // fill up before starting
     if !config.chests.is_empty() && from < plan.steps.len() {
-        b.supply.trip(h, from)?;
+        b.supply.trip(&mut Live { hands: h, chests: &config.chests }, from)?;
     }
     let plan_id = state::fingerprint(plan);
     let mut level = Vec::new();

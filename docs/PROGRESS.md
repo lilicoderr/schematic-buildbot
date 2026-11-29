@@ -461,6 +461,55 @@ placement. The restock rule of d75a85b ran live only once, in the second factory
    that cannot finish; a full inventory.
 6. One tiny blueprint end to end (gather with `act`, then survival-build): never run.
 
+## 2026-11-29: bounded tests, and gather-then-build (`survival --then-build`), NOT verified live
+
+**Hangs.** `small_factory_splits_between_two_and_four_bots_and_is_exact` was not stuck: it passed in CI after 307 s of
+CPU in an unoptimised build. With `mc-bot` optimised (`[profile.dev.package.mc-bot]`) it takes about 40 s. Real
+unbounded waits that were fixed: a panicking multi-bot thread left the others at a gate for ever (gates can now be
+abandoned, waits end after a stall of 15 min or 2 min after a stop), and the mock server's `accept` had no limit.
+Mock-server and bot-loop tests bind `mc_bot::watchdog::watchdog`; CI jobs have `timeout-minutes` and nextest kills
+slow tests.
+
+**Pipeline.** `build-bot survival <schematic> <host:port> --then-build [--site x,y,z]`: gathers the slice plan's list
+plus one scaffold item per scaffold placement, never digs or places on the build's columns, hauls what lies in far
+chests into a chest beside the site, walks to the site and runs survival-build. Refused before anything is dug:
+unbuildable states and materials the bot cannot get. Resume: the same command (`<state>.pipeline` keeps the site and
+scaffold, `<state>.build` the build position). If a resumed build reports missing materials it stops with the list.
+
+CI only (`survival/pipeline/tests.rs`): gathering and hauling run in the synthetic world. **The build in those tests
+is a stand-in** that replays the plan and spends the items; the real executor has not run behind the pipeline, with
+or without a server.
+
+Live steps (only when the owner's server is empty; temporary 1.21.1 survival server, peaceful, normal or flat world
+with trees, one bot, nothing else building):
+1. A tiny blueprint (a 3x9 wall) with `--then-build --site <flat clear spot>`; compare every block over RCON and check
+   that nothing outside the footprint and the depot chest changed near the site.
+2. The same with `blueprints/cottage.txt`. Kill the process once while gathering and once while building; run the same
+   command each time.
+3. A blueprint with wool: must refuse before digging anything.
+4. More than 36 stacks of materials: watch the hauling to the depot chest and the restocking from it.
+5. Start far (over 100 blocks) from the site, with chests left far away by gathering.
+
+### factory-small in survival: restock and sight fixes, NOT verified live
+
+The live stops at step 2329 and 2611 were first addressed in d75a85b and 25e3086. This round:
+* CI now runs the restock rules on a simulated 36-slot inventory with three chests holding exactly the checked stock:
+  factory-small, cottage and stair-tower build to the last step with no dropped scaffold recovered, also from a
+  crowded inventory. The simulation takes "can reach a chest" from the offline plan replay, so it does not test live
+  walking, clicks or lag.
+* Fixed by review: live and offline searches for the way to the chests used different limits (now one pair); surplus
+  stacks could leave no slot for the item needed next; an empty early trip could skip the last restock place. A
+  narrower search was **not** shown to be the cause of the live stop: it misses no restock place on the way to the
+  plan's start in the offline replay.
+* The sight rule did stall factory-small: 19 or 20 of its 249 scaffold breaks (temporary blocks near the roof) cannot
+  be seen from any spot with a way back, also when the whole face is sampled. Such a plan is now refused up front;
+  `--break-unseen-scaffold` breaks those by reach alone (all are within reach of the planned spot; this relaxes the
+  safety review's sight rule for the build's own scaffold only). Whether the real server accepts those digs is not
+  verified. The better fix is for the slicer to choose click supports it can also see when taking them down.
+
+Live checks: factory-small with `--break-unseen-scaffold` to the end (compare every block over RCON, no kick, no
+rejected dig); once with a nearly full inventory and the stock split over several chests.
+
 
 ## Update 2026-11-29: Nether stage 2, all CI-only (nothing below was run against a server)
 

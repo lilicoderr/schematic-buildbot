@@ -37,10 +37,15 @@ pub fn block_at(tables: &Tables, chunks: &ChunkStore, p: BlockPos) -> Option<&'s
 
 /// Terrain around `at`, from the server's chunk data. Unloaded cells block the way.
 pub fn terrain(tables: &Tables, chunks: &ChunkStore, at: Cell) -> Terrain {
+    terrain_within(tables, chunks, at, RADIUS)
+}
+
+/// [`terrain`] reaching `radius` cells out.
+pub fn terrain_within(tables: &Tables, chunks: &ChunkStore, at: Cell, radius: i32) -> Terrain {
     let mut t = Terrain::new(i32::MIN, HashSet::new());
     t.sky_top = at.1 + HEIGHT;
-    for x in at.0 - RADIUS..=at.0 + RADIUS {
-        for z in at.2 - RADIUS..=at.2 + RADIUS {
+    for x in at.0 - radius..=at.0 + radius {
+        for z in at.2 - radius..=at.2 + radius {
             for y in at.1 - HEIGHT..=at.1 + HEIGHT {
                 match block_at(tables, chunks, BlockPos::new(x, y, z)) {
                     None => t.add_block((x, y, z), false),

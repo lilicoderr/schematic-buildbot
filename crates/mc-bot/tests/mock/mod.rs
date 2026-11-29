@@ -7,15 +7,29 @@ use mc_proto::frame::{try_parse_frame, write_frame};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
-/// A hard bound for one test: the whole test process fails after `seconds`, also under a
-/// plain `cargo test`, which has no time limit of its own.
-#[allow(dead_code)]
-pub fn hard_bound(seconds: u64) {
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(seconds));
-        eprintln!("test exceeded its hard bound of {seconds} s: aborting");
-        std::process::exit(124);
-    });
+/// Bind one in every test that drives a mock server: `let _bound = mock::watchdog(90);`
+#[allow(unused_imports)]
+pub use mc_bot::watchdog::watchdog;
+
+/// How long the server waits for a bot to connect.
+const ACCEPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn accept_in_time(listener: &TcpListener) -> TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let end = std::time::Instant::now() + ACCEPT_LIMIT;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                return stream;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(std::time::Instant::now() < end, "no bot connected within {ACCEPT_LIMIT:?}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(e) => panic!("accept: {e}"),
+        }
+    }
 }
 
 /// Packet ids of protocol 767.
@@ -38,7 +52,7 @@ impl Peer {
 
     /// A raw connection, nothing read yet.
     pub fn raw(listener: &TcpListener) -> Peer {
-        let (stream, _) = listener.accept().unwrap();
+        let stream = accept_in_time(listener);
         // a bot that stops talking must not leave the server waiting for ever
         stream.set_read_timeout(Some(std::time::Duration::from_secs(120))).unwrap();
         Peer { stream, inbox: Vec::new() }
