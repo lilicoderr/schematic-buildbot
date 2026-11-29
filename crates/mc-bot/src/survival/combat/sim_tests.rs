@@ -159,8 +159,8 @@ fn places_a_wall_against_two_skeletons() {
     }
     println!("SIM wall summary: deaths {deaths}, blocks {placed}");
     assert!(placed >= 2, "never used a block: {placed}");
-    // without walls the same four fights end in 2 deaths
-    assert!(deaths <= 1, "{deaths} deaths");
+    // without walls the same four fights end in 2 deaths; with them in none
+    assert_eq!(deaths, 0, "deaths");
 }
 
 fn sheltered() -> TestGrid {
