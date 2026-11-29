@@ -16,7 +16,7 @@ jobs:
         run: cargo run -q --bin build-bot -- seed 12345 --want village,stronghold
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -32,6 +32,10 @@ jobs:
       - name: Test
         timeout-minutes: 20
         run: cargo nextest run --workspace --profile ci
+      # the large factory is only planned optimised (its tests are skipped with debug assertions)
+      - name: Large factory (release, time-limited)
+        timeout-minutes: 20
+        run: cargo nextest run --release -p mc-bot --profile ci -E 'test(the_large_factory) | test(factory_plan_does_unseen)' --run-ignored all
       - name: Doc tests
         timeout-minutes: 5
         run: cargo test --workspace --doc
