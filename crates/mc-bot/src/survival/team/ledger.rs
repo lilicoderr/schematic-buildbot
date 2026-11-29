@@ -14,6 +14,11 @@ pub struct Ledger {
     carried: BTreeMap<BotId, Items>,
 }
 
+/// Items a miner fetches (the rest is for gatherers).
+pub fn is_mined(item: &str) -> bool {
+    ["stone", "cobble", "deepslate", "_ore", "raw_", "coal", "diamond", "andesite", "diorite", "granite", "gravel", "obsidian"].iter().any(|k| item.contains(k))
+}
+
 fn add(m: &mut Items, item: &str, n: i64) {
     let e = m.entry(item.to_string()).or_insert(0);
     *e += n;
@@ -103,6 +108,11 @@ impl Ledger {
 
     pub fn total_deficit(&self) -> i64 {
         self.deficits().iter().map(|(_, d)| d).sum()
+    }
+
+    /// The part of the deficit that comes out of the ground (stone, ores, coal).
+    pub fn mining_deficit(&self) -> i64 {
+        self.deficits().iter().filter(|(k, _)| is_mined(k)).map(|(_, d)| d).sum()
     }
 
     /// Items in the depot that some builder still needs (a hauler should bring them).

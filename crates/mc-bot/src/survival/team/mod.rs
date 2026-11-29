@@ -13,12 +13,16 @@ pub mod coord;
 pub mod danger;
 pub mod ledger;
 pub mod msg;
+pub mod remote;
 pub mod split;
+pub mod tcp;
 pub mod transport;
 pub mod view;
 
 #[cfg(test)]
 mod sim_tests;
+#[cfg(test)]
+mod tcp_tests;
 #[cfg(test)]
 mod unit_tests;
 
@@ -37,18 +41,20 @@ pub enum Role {
     Builder,
     Guard,
     Gatherer,
+    Miner,
     Farmer,
     Hauler,
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [Role::Builder, Role::Guard, Role::Gatherer, Role::Farmer, Role::Hauler];
+    pub const ALL: [Role; 6] = [Role::Builder, Role::Guard, Role::Gatherer, Role::Miner, Role::Farmer, Role::Hauler];
 
     pub fn name(self) -> &'static str {
         match self {
             Role::Builder => "builder",
             Role::Guard => "guard",
             Role::Gatherer => "gatherer",
+            Role::Miner => "miner",
             Role::Farmer => "farmer",
             Role::Hauler => "hauler",
         }
@@ -94,6 +100,7 @@ impl Caps {
             Role::Guard if self.health < 8.0 => 0,
             Role::Guard => 10 + hp + i32::from(self.armor) * 3 + if self.sword { 40 } else { 0 } + if self.bow { 15 } else { 0 },
             Role::Builder => 20 + hp / 2,
+            Role::Miner => 10 + if self.pickaxe { 40 } else { 0 } + i32::from(self.armor),
             Role::Gatherer => 10 + if self.pickaxe { 20 } else { 0 } + if self.axe { 10 } else { 0 },
             Role::Farmer => 10 + if self.hoe { 30 } else { 0 },
             Role::Hauler => 15 + i32::from(self.food) / 4,

@@ -23,7 +23,7 @@ fn six_bots_build_with_threats() {
     let regions = split(&cells, 3);
     let build_ids = post_regions(&mut co.board, &regions, 5);
     for i in 0..8 {
-        co.board.post(TaskKind::Gather, Role::Gatherer, 3, (i, 0, 0), "stone");
+        co.board.post(TaskKind::Gather, Role::Miner, 3, (i, 0, 0), "stone");
     }
     co.ledger.set_need("stone", 400);
     let mut bots: Vec<SimBot> = (1..=6)
@@ -69,7 +69,7 @@ fn six_bots_build_with_threats() {
                     b.task = Some((id, left - 1));
                     continue;
                 }
-                if role == Role::Gatherer {
+                if role == Role::Miner {
                     co.handle(Msg::Gain { bot: b.id, item: "stone".into(), n: 50 }, now);
                     co.handle(Msg::Drop { bot: b.id, item: "stone".into(), n: 50 }, now);
                 }
@@ -113,7 +113,7 @@ fn quiet_team_does_not_change_roles() {
     let mut co = Coordinator::new(None);
     co.ledger.set_need("stone", 500);
     for i in 0..30 {
-        co.board.post(TaskKind::Gather, Role::Gatherer, 1, (i, 0, 0), "s");
+        co.board.post(TaskKind::Gather, Role::Miner, 1, (i, 0, 0), "s");
     }
     co.silent_after = 1 << 40;
     for id in 1..=6 {

@@ -7,6 +7,7 @@ use super::msg::{Msg, Reply};
 use super::split::{post_regions, split};
 use super::transport::{ask, channel_pair, serve, LineTransport, Transport};
 use super::coord::Coordinator;
+use super::view::Threat;
 use super::{Caps, Role};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
@@ -165,11 +166,12 @@ fn codec_round_trips() {
         Msg::Help { bot: 1, pos: (0, 0, 0), severity: 9 },
         Msg::Drop { bot: 1, item: "stone".into(), n: 64 },
         Msg::Bye { bot: 9 },
+        Msg::Query { bot: 2, pos: (1, 2, 3), r: 30 },
     ];
     for m in msgs {
         assert_eq!(Msg::decode(&m.encode()), Some(m));
     }
-    for r in [Reply::Role { role: Role::Guard, shelter: true }, Reply::Task { id: 4, pos: (1, 2, 3) }, Reply::Order(GuardOrder::Escort(2)), Reply::Denied("not the holder".into()), Reply::NoTask] {
+    for r in [Reply::Role { role: Role::Guard, shelter: true }, Reply::Task { id: 4, pos: (1, 2, 3) }, Reply::Order(GuardOrder::Escort(2)), Reply::Denied("not the holder".into()), Reply::NoTask, Reply::Threats(vec![]), Reply::Threats(vec![Threat { kind: "zombie".into(), pos: (1, 2, 3), threat: 4 }])] {
         assert_eq!(Reply::decode(&r.encode()), Some(r));
     }
     assert_eq!(Msg::decode("CLAIM x"), None);
@@ -191,4 +193,37 @@ fn channel_and_line_transports_serve() {
     assert_eq!(String::from_utf8(line.writer).unwrap().trim(), "DENIED unknown bot");
     let (mut a, _b) = channel_pair();
     assert_eq!(ask(&mut a, &Msg::Claim { bot: 1 }).unwrap(), None);
+}
+
+#[test]
+fn no_demand_means_no_guards_and_no_moves() {
+    let idle = Demand::default();
+    let t = targets(6, &idle);
+    assert_eq!(t[&Role::Guard], 0);
+    assert_eq!(t.values().sum::<usize>(), 6);
+    let bots: BTreeMap<u32, Caps> = (1..=6).map(|i| (i, caps())).collect();
+    let mut a = Allocator::new(0, 3);
+    let busy = Demand { build_work: 5, mine_deficit: 100, ..Default::default() };
+    a.rebalance(0, &bots, &busy);
+    let roles: Vec<_> = (1..=6).map(|i| a.role(i)).collect();
+    assert!(a.rebalance(1, &bots, &idle).is_empty(), "idle keeps the current roles");
+    assert_eq!(roles, (1..=6).map(|i| a.role(i)).collect::<Vec<_>>());
+}
+
+#[test]
+fn miners_get_ore_work_and_gatherers_the_rest() {
+    let mine = Demand { mine_deficit: 300, ..Default::default() };
+    let t = targets(5, &mine);
+    assert!(t[&Role::Miner] >= 3 && t[&Role::Gatherer] == 0);
+    let wood = Demand { deficit: 300, ..Default::default() };
+    assert!(targets(5, &wood)[&Role::Gatherer] >= 3);
+    let mut l = Ledger::new(None);
+    l.set_need("cobblestone", 100);
+    l.set_need("oak_log", 20);
+    l.set_need("iron_ore", 5);
+    assert_eq!(l.mining_deficit(), 105);
+    assert_eq!(l.total_deficit() - l.mining_deficit(), 20);
+    let pick = Caps { pickaxe: true, ..caps() };
+    assert!(pick.score(Role::Miner) > caps().score(Role::Miner));
+    assert_eq!(Role::parse("miner"), Some(Role::Miner));
 }

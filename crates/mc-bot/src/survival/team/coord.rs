@@ -7,6 +7,7 @@ use super::coop::{assign_guards, GuardOrder, HelpDesk};
 use super::danger::{DangerBoard, Sighting};
 use super::ledger::Ledger;
 use super::msg::{Msg, Reply};
+use super::view::Threat;
 use super::{Activity, BotId, Caps, Pos, Role, Tick};
 use std::collections::BTreeMap;
 
@@ -69,7 +70,8 @@ impl Coordinator {
         let unfinished = |k: TaskKind, b: &TaskBoard| b.tasks().filter(|t| t.kind == k && !matches!(t.state, TaskState::Done | TaskState::Failed)).count();
         self.demand = Demand {
             build_work: unfinished(TaskKind::Build, &self.board) as u32,
-            deficit: self.ledger.total_deficit(),
+            deficit: self.ledger.total_deficit() - self.ledger.mining_deficit(),
+            mine_deficit: self.ledger.mining_deficit(),
             haulable: self.ledger.ready_to_haul(),
             danger: self.danger.level(),
             night: self.night,
@@ -171,6 +173,10 @@ impl Coordinator {
             }
             Msg::Drop { item, n, .. } => self.ledger.deposit(bot, &item, n).map_or_else(Reply::Denied, |_| Reply::Ok),
             Msg::Take { item, n, .. } => self.ledger.withdraw(bot, &item, n).map_or_else(Reply::Denied, |_| Reply::Ok),
+            Msg::Query { pos, r, .. } => {
+                let near = self.danger.near(pos, r.clamp(0, 128));
+                Reply::Threats(near.into_iter().take(8).map(|s| Threat { kind: s.kind.clone(), pos: s.pos, threat: s.threat }).collect())
+            }
             Msg::Bye { .. } => {
                 self.remove(bot);
                 Reply::Ok

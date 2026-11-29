@@ -2,6 +2,7 @@
 //! encoding (so any byte pipe can carry them, see `transport`).
 
 use super::coop::GuardOrder;
+use super::view::Threat;
 use super::{BotId, Caps, Pos, Role, TaskId};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +20,8 @@ pub enum Msg {
     Drop { bot: BotId, item: String, n: i64 },
     Take { bot: BotId, item: String, n: i64 },
     Bye { bot: BotId },
+    /// Ask for the known threats within `r` blocks of `pos`.
+    Query { bot: BotId, pos: Pos, r: i32 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +33,7 @@ pub enum Reply {
     Respond { req: u32, pos: Pos },
     Ok,
     Denied(String),
+    Threats(Vec<Threat>),
 }
 
 fn pos_s(p: Pos) -> String {
@@ -81,6 +85,7 @@ impl Msg {
             Msg::Drop { bot, item, n } => format!("DROP {bot} {item} {n}"),
             Msg::Take { bot, item, n } => format!("TAKE {bot} {item} {n}"),
             Msg::Bye { bot } => format!("BYE {bot}"),
+            Msg::Query { bot, pos, r } => format!("QUERY {bot} {} {r}", pos_s(*pos)),
         }
     }
 
@@ -104,6 +109,7 @@ impl Msg {
             ("DROP", 4) => Msg::Drop { bot, item: word(2)?, n: n()? },
             ("TAKE", 4) => Msg::Take { bot, item: word(2)?, n: n()? },
             ("BYE", 2) => Msg::Bye { bot },
+            ("QUERY", 4) => Msg::Query { bot, pos: pos_p(w[2])?, r: w[3].parse().ok()? },
             _ => return None,
         })
     }
@@ -122,6 +128,7 @@ impl Msg {
             | Msg::Gain { bot, .. }
             | Msg::Drop { bot, .. }
             | Msg::Take { bot, .. }
+            | Msg::Query { bot, .. }
             | Msg::Bye { bot } => *bot,
         }
     }
@@ -139,6 +146,10 @@ impl Reply {
             Reply::Respond { req, pos } => format!("RESPOND {req} {}", pos_s(*pos)),
             Reply::Ok => "OK".to_string(),
             Reply::Denied(why) => format!("DENIED {why}"),
+            Reply::Threats(v) => {
+                let items: Vec<String> = v.iter().map(|t| format!("{}:{}:{}", t.kind, pos_s(t.pos), t.threat)).collect();
+                format!("THREATS {}", items.join(" ")).trim_end().to_string()
+            }
         }
     }
 
@@ -153,6 +164,14 @@ impl Reply {
             ("ORDER", 2) if w[1] == "patrol" => Reply::Order(GuardOrder::Patrol),
             ("RESPOND", 3) => Reply::Respond { req: w[1].parse().ok()?, pos: pos_p(w[2])? },
             ("OK", 1) => Reply::Ok,
+            ("THREATS", _) => {
+                let mut v = Vec::new();
+                for item in &w[1..] {
+                    let mut it = item.split(':');
+                    v.push(Threat { kind: it.next()?.to_string(), pos: pos_p(it.next()?)?, threat: it.next()?.parse().ok()? });
+                }
+                Reply::Threats(v)
+            }
             ("DENIED", _) => Reply::Denied(w[1..].join(" ")),
             _ => return None,
         })

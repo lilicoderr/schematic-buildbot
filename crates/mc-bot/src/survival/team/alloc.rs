@@ -10,6 +10,8 @@ pub struct Demand {
     pub build_work: u32,
     /// Items the team still has to gather (sum over items).
     pub deficit: i64,
+    /// The part of the gathering that is mining (stone, ores).
+    pub mine_deficit: i64,
     /// Items waiting in the depot that builders need.
     pub haulable: i64,
     /// Total threat on the danger board.
@@ -18,16 +20,30 @@ pub struct Demand {
     pub farm_work: bool,
 }
 
+impl Demand {
+    /// Any work at all (not counting danger and night).
+    pub fn working(&self) -> bool {
+        self.build_work > 0 || self.deficit > 0 || self.mine_deficit > 0 || self.haulable > 0 || self.farm_work
+    }
+
+    /// Nothing to do and nothing to fear: roles stay as they are.
+    pub fn idle(&self) -> bool {
+        !self.working() && self.danger == 0 && !self.night
+    }
+}
+
 /// At this danger a guard may be pulled in without waiting for its hold time.
 pub const URGENT_DANGER: u32 = 8;
 
 /// How many bots per role. Every role with demand gets at least one bot (in priority order)
 /// before any role gets a second; the rest is shared by weight (largest remainder).
 pub fn targets(n: usize, d: &Demand) -> BTreeMap<Role, usize> {
+    let grow = |x: i64| 1.0 + (x as f64 / 100.0).min(3.0);
     let mut w: Vec<(Role, f64)> = vec![
         (Role::Builder, if d.build_work > 0 { 4.0 } else { 0.0 }),
         (Role::Guard, guard_weight(n, d)),
-        (Role::Gatherer, if d.deficit > 0 { 1.0 + (d.deficit as f64 / 100.0).min(3.0) } else { 0.0 }),
+        (Role::Gatherer, if d.deficit > 0 { grow(d.deficit) } else { 0.0 }),
+        (Role::Miner, if d.mine_deficit > 0 { grow(d.mine_deficit) } else { 0.0 }),
         (Role::Hauler, if d.haulable > 0 && n >= 4 { 1.0 } else { 0.0 }),
         (Role::Farmer, if !d.farm_work { 0.0 } else if d.night { 0.5 } else { 1.0 }),
     ];
@@ -59,10 +75,15 @@ pub fn targets(n: usize, d: &Demand) -> BTreeMap<Role, usize> {
 }
 
 fn guard_weight(n: usize, d: &Demand) -> f64 {
-    if d.danger == 0 && !d.night {
-        return if n >= 3 { 0.5 } else { 0.0 };
+    if d.danger > 0 || d.night {
+        return 1.0 + (f64::from(d.danger) / 5.0).min(3.0) + if d.night { 1.5 } else { 0.0 };
     }
-    1.0 + (f64::from(d.danger) / 5.0).min(3.0) + if d.night { 1.5 } else { 0.0 }
+    // a lookout only while there is work to protect; with no demand at all nobody guards
+    if n >= 3 && d.working() {
+        0.5
+    } else {
+        0.0
+    }
 }
 
 /// Night and danger change what a role does, not the role: farmers and gatherers shelter.
@@ -117,7 +138,8 @@ impl Allocator {
             self.set(b, role, now);
             changes.push((b, role));
         }
-        for _ in 0..self.max_moves {
+        let moves = if d.idle() { 0 } else { self.max_moves };
+        for _ in 0..moves {
             let Some(to) = Self::most_wanted(&t, |r| self.count(r)).filter(|r| self.count(*r) < t[r]) else { break };
             let from = Role::ALL.into_iter().filter(|r| self.count(*r) > t[r]).max_by_key(|r| self.count(*r) - t[r]);
             let Some(from) = from else { break };
