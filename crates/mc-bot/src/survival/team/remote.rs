@@ -7,7 +7,7 @@ use super::msg::{Msg, Reply};
 use super::tcp::request;
 use super::transport::Transport;
 use super::view::{TeamView, Threat};
-use super::{BotId, Caps, Pos, Role};
+use super::{BotId, Caps, Pos, Role, TaskId};
 use std::cell::RefCell;
 use std::time::Duration;
 
@@ -57,6 +57,33 @@ impl<T: Transport> RemoteView<T> {
     pub fn beat(&mut self, caps: Caps) {
         let r = self.ask(&Msg::Beat { bot: self.me, caps });
         self.apply(r);
+    }
+
+    pub fn me(&self) -> BotId {
+        self.me
+    }
+
+    /// Ask for a task of this bot's role: `(id, pos)`, or `None` when nothing is open.
+    pub fn claim(&self) -> Option<(TaskId, Pos)> {
+        match self.ask(&Msg::Claim { bot: self.me }) {
+            Some(Reply::Task { id, pos }) => Some((id, pos)),
+            _ => None,
+        }
+    }
+
+    /// Keep a claimed task; false when the lease is lost.
+    pub fn renew(&self, task: TaskId) -> bool {
+        matches!(self.ask(&Msg::Renew { bot: self.me, task }), Some(Reply::Ok))
+    }
+
+    pub fn finish(&self, task: TaskId, ok: bool) {
+        let bot = self.me;
+        self.ask(&if ok { Msg::Done { bot, task } } else { Msg::Fail { bot, task } });
+    }
+
+    /// Tell the ledger what this bot picked up.
+    pub fn gain(&self, item: &str, n: i64) {
+        self.ask(&Msg::Gain { bot: self.me, item: item.to_string(), n });
     }
 }
 

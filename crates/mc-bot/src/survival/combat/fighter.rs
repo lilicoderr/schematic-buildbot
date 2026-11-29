@@ -47,6 +47,8 @@ pub struct Fighter {
     /// Ticks into the meal in progress (0: not eating) and the food with the count before it.
     pub eating: i32,
     pub eat_item: Option<(&'static str, i32)>,
+    /// The team this bot fights for, if any (reports sightings, calls for help).
+    pub team: Option<(Box<dyn crate::survival::team::view::TeamView>, crate::survival::team::hook::Reporter)>,
     /// The longest a single decision took.
     pub slowest: std::time::Duration,
     teleports: u32,
@@ -60,7 +62,7 @@ impl Fighter {
         let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, wall_blocks: Vec::new(), eating: 0, eat_item: None, slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
     }
 
     /// Feed the new packets to the tracker and take over what the server did to the bot.
