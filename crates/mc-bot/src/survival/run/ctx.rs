@@ -99,7 +99,7 @@ impl<B: Body> Run<B> {
         let inv = self.body.carried();
         let tools = inv.tools.iter().map(|t| t.0.clone()).collect();
         let scaffold = SCAFFOLD.iter().filter_map(|s| inv.items.get(*s)).sum();
-        Gear { tools, scaffold, may_dig: true, rules: self.rules(), checked: Default::default() }
+        Gear { tools, scaffold, may_dig: true, rules: self.rules(), checked: Default::default(), signs: Default::default() }
     }
 
     /// What may not be damaged, and what is the bot's own.

@@ -93,12 +93,37 @@ fn room(view: &View, c: BlockPos) -> bool {
 /// Why the ground at `p` looks like somebody's place; `None` if nothing says so.
 /// `own` marks the bot's own blocks, which say nothing.
 pub fn built_near(view: &View, own: &dyn Fn(BlockPos) -> bool, p: BlockPos) -> Option<&'static str> {
-    for dx in -REACH..=REACH {
-        for dy in -HEIGHT..=HEIGHT {
-            for dz in -REACH..=REACH {
-                let q = shifted(p, dx, dy, dz);
-                if view(q).is_some_and(sign_of_people) && !own(q) {
-                    return Some("signs of people nearby");
+    built_near_with(view, own, p, &|_| true)
+}
+
+/// Side length of the blocks of space [`built_near_with`] asks about.
+pub const CELL: i32 = 4;
+
+/// [`built_near`], asking `has_sign((x, y, z))` whether the `CELL`-sized block of space with
+/// that index (coordinates divided by `CELL`, rounded down) holds any [`sign_of_people`]
+/// at all; blocks that say no are skipped, which saves most of the lookups.
+pub fn built_near_with(
+    view: &View,
+    own: &dyn Fn(BlockPos) -> bool,
+    p: BlockPos,
+    has_sign: &dyn Fn((i32, i32, i32)) -> bool,
+) -> Option<&'static str> {
+    let cells = |lo: i32, hi: i32| lo.div_euclid(CELL)..=hi.div_euclid(CELL);
+    for cx in cells(p.x - REACH, p.x + REACH) {
+        for cy in cells(p.y - HEIGHT, p.y + HEIGHT) {
+            for cz in cells(p.z - REACH, p.z + REACH) {
+                if !has_sign((cx, cy, cz)) {
+                    continue;
+                }
+                for x in (cx * CELL).max(p.x - REACH)..=(cx * CELL + CELL - 1).min(p.x + REACH) {
+                    for y in (cy * CELL).max(p.y - HEIGHT)..=(cy * CELL + CELL - 1).min(p.y + HEIGHT) {
+                        for z in (cz * CELL).max(p.z - REACH)..=(cz * CELL + CELL - 1).min(p.z + REACH) {
+                            let q = BlockPos::new(x, y, z);
+                            if view(q).is_some_and(sign_of_people) && !own(q) {
+                                return Some("signs of people nearby");
+                            }
+                        }
+                    }
                 }
             }
         }
