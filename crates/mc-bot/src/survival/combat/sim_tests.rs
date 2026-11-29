@@ -237,12 +237,12 @@ fn four_skeletons_around() {
 
 #[test]
 fn five_skeletons_around() {
-    pin("ring 5 skeletons", &SKY[..5], -1.0);
+    pin("ring 5 skeletons", &SKY[..5], 10.0);
 }
 
 #[test]
 fn six_skeletons_around() {
-    pin("ring 6 skeletons", SKY, -1.0);
+    pin("ring 6 skeletons", SKY, 6.5);
 }
 
 #[test]
