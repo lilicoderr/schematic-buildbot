@@ -96,6 +96,14 @@ impl Body for Fighter {
         Ok(())
     }
     fn rest(&mut self, millis: u64) -> Res<()> { self.hands.rest(millis) }
+    fn is_night(&self) -> bool { self.hands.is_night() }
+    fn health(&self) -> f32 { self.hands.vitals.health }
+    fn hostiles_near(&self, at: Cell, radius: f64) -> u32 {
+        let at = crate::nav::cell_feet(at);
+        self.tracker.mobs().iter().filter(|m| m.pos.dist(at) <= radius).count() as u32
+    }
+    fn wear_best(&mut self) -> Res<()> { Body::wear_best(&mut self.hands) }
+    fn toss(&mut self, item: &str, count: u32) -> Res<u32> { Body::toss(&mut self.hands, item, count) }
 }
 
 #[cfg(test)]

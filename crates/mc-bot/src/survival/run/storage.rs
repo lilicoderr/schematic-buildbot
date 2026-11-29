@@ -35,6 +35,10 @@ pub fn spare(inv: &Inventory, needed: &BTreeSet<String>) -> Vec<(String, u32)> {
 
 impl<B: Body> Run<B> {
     pub fn make_room(&mut self, needed: &BTreeSet<String>) -> Res<()> {
+        // junk needs no chest: throw it away first
+        if self.toss_junk(needed)? {
+            return Ok(());
+        }
         let items = spare(&self.body.carried(), needed);
         if items.is_empty() {
             // nothing to spare: use the slots that are left

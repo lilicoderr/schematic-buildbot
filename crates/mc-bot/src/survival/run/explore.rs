@@ -78,17 +78,44 @@ impl<B: Body> Run<B> {
                 let body = &self.body;
                 let view = |p| body.block(p);
                 let mut all = moves(&view, &gear, (x, y, z)).into_iter();
-                all.find(|m| m.to == to && matches!(m.kind, Kind::Walk | Kind::Down | Kind::Bridge))
+                // going down: only the stair that keeps two solid, dry blocks below (never straight down)
+                let down_ok = !stairs || super::vein::stair_down(&view, (x, y, z), (dx, dz)).is_some();
+                all.find(|m| m.to == to && down_ok && matches!(m.kind, Kind::Walk | Kind::Down | Kind::Bridge))
             };
             let done = match way {
                 Some(step) if seen.insert(step.to) => match self.do_move(&step) {
                     Ok(()) => true,
-                    Err(Fail::Soft(_)) => false,
+                    Err(Fail::Soft(why)) => {
+                        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                            self.say(format!("DIAG move to {:?} failed: {why}", step.to));
+                        }
+                        false
+                    }
                     Err(e) => return Err(e),
                 },
                 _ => false,
             };
             if !done {
+                if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                    let body = &self.body;
+                    let ahead = crate::world::BlockPos::new(to.0, to.1, to.2);
+                    let rules = self.rules();
+                    let safe = super::safety::safe_to_dig(&|p| body.block(p), &rules, ahead);
+                    let own = |q| rules.own.contains(&q);
+                    let why = (super::structure::built_near(&|p| body.block(p), &own, ahead), super::protect::near_crafted(&|p| body.block(p), &rules, ahead), rules.may_dig_in(ahead));
+                    let mut signs = Vec::new();
+                    for dx in -6..=6 { for dy in -4..=4 { for dz in -6..=6 {
+                        let q = crate::world::BlockPos::new(ahead.x + dx, ahead.y + dy, ahead.z + dz);
+                        if let Some(n) = body.block(q).filter(|n| super::structure::sign_of_people(n)) { signs.push((q.x, q.y, q.z, n)); }
+                    } } }
+                    let listed: Vec<_> = moves(&|p| body.block(p), &self.gear(), (x, y, z)).iter().map(|m| (m.to, format!("{:?}", m.kind), m.digs.len())).collect();
+                    let head = body.block(crate::world::BlockPos::new(to.0, to.1 + 1, to.2));
+                    let head_safe = super::safety::safe_to_dig(&|p| body.block(p), &rules, crate::world::BlockPos::new(to.0, to.1 + 1, to.2));
+                    let note = format!("DIAG moves {listed:?} head {head:?} {head_safe} tools {:?}; why {why:?} own {} signs {:?}", self.gear().tools, rules.own.len(), &signs[..signs.len().min(3)]);
+                    let name = body.block(ahead);
+                    self.say(note);
+                    self.say(format!("DIAG explore: no step from {:?} to {to:?}; block {name:?} safe_to_dig {safe}", (x, y, z)));
+                }
                 // water, lava, gravel or a cave ahead: another way
                 explorer.dir = (explorer.dir + 1) % 4;
                 explorer.side = 0;
@@ -99,6 +126,7 @@ impl<B: Body> Run<B> {
                 continue;
             }
             taken += 1;
+            self.lit_tunnel();
             if !stairs && explorer.side > 0 {
                 explorer.side -= 1;
                 if explorer.side == 0 {

@@ -34,6 +34,10 @@ pub struct Run<B: Body> {
     pub log: Box<dyn FnMut(&str)>,
     /// The run stops (resumably) once this passes.
     pub deadline: Option<Instant>,
+    /// The rest of the vein being followed (see `vein`), nearest first.
+    pub(super) vein: Vec<BlockPos>,
+    /// Tunnel blocks dug since the last torch.
+    pub(super) dark: u32,
 }
 
 impl<B: Body> Run<B> {
@@ -49,6 +53,8 @@ impl<B: Body> Run<B> {
             wood_hint: None,
             log: Box::new(|_| {}),
             deadline: None,
+            vein: Vec::new(),
+            dark: 0,
         }
     }
 
@@ -75,7 +81,7 @@ impl<B: Body> Run<B> {
     }
 
     fn may_be_scaffold(&self, c: (i32, i32, i32)) -> bool {
-        self.body.block(at(c)).is_none_or(|b| SCAFFOLD.contains(&b))
+        self.body.block(at(c)).is_none_or(|b| SCAFFOLD.contains(&b) || b.ends_with("torch"))
     }
 
     /// Forget scaffold that is gone, so that what is put there later is not taken for it.

@@ -116,6 +116,11 @@ impl Body for Mock {
         self.inv.add(item, n, None);
         Ok(n)
     }
+    fn toss(&mut self, item: &str, count: u32) -> Res<u32> {
+        let n = count.min(self.inv.items.get(item).copied().unwrap_or(0));
+        self.take(item, n)?;
+        Ok(n)
+    }
     fn eat(&mut self) -> Res<()> {
         soft("no food")
     }

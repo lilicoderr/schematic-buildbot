@@ -24,6 +24,7 @@ pub mod gear_pick;
 pub mod junk;
 pub mod vein;
 mod recover;
+mod wired;
 mod replan;
 pub mod runner;
 pub mod safety;
@@ -54,5 +55,7 @@ mod safety_tests;
 mod tests;
 #[cfg(test)]
 mod residual_tests;
+#[cfg(test)]
+mod wired_tests;
 #[cfg(test)]
 mod structure_tests;
