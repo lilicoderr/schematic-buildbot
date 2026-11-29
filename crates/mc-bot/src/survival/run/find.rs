@@ -131,8 +131,8 @@ mod tests {
         };
         let found = targets_with(&view, &|_| true, (0, 64, 0), &["stone"], &HashSet::new());
         assert!(!found.is_empty());
-        // the whole radius is 81 x 81 x 33 = 216k cells; the near ring is 21 x 21 x 33 = 14.5k
-        assert!(looks.get() < 40_000, "{} looks", looks.get());
+        // the whole radius is 81 x 81 x 33 = 216k cells; the near ring is 21 x 21 x 33 = 14.5k (plus 6 lookups per stone for the open check)
+        assert!(looks.get() < 80_000, "{} looks", looks.get());
     }
 
     #[test]

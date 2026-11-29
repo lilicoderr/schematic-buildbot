@@ -28,7 +28,7 @@ pub enum Outcome {
 impl<B: Body> Run<B> {
     pub fn run(&mut self, wanted: &BTreeMap<String, u32>) -> Outcome {
         self.woods = Woods::for_wanted(wanted);
-        match self.sword_first(wanted).and_then(|()| self.rounds(wanted)) {
+        match self.rounds(wanted) {
             Ok(outcome) => outcome,
             Err(e) => {
                 self.state.save();
@@ -39,7 +39,7 @@ impl<B: Body> Run<B> {
 
     /// Mining happens only armed (see `care::may_descend_to`): when the plan digs for anything
     /// and no sword is carried, a wooden one is made before the rest.
-    fn sword_first(&mut self, wanted: &BTreeMap<String, u32>) -> Res<()> {
+    fn sword_first(&mut self, wanted: &BTreeMap<String, u32>, tries: &mut u32) -> Res<()> {
         use crate::survival::plan::Action;
         if super::gear_pick::best_sword(&self.body.carried()).is_some() || wanted.keys().any(|k| k.ends_with("_sword")) {
             return Ok(());
@@ -47,9 +47,10 @@ impl<B: Body> Run<B> {
         let digs = self.current_plan(wanted).tasks.iter().any(|t| {
             matches!(&t.action, Action::Gather { blocks, .. } if blocks.iter().any(|b| super::explore::mining_level(b).is_some()))
         });
-        if !digs {
+        if !digs || *tries >= 3 {
             return Ok(());
         }
+        *tries += 1;
         let sword = BTreeMap::from([("wooden_sword".to_string(), 1)]);
         match self.rounds(&sword)? {
             Outcome::Interrupted(why) => Err(Fail::Lost(why)),
@@ -62,9 +63,18 @@ impl<B: Body> Run<B> {
         let mut failures: BTreeMap<String, u32> = BTreeMap::new();
         self.recover_drops()?;
         let mut last = String::new();
+        let mut sword_tries = 0;
         for _ in 0..MAX_ROUNDS {
             self.state.save();
             match self.mind_health() {
+                Err(Fail::Died) => {
+                    self.recover()?;
+                    continue;
+                }
+                Err(Fail::Soft(_)) => {}
+                other => other?,
+            }
+            match self.sword_first(wanted, &mut sword_tries) {
                 Err(Fail::Died) => {
                     self.recover()?;
                     continue;
