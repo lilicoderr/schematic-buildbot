@@ -82,6 +82,11 @@ impl Actor {
         Actor { mob, cooldown: 0, holds: false }
     }
 
+    /// Start the bow cooldown at an index-dependent point of its cycle.
+    pub fn stagger(&mut self, i: i32) {
+        self.cooldown = (i * 7) % SKELETON_INTERVAL;
+    }
+
     /// An arrow hit; true when it kills.
     pub fn shot(&mut self, damage: f32) -> bool {
         self.mob.health -= damage;

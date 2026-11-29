@@ -1,6 +1,6 @@
 //! The decision, made afresh every tick from what the bot can see.
 
-use super::dodge::{arrival, dodge_or_block, flight_ticks, Arrow, Evade, HOLD_AFTER};
+use super::dodge::{arrival, dodge_or_block, flight_ticks, Arrow, Evade, HOLD_AFTER, RAISE_LEAD};
 use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS, FUSE_TICKS};
@@ -106,9 +106,8 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
 }
 
 /// Where the shield looks: the archer already in focus, else `first`.
-fn focus_point(mem: &Memory, first: &Hostile) -> Vec3 {
-    let _ = mem;
-    first.center()
+fn focus_point(v: &View, mem: &mut Memory, first: &Hostile) -> Vec3 {
+    super::ring::face_for(v, mem, &super::ring::incoming(v)).unwrap_or_else(|| first.center())
 }
 
 /// The melee mob nearest to the bot that is touching it, if any.
@@ -130,9 +129,9 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
             mem.spot = None;
             mem.cover_ticks += 1;
             return Some(if v.me.shield && mem.arrow_hold > 0 {
-                Decision::Block { face: focus_point(mem, first), path }
+                Decision::Block { face: focus_point(v, mem, first), path }
             } else {
-                Decision::Move { path, face: Some(focus_point(mem, first)), sprint: false, why: Why::Cover }
+                Decision::Move { path, face: Some(focus_point(v, mem, first)), sprint: false, why: Why::Cover }
             });
         }
     }
@@ -144,7 +143,7 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     if !v.me.shield || !incoming || dash {
         return None;
     }
-    Some(Decision::Block { face: focus_point(mem, first), path: approach(v, first).unwrap_or_default() })
+    Some(Decision::Block { face: focus_point(v, mem, first), path: approach(v, first).unwrap_or_default() })
 }
 
 /// Bring the arrow timers up to date and judge them: where the nearest arrow comes from, what to
@@ -174,8 +173,8 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>) {
     let archers = archers_on(v, v.feet);
     if archers.len() >= 2 {
         verdict = Evade::Wait;
-        if let Some(a) = archers.iter().find(|a| a.drawing) {
-            mem.arrow_hold = mem.arrow_hold.max((flight_ticks(v.feet.dist(a.pos)) + HOLD_AFTER) as u32);
+        if let Some(i) = super::ring::incoming(v).first().filter(|i| i.arrives <= RAISE_LEAD) {
+            mem.arrow_hold = mem.arrow_hold.max((i.arrives.max(0) + HOLD_AFTER) as u32);
         }
     }
     if verdict == Evade::Block {

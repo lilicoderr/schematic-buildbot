@@ -12,8 +12,9 @@ use crate::world::Vec3;
 
 /// Below this health the older rules (flee, wall, eat) decide.
 const MIN_HEALTH: f32 = 8.0;
-/// Another arrival must be this many ticks sooner than the focus one to turn the shield.
-const TURN_MARGIN: i32 = 3;
+/// The faced arrival is kept while it lands no later than the first (a tie); any arrival
+/// that is sooner turns the shield, since a later one would be taken.
+const TURN_MARGIN: i32 = 0;
 /// Blocks put between the bot and the archers in one fight.
 const LINE_BLOCKS: u32 = 3;
 
@@ -67,7 +68,7 @@ pub fn archers_only(v: &View) -> bool {
 }
 
 pub fn step(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
-    if !v.me.shield || (v.bow.have && v.bow.arrows > 0) || mem.shelter_cell.is_some() || mem.escaping || mem.window.is_some() || v.me.health < MIN_HEALTH || v.eating > 0 || !archers_only(v) || v.mobs.iter().any(|m| m.in_melee_of(v.feet, 0.6)) {
+    if !v.me.shield || (v.bow.have && v.bow.arrows > 0) || mem.shelter_cell.is_some() || mem.escaping || mem.window.is_some() || v.me.health < MIN_HEALTH || v.eating > 0 || super::survive::needs_food(v) || !archers_only(v) || v.mobs.iter().any(|m| m.in_melee_of(v.feet, 0.6)) {
         return None;
     }
     let nearest = nearest(v, targets)?;
@@ -84,7 +85,7 @@ pub fn step(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision
     mem.focus = None;
     // no arrow for a while: cut the lines of fire of a crowd, else strike or run at the nearest
     let seen = archers_on(v, v.feet).len();
-    if seen >= 3 && mem.placed_count < LINE_BLOCKS && list.first().is_none_or(|i| i.arrives > RAISE_LEAD + 6) {
+    if seen >= 3 && v.mobs.iter().all(|m| v.feet.dist(m.pos) > 3.5) && mem.placed_count < LINE_BLOCKS && list.first().is_none_or(|i| i.arrives > RAISE_LEAD + 6) {
         if let Some(d) = super::block_tactics::wall_up(v, mem) {
             return Some(d);
         }

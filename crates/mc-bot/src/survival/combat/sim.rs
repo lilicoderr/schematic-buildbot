@@ -110,7 +110,12 @@ impl Sim {
         let mobs = mobs
             .iter()
             .enumerate()
-            .map(|(i, m)| Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap()))
+            .map(|(i, m)| {
+                let mut a = Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap());
+                // live archers do not start in step: each notices the bot at its own moment
+                a.stagger(i as i32);
+                a
+            })
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
         Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, flying: Vec::new(), next_arrow: 1000, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0, trace: false, shield_total: 0, wear: Wear::default() }
