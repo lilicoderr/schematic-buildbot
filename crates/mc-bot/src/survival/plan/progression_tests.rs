@@ -143,7 +143,7 @@ fn empty_inventory_reaches_full_iron_gear() {
         _ => None,
     }).sum();
     assert_eq!(coal, 5, "{}", report::render(&p));
-    assert!(p.leftovers.get("coal").is_none(), "{:?}", p.leftovers);
+    assert!(!p.leftovers.contains_key("coal"), "{:?}", p.leftovers);
     let e = estimate(&p);
     assert!(e.smelt >= 37.0 * SMELT_SECS && e.total < 1800.0, "{e:?}");
 }
