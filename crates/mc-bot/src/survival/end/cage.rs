@@ -118,6 +118,8 @@ impl CageJob {
             }
             Stage::Down => {
                 match self.ground {
+                    // only dig from solid footing: mid-fall the block below is the next one down
+                    Some(g) if o.feet.y > f64::from(g) + 0.5 && !o.on_ground => EndAct::Idle,
                     Some(g) if o.feet.y > f64::from(g) + 0.5 => EndAct::Break { at: BlockPos::new(o.feet.x.floor() as i32, o.feet.y.floor() as i32 - 1, o.feet.z.floor() as i32) },
                     _ => {
                         self.ground = None;
