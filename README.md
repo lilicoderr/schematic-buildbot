@@ -100,7 +100,7 @@ build only after the survey has passed.
 
 **Combinations.** While a build is unfinished, `build` refuses the same schematic on the same server with another
 `--rotate`, `--mirror`, `--origin` or release (`--fresh` starts another one anyway); the survey alone would not notice
-leftover stone-like blocks. `--bots` does not run the survey and cannot be undone yet, so it asks for `--force`. The
+leftover stone-like blocks. `--bots` runs the same survey, but `undo` cannot take a `--bots` build down yet. The
 web page has no rotate, mirror, force or undo controls: it always surveys, and a refused build needs another origin, a
 cleared site or the command line. `undo` and `run` reject options they do not know (there is no `undo --dry-run`).
 
@@ -197,11 +197,16 @@ flies, and the block states stay exact.
   continue from).
 * The verifier of each bot ignores the columns of the other strips, so a bot never "repairs" what a neighbour is placing.
 
-**Not covered with `--bots`:** there is **no site survey**, so nothing stops you from building into existing blocks
-(they are overwritten or get in the way): pick empty flat ground. `--force`, `--allow-partial`, `--time-limit` and
-`--memory-limit-mb` have no effect, and `undo` and `ui` do not know about multi-bot builds. `--rotate`, `--mirror` and
-`--origin` are applied as usual (not tried live with several bots). The bots need creative mode and their own names,
-and the server needs enough free player slots.
+**Site survey and `--origin`.** Before anyone places a block, every bot reads the columns of its own strip from where
+it stands; the findings are judged together, with the same rules, messages and `--force` as the single-bot `build`.
+With `--fresh`, saved progress is forgotten only after the survey has passed. `--origin` gets the same height check and
+128-block walk limit, for each bot's walk to its start cell.
+
+**Not covered with `--bots`:** **`undo` cannot take such a build down** (it refuses its plans and removes nothing), so
+build somewhere you are happy to clear by hand. `--allow-partial`, `--time-limit` and `--memory-limit-mb` have no
+effect, and `ui` does not know about multi-bot builds. The refusal of another `--rotate` / `--mirror` /
+`--origin` while a build is unfinished does not see `--bots` builds. `--rotate`, `--mirror` and `--origin` were not
+tried live with several bots. The bots need creative mode and their own names, and the server needs enough free player slots.
 
 ## Slice, simulate, run (plan pipeline)
 

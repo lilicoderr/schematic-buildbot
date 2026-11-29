@@ -3,8 +3,10 @@
 
 use mc_bot::multi::{partition, runner, MultiPlan};
 use mc_bot::schematic::Schematic;
+use std::collections::BTreeSet;
 use std::net::TcpListener;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 mod mock;
@@ -12,12 +14,18 @@ use mock::{ids, Peer};
 
 const SPAWN: (i32, i32, i32) = (0, 65, 0);
 
+/// The blocks standing in the mock world, kept from one run to the next.
+type World = Arc<Mutex<BTreeSet<(i32, i32, i32)>>>;
+
 /// One bot's connection: confirms placements and digs, bounces a bot that sinks below the ground,
 /// and hangs up at its `die_after`-th click.
-fn serve(listener: TcpListener, die_after: Vec<Option<usize>>) {
+fn serve(listener: TcpListener, die_after: Vec<Option<usize>>, world: World) {
     let mut conns = Vec::new();
     for die in die_after {
         let mut p = Peer::accept(listener.try_clone().unwrap(), SPAWN);
+        let standing: Vec<_> = world.lock().unwrap().iter().map(|&c| (c, 1u32)).collect();
+        p.flat_world(SPAWN.1 - 1, &standing);
+        let world = world.clone();
         conns.push(thread::spawn(move || {
             let (mut moves, mut clicks) = (0, 0usize);
             while let Some((id, mut body)) = p.recv() {
@@ -34,10 +42,13 @@ fn serve(listener: TcpListener, die_after: Vec<Option<usize>>) {
                     if die.is_some_and(|n| clicks > n) {
                         return;
                     }
-                    p.block_update((at.0 + d.0, at.1 + d.1, at.2 + d.2), 1);
+                    let cell = (at.0 + d.0, at.1 + d.1, at.2 + d.2);
+                    world.lock().unwrap().insert(cell);
+                    p.block_update(cell, 1);
                     p.ack(seq);
                 } else if id == ids().sb_play_player_action {
                     let (at, seq) = mock::read_dig(&mut body);
+                    world.lock().unwrap().remove(&at);
                     p.block_update(at, 0);
                     p.ack(seq);
                 }
@@ -64,6 +75,8 @@ fn config(port: u16, dir: PathBuf, bots: usize) -> runner::Config {
         wait_creative: std::time::Duration::ZERO,
         state_dir: dir,
         origin: None,
+        fresh: false,
+        force: false,
     }
 }
 
@@ -73,12 +86,19 @@ fn dir(name: &str) -> PathBuf {
     d
 }
 
-fn run_with(multi: &MultiPlan, dir: &std::path::Path, die: Vec<Option<usize>>) -> runner::Outcome {
+fn run_with(multi: &MultiPlan, dir: &std::path::Path, die: Vec<Option<usize>>, world: &World) -> runner::Outcome {
+    run_as(multi, dir, die, world, |_| {})
+}
+
+fn run_as(multi: &MultiPlan, dir: &std::path::Path, die: Vec<Option<usize>>, world: &World, set: fn(&mut runner::Config)) -> runner::Outcome {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let bots = die.len();
-    let server = thread::spawn(move || serve(listener, die));
-    let out = runner::run(multi, &config(port, dir.to_path_buf(), bots)).unwrap();
+    let world = world.clone();
+    let server = thread::spawn(move || serve(listener, die, world));
+    let mut cfg = config(port, dir.to_path_buf(), bots);
+    set(&mut cfg);
+    let out = runner::run(multi, &cfg).unwrap();
     server.join().unwrap();
     out
 }
@@ -87,7 +107,7 @@ fn run_with(multi: &MultiPlan, dir: &std::path::Path, die: Vec<Option<usize>>) -
 fn two_bots_build_their_strips_and_pass_the_barriers() {
     let (schem, multi) = plan(2);
     let d = dir("two");
-    let out = run_with(&multi, &d, vec![None, None]);
+    let out = run_with(&multi, &d, vec![None, None], &World::default());
     let _ = std::fs::remove_dir_all(&d);
     assert!(out.errors.is_empty(), "{:?}", out.errors);
     assert!(out.clean(), "{:?}", out.reports);
@@ -100,10 +120,13 @@ fn two_bots_build_their_strips_and_pass_the_barriers() {
 fn one_dead_connection_stops_the_others_and_the_rerun_finishes_exactly_the_rest() {
     let (schem, multi) = plan(2);
     let d = dir("resume");
-    let first = run_with(&multi, &d, vec![None, Some(9)]);
+    let world = World::default();
+    let first = run_with(&multi, &d, vec![None, Some(9)], &world);
     assert!(first.errors.len() == 1, "exactly one bot failed (the one whose connection died): {:?} {:?}", first.errors, first.reports.iter().map(|r| (r.1, r.2.steps_done, r.2.placed, r.2.kicked.clone(), r.2.aborted.clone())).collect::<Vec<_>>());
     assert!(first.reports.iter().any(|r| r.2.kicked.as_deref() == Some(mc_bot::builder::STOPPED)), "the other bot was stopped");
-    let second = run_with(&multi, &d, vec![None, None]);
+    // the survey of the second run sees what the first one built and takes it for its own
+    let second = run_with(&multi, &d, vec![None, None], &world);
+    assert!(second.refused.is_none(), "{:?}", second.refused);
     assert!(second.errors.is_empty(), "{:?}", second.errors);
     let placed_second: usize = second.reports.iter().map(|r| r.2.placed).sum();
     assert!(placed_second > 0 && placed_second < schem.blocks.len(), "the rerun only did the rest: {placed_second} of {}", schem.blocks.len());
@@ -112,5 +135,28 @@ fn one_dead_connection_stops_the_others_and_the_rerun_finishes_exactly_the_rest(
         let done = mc_bot::run_state::load(&file, mc_bot::run_state::fingerprint(&part.plan)).map(|s| s.step);
         assert_eq!(done, Some(part.plan.steps.len()), "bot {} finished its plan", part.bot);
     }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn an_occupied_site_places_nothing_and_keeps_the_saved_state_even_with_fresh() {
+    let (_, multi) = plan(2);
+    let (d, empty) = (dir("occupied"), World::default());
+    assert!(run_with(&multi, &d, vec![None, None], &empty).clean());
+    let progress = d.join("phase1-bot0.progress");
+    let before = std::fs::read_to_string(&progress).unwrap();
+    // the finished build still stands, and --fresh asks to build over it
+    let standing: BTreeSet<_> = empty.lock().unwrap().clone();
+    assert!(!standing.is_empty());
+    let out = run_as(&multi, &d, vec![None, None], &empty, |c| c.fresh = true);
+    assert!(out.refused.as_deref().is_some_and(|r| r.contains("nothing was built") || r.contains("건축하지 않았습니다")), "{out:?}");
+    assert!(out.reports.is_empty() && out.errors.is_empty(), "no part ran: {out:?}");
+    assert_eq!(*empty.lock().unwrap(), standing, "nothing was placed or dug");
+    assert_eq!(std::fs::read_to_string(&progress).unwrap(), before, "a refused run forgets nothing");
+    // once the site is cleared, the same command builds afresh
+    empty.lock().unwrap().clear();
+    let again = run_as(&multi, &d, vec![None, None], &empty, |c| c.fresh = true);
+    assert!(again.clean() && again.refused.is_none(), "{again:?}");
+    assert!(d.join("multi.txt").exists(), "the plan is saved once the build may start");
     let _ = std::fs::remove_dir_all(&d);
 }
