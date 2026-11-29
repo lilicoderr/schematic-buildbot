@@ -22,53 +22,59 @@ impl<B: Body> Run<B> {
             targets_with(&view, &|p| gear.diggable(&view, p), body.feet(), &blocks, banned)
         };
         let found = self.prefer_vein(found);
-        let cells = work_cells(&|p| self.body.block(p), &found);
         if found.is_empty() {
             self.dig_ok = gear.checked.take();
             return Ok(false);
         }
-        let goal = |c| cells.contains_key(&c);
-        let near = |c: (i32, i32, i32)| {
-            let d = found.iter().map(|t| (t.x - c.0).abs() + (t.y - c.1).abs() + (t.z - c.2).abs()).min();
-            d.map_or(0, |d| (d - 4).max(0) as u32 * 8)
-        };
-        let planned = self.plan_way_with(&gear, &goal, &near, MINE);
-        self.dig_ok = gear.checked.take();
-        let Some(way) = planned else {
-            if std::env::var_os("SURVIVAL_DIAG").is_some() {
-                let near: Vec<_> = found.iter().take(4).map(|t| (t.x, t.y, t.z)).collect();
-                self.say(format!("DIAG {} targets {near:?}, {} work cells, feet {:?}", found.len(), cells.len(), self.body.feet()));
-                let diag = self.surroundings();
-                self.say(diag);
-            }
-            // only the nearest are given up: the others may be reachable from elsewhere
-            banned.extend(found.into_iter().take(6));
-            return soft("no safe way to any of those in sight");
-        };
-        let end = way.last().map_or_else(|| self.body.feet(), |m| m.to);
-        let target = cells[&end];
-        // walk the way just planned; only when it breaks is a new one made
-        let mut walked = true;
-        for step in &way {
-            if self.upkeep()? {
-                walked = false;
-                break;
-            }
-            match self.do_move(step) {
-                Ok(()) => {}
-                Err(Fail::Soft(_)) => {
-                    walked = false;
-                    break;
+        // a target within reach of the spot the bot stands on is simply broken: no search
+        let here = self.body.feet();
+        let direct = found.iter().copied().find(|t| !(t.x == here.0 && t.z == here.2 && t.y < here.1) && self.body.can_reach(*t));
+        let target = if let Some(t) = direct {
+            self.dig_ok = gear.checked.take();
+            t
+        } else {
+            let cells = work_cells(&|p| self.body.block(p), &found);
+            let goal = |c| cells.contains_key(&c);
+            let near = |c: (i32, i32, i32)| {
+                let d = found.iter().map(|t| (t.x - c.0).abs() + (t.y - c.1).abs() + (t.z - c.2).abs()).min();
+                d.map_or(0, |d| (d - 4).max(0) as u32 * 8)
+            };
+            let planned = self.plan_way_with(&gear, &goal, &near, MINE);
+            self.dig_ok = gear.checked.take();
+            let Some(way) = planned else {
+                if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                    let near: Vec<_> = found.iter().take(4).map(|t| (t.x, t.y, t.z)).collect();
+                    self.say(format!("DIAG {} targets {near:?}, {} work cells, feet {:?}", found.len(), cells.len(), self.body.feet()));
+                    let diag = self.surroundings();
+                    self.say(diag);
                 }
-                Err(e) => return Err(e),
+                // only the nearest are given up: the others may be reachable from elsewhere
+                banned.extend(found.into_iter().take(6));
+                return soft("no safe way to any of those in sight");
+            };
+            let end = way.last().map_or_else(|| self.body.feet(), |m| m.to);
+            let target = cells[&end];
+            // walk the way just planned; when it breaks, this target is left and another is chosen
+            for step in &way {
+                if self.upkeep()? {
+                    banned.insert(target);
+                    return soft("the world changed on the way");
+                }
+                match self.do_move(step) {
+                    Ok(()) => {}
+                    Err(Fail::Soft(why)) => {
+                        banned.insert(target);
+                        return soft(why);
+                    }
+                    Err(e) => return Err(e),
+                }
             }
-        }
-        if !walked || self.body.feet() != end {
-            if let Err(e) = self.go(&|_, c| c == end, &near) {
+            if self.body.feet() != end {
                 banned.insert(target);
-                return Err(e);
+                return soft("ended elsewhere than planned");
             }
-        }
+            target
+        };
         // the way itself may have taken the target
         if !self.body.block(target).is_some_and(|n| quarry.blocks.contains(&n)) {
             return Ok(true);
