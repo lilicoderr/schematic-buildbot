@@ -21,6 +21,8 @@ impl<B: Body> Run<B> {
             let view = |p| body.block(p);
             targets_with(&view, &|p| gear.diggable(&view, p), body.feet(), &blocks, banned)
         };
+        #[cfg(test)]
+        self.say(format!("LOOK targets done {}", super::mock::LOOKS.with(std::cell::Cell::get)));
         let found = self.prefer_vein(found);
         if found.is_empty() {
             self.dig_ok = gear.checked.take();
@@ -39,6 +41,8 @@ impl<B: Body> Run<B> {
                 let d = found.iter().map(|t| (t.x - c.0).abs() + (t.y - c.1).abs() + (t.z - c.2).abs()).min();
                 d.map_or(0, |d| (d - 4).max(0) as u32 * 8)
             };
+            #[cfg(test)]
+            self.say(format!("LOOK cells done {}", super::mock::LOOKS.with(std::cell::Cell::get)));
             let planned = self.plan_way_with(&gear, &goal, &near, MINE);
             self.dig_ok = gear.checked.take();
             let Some(way) = planned else {

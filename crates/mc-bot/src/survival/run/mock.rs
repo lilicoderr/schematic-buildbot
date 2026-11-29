@@ -11,6 +11,10 @@ use crate::survival::plan::Inventory;
 use crate::world::BlockPos;
 use std::collections::{BTreeMap, HashMap};
 
+thread_local! {
+    pub static LOOKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 pub struct Mock {
     pub terrain: fn(BlockPos) -> &'static str,
     pub changed: HashMap<BlockPos, &'static str>,
