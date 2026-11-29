@@ -56,6 +56,7 @@ bot returns through need not be the one it came from (`memory.rs` records what r
 Standing: full solid floor (not magma), no lava within one block sideways from floor level to one
 above the head, no neighbouring drop above 3 blocks or into a fluid, no loose floor over a hole,
 unknown chunks are unsafe. Digging: never next to a fluid or under sand or gravel; obsidian only
-with solid ground below. Routes step down at most 2. Bridges: sneaking, deck plus a curb and a
+with solid ground below. Gathering also follows the survival loop's refusal rules (protected cells, only natural blocks,
+nothing next to a build) and leaves portals alone. Routes step down at most 2. Bridges: sneaking, deck plus a curb and a
 rail on both sides before each step, at most 32 blocks, never with lava at deck level or higher.
 Rails do not protect against ghast knockback over the front end, fire or mobs.
