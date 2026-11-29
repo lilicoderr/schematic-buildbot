@@ -6,6 +6,7 @@ use super::plan_cmds::fail;
 use super::survival_pipeline_cmd::{then_build, Options};
 use std::path::Path;
 use mc_bot::survival::combat::fighter::Fighter;
+use mc_bot::survival::goal::{survive_until, Goal};
 use mc_bot::survival::plan::{plan, wanted_for, Inventory};
 use mc_bot::survival::run::ctx::Hint;
 use mc_bot::survival::run::fight::CombatGuard;
@@ -22,6 +23,8 @@ struct Args {
     server: String,
     name: String,
     wanted: BTreeMap<String, u32>,
+    /// `--goal`: run `survive_until` (gates and reserve on) instead of a bare wanted list.
+    goal: Option<Goal>,
     state: Option<String>,
     minutes: Option<u64>,
     seed: Option<i64>,
@@ -44,7 +47,7 @@ fn usage() -> String {
 fn parse(args: &[String]) -> Args {
     let mut out = Args {
         source: None, server: String::new(), name: "SurvivalBot".into(),
-        wanted: BTreeMap::new(), state: None, minutes: None, seed: None, protected: Vec::new(),
+        wanted: BTreeMap::new(), goal: None, state: None, minutes: None, seed: None, protected: Vec::new(),
         gather_areas: Vec::new(), anywhere: false, identity: String::new(),
         then_build: false, build: Options { site: None, scaffold: None, build_state: None },
     };
@@ -69,6 +72,10 @@ fn parse(args: &[String]) -> Args {
             "--site" => out.build.site = Some(cell(&value()).unwrap_or_else(|| fail(usage()))),
             "--scaffold" => out.build.scaffold = Some(value()),
             "--build-state" => out.build.build_state = Some(value()),
+            "--goal" => {
+                let name = value();
+                out.goal = Some(Goal::parse(&name).unwrap_or_else(|| fail(tr!("--goal: iron, diamond, nether or dragon, not {}", "--goal: iron, diamond, nether, dragon 중 하나여야 합니다: {}", name))));
+            }
             "--want" => {
                 let pair = value();
                 let (item, n) = pair.split_once('=').unwrap_or((&pair, "1"));
@@ -85,7 +92,7 @@ fn parse(args: &[String]) -> Args {
     }
     out.server = positional.pop().unwrap_or_else(|| fail(usage()));
     out.source = positional.pop();
-    if !positional.is_empty() || out.source.is_none() == out.wanted.is_empty() {
+    if !positional.is_empty() || !sources_ok(out.source.is_some(), !out.wanted.is_empty(), out.goal.is_some()) {
         fail(usage());
     }
     // the build options mean nothing without a build, and a build needs a blueprint
@@ -95,6 +102,15 @@ fn parse(args: &[String]) -> Args {
         fail(usage());
     }
     out
+}
+
+/// What to gather: a blueprint alone, or `--want` items and/or a `--goal` (a goal needs no wants).
+fn sources_ok(blueprint: bool, wants: bool, goal: bool) -> bool {
+    if blueprint {
+        !wants && !goal
+    } else {
+        wants || goal
+    }
 }
 
 /// "x,y,z"
@@ -162,11 +178,25 @@ pub fn survival_cmd(args: &[String]) {
             std::process::exit(code);
         }
     }
+    let extra = a.wanted.clone();
+    if let Some(goal) = &a.goal {
+        for (item, n) in goal.wanted() {
+            a.wanted.entry(item).or_insert(n);
+        }
+    }
     a.identity = identity(&a.server, &a.wanted);
     let preview = plan(&a.wanted, &Inventory::default());
     println!("{}", tr!("{} tasks from an empty inventory", "빈 인벤토리 기준 작업 {}개", preview.tasks.len()));
     let mut run = connect(&mut a, &path, within);
-    let code = match run.run(&a.wanted) {
+    let outcome = match a.goal.take() {
+        // gates and the reserve are on; wants given too are gathered after the goal
+        Some(goal) => match survive_until(&mut run, &goal) {
+            Outcome::Done if !extra.is_empty() => run.run(&extra),
+            other => other,
+        },
+        None => run.run(&a.wanted),
+    };
+    let code = match outcome {
         Outcome::Done => {
             println!("{}", tr!("done: all materials are carried or stored", "완료: 모든 재료를 가졌거나 보관했습니다"));
             for (at, items) in &run.state.chests {
@@ -187,6 +217,38 @@ pub fn survival_cmd(args: &[String]) {
             println!("{}", tr!("stopped ({}); run again to resume", "중단({}); 다시 실행하면 이어합니다", why));
             5
         }
+        Outcome::NotImplemented(what) => {
+            println!("{}", tr!("not implemented yet: {}", "아직 구현되지 않음: {}", what));
+            6
+        }
     };
     std::process::exit(code);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_goal_alone_is_enough_and_a_blueprint_stands_alone() {
+        assert!(sources_ok(false, false, true));
+        assert!(sources_ok(false, true, false));
+        assert!(sources_ok(false, true, true));
+        assert!(sources_ok(true, false, false));
+        assert!(!sources_ok(true, false, true) && !sources_ok(true, true, false));
+        assert!(!sources_ok(false, false, false));
+    }
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn goal_option_is_parsed_and_want_stays_optional() {
+        let a = parse(&args(&["--goal", "nether", "--gather-area", "0,0,9,9", "localhost:1"]));
+        assert!(matches!(a.goal, Some(Goal::NetherReady)) && a.wanted.is_empty() && a.source.is_none());
+        let b = parse(&args(&["--want", "iron_ingot=3", "localhost:1"]));
+        assert!(b.goal.is_none() && b.wanted["iron_ingot"] == 3);
+    }
+}
+

@@ -18,11 +18,42 @@ pub enum Goal {
     NetherVisit,
     /// The materials of a blueprint.
     Build(BTreeMap<String, u32>),
+    /// Dragon run, stage 2: portal built and lit, kit for the Nether in hand (hook only).
+    NetherReady,
+    /// Stage 3: this many blaze rods (hook only).
+    BlazeRods(u32),
+    /// Stage 3: this many ender pearls (hook only).
+    EnderPearls(u32),
+    /// Stage 4: this many eyes of ender (hook only).
+    EyesOfEnder(u32),
+    /// Stage 4: stronghold found and its portal room reached (hook only).
+    StrongholdPortal,
+    /// Stages 5-6: the Ender Dragon dead (hook only).
+    KillDragon,
 }
 
 impl Goal {
     pub fn build(schematic: &Schematic) -> Goal {
         Goal::Build(wanted_for(schematic))
+    }
+
+    /// `iron`, `diamond`, `nether` or `dragon` (the CLI's `--goal`).
+    pub fn parse(name: &str) -> Option<Goal> {
+        Some(match name {
+            "iron" => Goal::IronGear,
+            "diamond" | "stage0" | "gear" => Goal::DiamondGear,
+            "nether" | "nether-portal" => Goal::NetherReady,
+            "blaze-rods" => Goal::BlazeRods(7),
+            "ender-pearls" => Goal::EnderPearls(12),
+            "enter-end" => Goal::StrongholdPortal,
+            "dragon" | "kill-dragon" | "ender-dragon" => Goal::KillDragon,
+            _ => return None,
+        })
+    }
+
+    /// True for the goals whose last step is a dragon-run hook (see `survival::dragon`).
+    pub fn has_hook(&self) -> bool {
+        matches!(self, Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal | Goal::KillDragon)
     }
 
     pub fn wanted(&self) -> BTreeMap<String, u32> {
@@ -31,8 +62,8 @@ impl Goal {
         };
         let list: Vec<(String, u32)> = match self {
             Goal::IronGear => kit("iron").into_iter().chain([("shield".to_string(), 1)]).collect(),
-            Goal::DiamondGear => kit("diamond"),
-            Goal::NetherVisit => ["iron_helmet", "iron_chestplate", "iron_sword", "diamond_pickaxe", "flint_and_steel", "bucket"]
+            Goal::DiamondGear | Goal::KillDragon => kit("diamond"),
+            Goal::NetherVisit | Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal => ["iron_helmet", "iron_chestplate", "iron_sword", "diamond_pickaxe", "flint_and_steel", "bucket"]
                 .iter().map(|n| (n.to_string(), 1)).chain([("obsidian".to_string(), 10), ("golden_helmet".to_string(), 1)]).collect(),
             Goal::Build(map) => return map.clone(),
         };
@@ -56,7 +87,7 @@ impl Goal {
     pub fn stages(&self, have: &Inventory, reserve: Option<Reserve>) -> Vec<BTreeMap<String, u32>> {
         let wanted = self.wanted();
         let mut stages: Vec<BTreeMap<String, u32>> = match self {
-            Goal::DiamondGear => {
+            Goal::DiamondGear | Goal::KillDragon => {
                 // the readiness gate comes first and is held by every later stage
                 let mut at: BTreeMap<String, u32> = READY_KIT.iter().map(|i| (i.to_string(), 1)).collect();
                 let mut out = vec![at.clone()];
@@ -94,6 +125,9 @@ pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Rese
             other => return other,
         }
     }
+    if goal.has_hook() {
+        return crate::survival::dragon::run_stage(run, goal);
+    }
     Outcome::Done
 }
 
@@ -104,6 +138,42 @@ mod tests {
     use crate::survival::run::mock::Mock;
     use crate::survival::run::State;
     use crate::world::BlockPos;
+
+    #[test]
+    fn goal_names_parse_and_dragon_goals_have_hooks() {
+        assert!(matches!(Goal::parse("iron"), Some(Goal::IronGear)));
+        assert!(matches!(Goal::parse("diamond"), Some(Goal::DiamondGear)));
+        assert!(matches!(Goal::parse("nether"), Some(Goal::NetherReady)));
+        assert!(matches!(Goal::parse("dragon"), Some(Goal::KillDragon)));
+        // the names scripts/stages/stages.py passes
+        assert!(matches!(Goal::parse("blaze-rods"), Some(Goal::BlazeRods(7))));
+        assert!(matches!(Goal::parse("ender-pearls"), Some(Goal::EnderPearls(12))));
+        assert!(matches!(Goal::parse("enter-end"), Some(Goal::StrongholdPortal)));
+        for n in ["stage0", "gear", "nether-portal", "kill-dragon", "ender-dragon"] {
+            assert!(Goal::parse(n).is_some(), "{n}");
+        }
+        assert!(Goal::parse("moon").is_none());
+        assert!(Goal::KillDragon.has_hook() && Goal::BlazeRods(7).has_hook());
+        assert!(!Goal::IronGear.has_hook() && !Goal::NetherVisit.has_hook());
+    }
+
+    #[test]
+    fn dragon_stage_goals_gather_their_kit_first() {
+        assert!(Goal::NetherReady.wanted().contains_key("flint_and_steel"));
+        assert_eq!(Goal::KillDragon.stages(&Inventory::default(), None).len(), 7);
+        assert_eq!(Goal::BlazeRods(7).stages(&Inventory::default(), None).len(), 1);
+    }
+
+    #[test]
+    fn unfinished_stages_say_not_implemented() {
+        use crate::survival::dragon;
+        let mut run = Run::new(Mock::new(world), State::default());
+        for goal in [Goal::NetherReady, Goal::BlazeRods(7), Goal::EnderPearls(12), Goal::EyesOfEnder(12), Goal::StrongholdPortal, Goal::KillDragon] {
+            let out = dragon::run_stage(&mut run, &goal);
+            assert!(matches!(out, Outcome::NotImplemented(ref m) if !m.is_empty()), "{goal:?}: {out:?}");
+        }
+        assert_eq!(dragon::run_stage(&mut run, &Goal::IronGear), Outcome::Done);
+    }
 
     #[test]
     fn gear_goals_are_fully_obtainable_from_nothing() {

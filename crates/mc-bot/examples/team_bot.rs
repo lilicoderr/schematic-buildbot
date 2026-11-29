@@ -90,7 +90,7 @@ impl Duties for Live {
         self.run.deadline = Some((Instant::now() + SLICE).min(self.end));
         match self.run.run(&self.wanted.clone()) {
             Outcome::Done | Outcome::NeedsPerson(_) | Outcome::Interrupted(_) => Ok(()),
-            Outcome::Stuck(why) => Err(why),
+            Outcome::Stuck(why) | Outcome::NotImplemented(why) => Err(why),
         }
     }
 

@@ -23,6 +23,8 @@ pub enum Outcome {
     Stuck(String),
     /// Stopped with the state saved: connection lost, time limit or stop request.
     Interrupted(String),
+    /// A dragon-run stage whose module has not landed yet (see `survival::dragon`).
+    NotImplemented(String),
 }
 
 impl<B: Body> Run<B> {

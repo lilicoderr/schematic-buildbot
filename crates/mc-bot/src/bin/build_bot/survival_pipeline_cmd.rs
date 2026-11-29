@@ -115,6 +115,10 @@ fn stopped(outcome: &Outcome) -> i32 {
             println!("{}", tr!("stopped ({}); run again to resume", "중단({}); 다시 실행하면 이어합니다", why));
             5
         }
+        Outcome::NotImplemented(what) => {
+            println!("{}", tr!("not implemented yet: {}", "아직 구현되지 않음: {}", what));
+            6
+        }
         Outcome::Done => 0,
     }
 }
