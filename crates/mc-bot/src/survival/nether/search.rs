@@ -8,7 +8,7 @@ use super::world::{is, View};
 use crate::nav::Cell;
 use crate::survival::act::error::Result;
 use crate::world::BlockPos;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 pub const MAX_RADIUS: i32 = 64;
 const MAX_HITS: usize = 20_000;
@@ -150,10 +150,7 @@ pub fn explore<T>(
         }
         let mut stopped = None;
         let mut watched = |b: &mut dyn NetherBody| {
-            guard(b).map_err(|e| {
-                stopped = Some(e.to_string());
-                e
-            })
+            guard(b).inspect_err(|e| stopped = Some(e.to_string()))
         };
         let target = (x, body.cell().1, z);
         let near = |c: Cell| i64::from(c.0 - x).abs() <= 12 && i64::from(c.2 - z).abs() <= 12;
