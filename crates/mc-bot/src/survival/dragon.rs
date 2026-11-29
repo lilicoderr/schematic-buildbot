@@ -63,8 +63,12 @@ pub fn stronghold_portal<B: Body>(run: &mut Run<B>) -> Outcome {
 }
 
 /// Stages 5-6: fill the frame, enter the End, kill the dragon. Owner: `survival/end/*`.
-pub fn kill_dragon<B: Body>(_run: &mut Run<B>) -> Outcome {
-    pending("KillDragon", "survival/end")
+pub fn kill_dragon<B: Body>(run: &mut Run<B>) -> Outcome {
+    use crate::survival::end::{driver, fight::Exit};
+    match run.body.end_body() {
+        Some(end) => driver::drive(end, Exit::Stay, driver::MAX_TICKS),
+        None => pending("KillDragon", "survival/end (this body has no tick-level End control)"),
+    }
 }
 
 #[cfg(test)]
