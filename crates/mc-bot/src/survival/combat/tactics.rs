@@ -25,8 +25,6 @@ const CROWD_CLOSE: f64 = 4.0;
 /// A melee mob this much nearer than its reach is stepped away from while the weapon recharges.
 const AWAY_MARGIN: f64 = 1.2;
 /// This many archers in sight is no fight: take cover behind the shield instead.
-/// Ticks an archer's arrow may come later than the soonest and still keep the shield on it.
-const FOCUS_SLACK: i32 = 6;
 const ARCHER_CROWD: usize = 5;
 /// Decisions of taking cover before the bot goes after the archers anyway.
 const COVER_PATIENCE: u32 = 80;
@@ -110,7 +108,8 @@ fn creeper(v: &View, c: &Hostile) -> Decision {
 
 /// Where the shield looks: the archer already in focus, else `first`.
 fn focus_point(mem: &Memory, first: &Hostile) -> Vec3 {
-    mem.focus.map_or(first.center(), |f| Vec3::new(f.x, f.y + 1.0, f.z))
+    let _ = mem;
+    first.center()
 }
 
 /// The melee mob nearest to the bot that is touching it, if any.
@@ -180,21 +179,7 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>, Option<crat
         list.push((Arrow { arrival: t, flight: t }, p));
     }
     list.sort_by_key(|l| l.0.arrival);
-    // the shield keeps facing the archer it faced unless another one is clearly sooner
-    let from = match list.first() {
-        Some(first) => {
-            let keep = mem.focus.and_then(|f| list.iter().find(|l| l.1.dist(f) < 1.0 && l.0.arrival <= first.0.arrival + FOCUS_SLACK));
-            Some(keep.unwrap_or(first).1)
-        }
-        None => None,
-    };
-    if from.is_some() {
-        mem.focus = from;
-    } else if let Some(f) = mem.focus {
-        if !archers_on(v, v.feet).iter().any(|a| a.pos.dist(f) < 1.0) {
-            mem.focus = None;
-        }
-    }
+    let from = list.first().map(|l| l.1);
     let side = from.and_then(|p| side_step(v, p));
     let arrows: Vec<Arrow> = list.iter().map(|l| l.0).collect();
     let mut verdict = dodge_or_block(&arrows, side.is_some(), v.me.shield);
