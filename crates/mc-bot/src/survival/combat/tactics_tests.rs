@@ -153,13 +153,13 @@ fn a_waiting_bot_faces_the_mob_that_touches_it() {
     let mut v = view(&g, &mobs, false);
     v.me.shield = false;
     let d = decide(&v, &mut Memory::default());
-    let face = match d {
-        Decision::Hold { face } | Decision::Block { face, .. } => face,
-        Decision::Move { face: Some(f), .. } => f,
+    let face = match &d {
+        Decision::Hold { face } | Decision::Block { face, .. } => *face,
+        Decision::Move { face: Some(f), .. } => *f,
         other => panic!("{other:?}"),
     };
     // toward the zombie at x 1.0, not the spider at z 2.5
-    assert!((face.x - 1.0).abs() < 0.3 && (face.z - 0.5).abs() < 0.3, "{face:?}");
+    assert!((face.x - 1.0).abs() < 0.3 && (face.z - 0.5).abs() < 0.3, "{face:?} from {d:?}");
 }
 
 /// Live trace: with two archers aiming alike the shield turned to the other one every second.
