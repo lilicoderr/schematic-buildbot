@@ -274,7 +274,9 @@ impl PlayClient {
     }
 
     pub(crate) fn send_pos(&mut self, on_ground: bool) -> io::Result<()> {
-        self.admit_move()?;
+        if !self.admit_move()? {
+            return Ok(());
+        }
         let mut b = PacketBuf::new();
         b.write_f64(self.feet.x);
         b.write_f64(self.feet.y);
@@ -284,7 +286,9 @@ impl PlayClient {
     }
 
     pub(crate) fn send_pos_look(&mut self, on_ground: bool) -> io::Result<()> {
-        self.admit_move()?;
+        if !self.admit_move()? {
+            return Ok(());
+        }
         let mut b = PacketBuf::new();
         b.write_f64(self.feet.x);
         b.write_f64(self.feet.y);
@@ -296,14 +300,18 @@ impl PlayClient {
     }
 
     /// The choke point for every position packet: at most one per tick, never farther than
-    /// [`motion::MAX_HORIZ`] / up / down from the last one. `feet` is cut to what is sent.
-    fn admit_move(&mut self) -> io::Result<()> {
+    /// [`motion::MAX_HORIZ`] / up / down from the last one. Over the limit nothing is sent and `feet` goes back to the last sent position.
+    fn admit_move(&mut self) -> io::Result<bool> {
         loop {
             let now = self.epoch.elapsed().as_millis() as u64;
             match self.guard.admit(self.feet, now) {
                 motion::Admit::Send(p) => {
                     self.feet = p;
-                    return Ok(());
+                    return Ok(true);
+                }
+                motion::Admit::Refuse(at) => {
+                    self.feet = at;
+                    return Ok(false);
                 }
                 motion::Admit::Wait(ms) => {
                     let end = Instant::now() + Duration::from_millis(ms);
@@ -315,7 +323,7 @@ impl PlayClient {
         }
     }
 
-    /// Debug counters of the move guard (sent, clamped, deferred).
+    /// Debug counters of the move guard (sent, refused, deferred).
     pub fn move_stats(&self) -> motion::MoveStats {
         self.guard.stats
     }

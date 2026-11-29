@@ -65,6 +65,19 @@ impl Fighter {
         Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
     }
 
+    /// Take the server's position as the body's: after a teleport (death, rubber-band) or when
+    /// another action moved the bot. Without it a stale body would overwrite the position with
+    /// where the bot used to be and the server would see a huge jump.
+    pub(super) fn resync_body(&mut self) {
+        if self.hands.client.teleports != self.teleports {
+            self.teleports = self.hands.client.teleports;
+            self.body = Body::at(self.hands.client.feet);
+        }
+        if self.body.feet.dist(self.hands.client.feet) > 0.01 {
+            self.body = Body::at(self.hands.client.feet);
+        }
+    }
+
     /// Feed the new packets to the tracker and take over what the server did to the bot.
     pub fn sense(&mut self) {
         self.hands.apply();
@@ -72,14 +85,7 @@ impl Fighter {
         while let Some((id, mut body)) = self.hands.watched.pop_front() {
             self.tracker.on_packet(own, id, &mut body);
         }
-        if self.hands.client.teleports != self.teleports {
-            self.teleports = self.hands.client.teleports;
-            self.body = Body::at(self.hands.client.feet);
-        }
-        if self.body.feet.dist(self.hands.client.feet) > 0.01 {
-            // another action moved the bot
-            self.body = Body::at(self.hands.client.feet);
-        }
+        self.resync_body();
         if let Some(v) = self.tracker.push.take() {
             self.body.push(v);
         }

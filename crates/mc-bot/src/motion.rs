@@ -21,7 +21,11 @@ pub fn advance(from: Vec3, path: &[Vec3], next: &mut usize, step: f64) -> Vec3 {
             left -= d;
             *next += 1;
         } else {
-            return Vec3::new(at.x + (t.x - at.x) / d * left, at.y, at.z + (t.z - at.z) / d * left);
+            return Vec3::new(
+                at.x + (t.x - at.x) / d * left,
+                at.y,
+                at.z + (t.z - at.z) / d * left,
+            );
         }
     }
     at
@@ -42,8 +46,16 @@ pub fn jump_ticks(from: Vec3, to: Vec3, stride: f64) -> Vec<Vec3> {
     let mut out = Vec::new();
     let mut gone = 0.0;
     for (k, rise) in JUMP_ARC.into_iter().enumerate() {
-        let limit = if k + 1 < JUMP_ARC.len() { EDGE_ROOM.min(dist) } else { dist };
-        let share = if k + 1 < JUMP_ARC.len() { EDGE_ROOM / (JUMP_ARC.len() - 1) as f64 } else { stride };
+        let limit = if k + 1 < JUMP_ARC.len() {
+            EDGE_ROOM.min(dist)
+        } else {
+            dist
+        };
+        let share = if k + 1 < JUMP_ARC.len() {
+            EDGE_ROOM / (JUMP_ARC.len() - 1) as f64
+        } else {
+            stride
+        };
         gone = (gone + share).min(limit);
         out.push(at(gone, from.y + rise));
     }
@@ -54,9 +66,9 @@ pub fn jump_ticks(from: Vec3, to: Vec3, stride: f64) -> Vec<Vec3> {
     out
 }
 
-/// Most horizontal blocks one move packet may carry: sprint 0.28 plus a 0.8 knockback and slack.
+/// Most horizontal blocks one move packet may carry: sprint 0.28 plus a creeper blast and slack.
 /// Vanilla rejects more than 10 blocks per server tick (docs/RE/movement.md section 2, step 6).
-pub const MAX_HORIZ: f64 = 1.2;
+pub const MAX_HORIZ: f64 = 2.0;
 /// Most blocks up in one packet (a jump starts at 0.42).
 pub const MAX_UP: f64 = 1.0;
 /// Most blocks down in one packet (terminal fall speed is 3.92 per tick).
@@ -71,14 +83,16 @@ pub enum Admit {
     Send(Vec3),
     /// A move went out less than a tick ago: wait this many ms, then ask again.
     Wait(u64),
+    /// Over the limit: nothing is sent; go on from this position (the last one sent).
+    Refuse(Vec3),
 }
 
 /// Debug counters of the guard.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MoveStats {
     pub sent: u64,
-    /// Moves cut down to the per-tick displacement limit (each one is a bug upstream).
-    pub clamped: u64,
+    /// Moves over the per-tick displacement limit that were not sent (each one is a bug upstream).
+    pub refused: u64,
     /// Moves delayed to keep to one per tick.
     pub deferred: u64,
 }
@@ -108,16 +122,16 @@ impl MoveGuard {
             return Admit::Wait(TICK_MS - age);
         }
         let (dx, dz) = (to.x - from.x, to.z - from.z);
-        let h = dx.hypot(dz);
-        let k = if h > MAX_HORIZ { MAX_HORIZ / h } else { 1.0 };
-        let dy = (to.y - from.y).clamp(-MAX_DOWN, MAX_UP);
-        let out = Vec3::new(from.x + dx * k, from.y + dy, from.z + dz * k);
-        if k < 1.0 || dy != to.y - from.y {
-            self.stats.clamped += 1;
+        let dy = to.y - from.y;
+        if dx.hypot(dz) > MAX_HORIZ || dy > MAX_UP || dy < -MAX_DOWN {
+            // never send it (a silent cut would desync client and server): the caller goes on
+            // from `from` and plans again
+            self.stats.refused += 1;
+            return Admit::Refuse(from);
         }
-        self.last = Some((out, now_ms));
+        self.last = Some((to, now_ms));
         self.stats.sent += 1;
-        Admit::Send(out)
+        Admit::Send(to)
     }
 }
 
@@ -138,11 +152,18 @@ mod tests {
             assert!(at.horiz_dist(n) <= WALK_STEP + 1e-9, "no speeding");
             assert_eq!(n.y, 65.0, "level walking never changes height");
             // on one of the two straight legs
-            assert!((n.z - 0.5).abs() < 1e-9 || (n.x - 2.5).abs() < 1e-9, "{n:?} left the path");
+            assert!(
+                (n.z - 0.5).abs() < 1e-9 || (n.x - 2.5).abs() < 1e-9,
+                "{n:?} left the path"
+            );
             at = n;
             ticks += 1;
         }
-        assert_eq!(ticks, (4.0 / WALK_STEP).ceil() as i32, "no time lost at the cells in between");
+        assert_eq!(
+            ticks,
+            (4.0 / WALK_STEP).ceil() as i32,
+            "no time lost at the cells in between"
+        );
         assert!((at.x - 2.5).abs() < 1e-9 && (at.z - 2.5).abs() < 1e-9);
     }
 
@@ -150,12 +171,19 @@ mod tests {
     fn a_jump_drifts_while_rising_without_entering_the_block_or_speeding() {
         let (from, to) = (p(0.5, 0.5), Vec3::new(1.5, 66.0, 0.5));
         let ticks = jump_ticks(from, to, SPRINT_STEP);
-        assert_eq!(ticks.len(), 5, "5 ticks in the air plus the landing: {ticks:?}");
+        assert_eq!(
+            ticks.len(),
+            5,
+            "5 ticks in the air plus the landing: {ticks:?}"
+        );
         let mut last = from;
         for t in &ticks {
             assert!(last.horiz_dist(*t) <= SPRINT_STEP + 1e-9, "no speeding");
             // the box reaches 0.3 ahead; the block fills x 1..2 below y 66
-            assert!(t.x + 0.3 <= 1.0 + 1e-9 || t.y >= 66.0, "{t:?} is inside the block");
+            assert!(
+                t.x + 0.3 <= 1.0 + 1e-9 || t.y >= 66.0,
+                "{t:?} is inside the block"
+            );
             last = *t;
         }
         assert!((last.x - to.x).abs() < 1e-9 && last.y > to.y);
@@ -199,6 +227,7 @@ mod tests {
                         break;
                     }
                     Admit::Wait(ms) => clock += ms,
+                    Admit::Refuse(_) => break,
                 }
             }
         }
@@ -207,7 +236,10 @@ mod tests {
 
     fn assert_once_per_tick(sent: &[(u64, Vec3)]) {
         for w in sent.windows(2) {
-            assert!(w[1].0 - w[0].0 >= TICK_MS, "two moves within one tick: {w:?}");
+            assert!(
+                w[1].0 - w[0].0 >= TICK_MS,
+                "two moves within one tick: {w:?}"
+            );
         }
     }
 
@@ -215,7 +247,9 @@ mod tests {
     fn a_300ms_lag_spike_never_sends_a_burst_or_a_jump() {
         let start = p(0.0, 0.0);
         // 10 ticks of sprinting, then the decision loop stalls 300 ms and wants 6 steps at once
-        let mut wants: Vec<(u64, Vec3)> = (1..=10).map(|i| (i * 50, p(f64::from(i as i32) * 0.28, 0.0))).collect();
+        let mut wants: Vec<(u64, Vec3)> = (1..=10)
+            .map(|i| (i * 50, p(f64::from(i as i32) * 0.28, 0.0)))
+            .collect();
         wants.extend((11..=16).map(|i| (800, p(f64::from(i as i32) * 0.28, 0.0))));
         let (sent, g) = replay(&wants, start);
         assert_once_per_tick(&sent);
@@ -245,21 +279,24 @@ mod tests {
         let (sent, g) = replay(&wants, start);
         assert_once_per_tick(&sent);
         assert_eq!(vanilla_violations(&sent, start), 0);
-        assert_eq!(g.stats.clamped, 0, "legal moves are never cut");
+        assert_eq!(g.stats.refused, 0, "legal moves are never cut");
     }
 
     #[test]
-    fn a_stale_position_after_a_teleport_is_cut_to_the_per_tick_limit() {
+    fn a_stale_position_after_a_teleport_is_refused_not_sent() {
         let start = p(100.0, 100.0);
-        let (sent, g) = replay(&[(50, p(0.0, 0.0)), (100, p(0.0, 0.0))], start);
-        for w in sent.windows(2) {
-            assert!(w[0].1.horiz_dist(w[1].1) <= MAX_HORIZ + 1e-9);
-        }
-        assert!(start.horiz_dist(sent[0].1) <= MAX_HORIZ + 1e-9);
-        assert_eq!(g.stats.clamped, 2);
+        let (sent, g) = replay(
+            &[
+                (50, p(0.0, 0.0)),
+                (100, p(0.0, 0.0)),
+                (150, p(100.5, 100.0)),
+            ],
+            start,
+        );
+        assert_eq!(g.stats.refused, 2);
+        assert_eq!(sent.len(), 1, "only the legal step went out: {sent:?}");
         assert_eq!(vanilla_violations(&sent, start), 0);
     }
-
     #[test]
     fn sprint_is_within_vanilla_sprint_speed() {
         let per_second = SPRINT_STEP * 20.0;

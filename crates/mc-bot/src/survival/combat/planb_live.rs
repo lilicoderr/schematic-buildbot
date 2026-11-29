@@ -28,6 +28,7 @@ impl Fighter {
     }
 
     fn advance_jump(&mut self) -> Result<()> {
+        self.resync_body();
         use super::world_grid::WorldGrid;
         let h = &mut self.hands;
         let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);

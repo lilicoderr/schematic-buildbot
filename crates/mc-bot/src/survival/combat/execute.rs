@@ -55,6 +55,7 @@ impl Fighter {
 
     /// Move one tick (along `path` at `stride`), report position and view, and end the tick.
     pub(super) fn advance(&mut self, path: &mut Vec<Cell>, stride: f64) -> Result<()> {
+        self.resync_body();
         let (walk, jump) = self.body.follow(path, stride);
         let h = &mut self.hands;
         let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
