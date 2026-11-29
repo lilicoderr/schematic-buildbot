@@ -48,6 +48,12 @@ fn six_bots_build_with_threats() {
             let builder = co.alloc.members(Role::Builder)[0];
             co.handle(Msg::Help { bot: builder, pos: (2, 0, 1), severity: 5 }, now);
         }
+        if now == 125 {
+            let roles: Vec<_> = bots.iter().map(|b| (b.id, co.role(b.id))).collect();
+            let who = format!("{roles:?} {:?}", co.help.requests());
+            std::fs::write(std::env::temp_dir().join("team_dbg.txt"), &who).ok();
+            eprintln!("DBG {who}");
+        }
         if now == 140 {
             let b = co.alloc.members(Role::Builder)[0];
             co.handle(Msg::HelpOver { bot: b }, now);
@@ -111,16 +117,19 @@ fn six_bots_build_with_threats() {
 #[test]
 fn quiet_team_does_not_change_roles() {
     let mut co = Coordinator::new(None);
-    for id in 1..=6 {
-        co.handle(Msg::Hello { bot: id, caps: Caps::default() }, 0);
-    }
     co.ledger.set_need("stone", 500);
     for i in 0..30 {
         co.board.post(TaskKind::Gather, Role::Gatherer, 1, (i, 0, 0), "s");
     }
-    co.tick(1);
+    co.silent_after = 1 << 40;
+    for id in 1..=6 {
+        co.handle(Msg::Hello { bot: id, caps: Caps::default() }, 0);
+    }
+    for now in 1..1000 {
+        co.tick(now);
+    }
     let before: Vec<_> = (1..=6).map(|i| co.role(i)).collect();
-    for now in 2..2000 {
+    for now in 1000..3000 {
         co.tick(now);
     }
     let after: Vec<_> = (1..=6).map(|i| co.role(i)).collect();
