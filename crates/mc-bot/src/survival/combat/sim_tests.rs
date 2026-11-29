@@ -330,3 +330,16 @@ fn eight_skeletons_around_without_a_hit() {
     let r = run("ring 8 zero", open(IRON, EIGHT));
     assert!(r.end == End::Won && r.arrow_hits == 0, "{r:?}");
 }
+
+/// Melee crowd in the open (live: the master build died here twice in three runs): six zombies
+/// and three spiders all around. The sim does not reproduce the deaths (no damage, but the bot
+/// walks away after four kills); this pins that it never dies and takes little.
+#[test]
+fn six_zombies_and_three_spiders() {
+    const M: &[(i32, f64, f64)] = &[
+        (ZOMBIE, 9.5, 0.5), (ZOMBIE, 8.5, 6.5), (ZOMBIE, -7.5, 5.5), (ZOMBIE, -9.5, -1.5), (ZOMBIE, 0.5, -9.5), (ZOMBIE, 7.5, -7.5),
+        (SPIDER, 12.5, 3.5), (SPIDER, -11.5, 2.5), (SPIDER, 3.5, -12.5),
+    ];
+    let r = run("6 zombies 3 spiders", open(IRON, M));
+    assert!(r.end != End::Died && r.taken <= 4.0 && r.kills >= 4, "melee crowd: {r:?}");
+}
