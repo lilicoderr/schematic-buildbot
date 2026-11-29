@@ -336,3 +336,33 @@ Live (vanilla 1.21.1, small factory): `build` from a local http URL, survival de
 stair-tower (51/51, bot check). Online mode, unsupported version, cannot connect, refused login: mock tests only
 (`tests/build_preflight.rs`). Logs: `scratchpad/buildlive/`. Test server stopped via RCON.
 Open: Actions warn that the Node 20 actions (checkout / upload / download-artifact v4) are deprecated.
+
+
+## Update 2026-11-29: Nether support (`survival/nether/`), NOT live-tested
+
+Done and covered only by synthetic-world tests in CI: standing/digging/route safety, 2x3 portal build and light script
+(temporary 3-step staircase), finding broken frames, one-block obsidian casting, lava scooping, railed bridge,
+dimension tracking and portal crossing state machine, portal memory, Nether part of the survival plan, structure hints
+from a user-given seed (`hints::hints`). Server rules: docs/RE/nether.md.
+
+Not done: casting a frame in place above eye level (`plan_cast` refuses without a safe stand; the way to a portal
+without a diamond pickaxe is therefore incomplete), fetching and refilling buckets automatically, searching for lava or
+fortresses by walking, mob handling in the Nether (ghasts, piglins, blazes), a CLI command, using it from the gather loop.
+The synthetic body does not model movement physics, server reach, fluid ticks or the portal itself.
+
+Live test (disposable 1.21.1 server only: never the owner's server with players, and not while the PC is busy):
+1. New folder, vanilla 1.21.1 server, `online-mode=false`, `level-type=flat`, `gamemode=survival`, `difficulty=peaceful`,
+   `server-port=25599`. (A flat world is shallow: set generator layers so the ground is at least 5 solid blocks.)
+2. Portal round trip: `NETHER_PORT=25599 cargo test --release -p mc-bot nether_live_portal -- --ignored --nocapture`.
+   When it prints "give the items now", run in the server console: `give netherbot obsidian 10`,
+   `give netherbot cobblestone 10`, `give netherbot flint_and_steel`.
+   Pass: the test is ok; no "moved wrongly" or kick in the server log; the frame is lit; `data get entity netherbot
+   Dimension` matches each printed step; only the two bottom corner cobblestones remain besides the portal.
+   Watch in particular: sideways placement of the two top blocks, the staircase jumps, chunk reload after each
+   dimension change, stepping out of the exit portal. In the Nether the exit may be over lava: the bot must then
+   stop with "no safe step out", not walk.
+3. Casting (fresh position): same command with `nether_live_cast`; give `lava_bucket`, `water_bucket`,
+   `cobblestone 8`. Pass: one obsidian in the pit, both buckets back (water full, lava one empty), no damage.
+4. Still without a live harness: bridging, lava scooping, Nether gathering and pickup. Test them on a creative-built
+   lava ravine before any use; for the bridge confirm the sneaking edge position (0.75 from the block centre) does
+   not fall off and that the server accepts the side-face clicks.

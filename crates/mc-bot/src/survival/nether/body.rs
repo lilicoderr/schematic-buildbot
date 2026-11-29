@@ -1,0 +1,152 @@
+//! What the nether runners need from a body, and its live implementation on top of the
+//! survival hands ([`Hands`]). Every action fails instead of assuming it worked.
+
+use super::lava::face_aim_from;
+use super::world::{ChunkView, View};
+use crate::nav::{cell_feet, Cell};
+use crate::survival::act::error::{fail, Result};
+use crate::survival::act::eat::use_item_packet;
+use crate::survival::act::place::cursor;
+use crate::survival::act::{ids, Hands};
+use crate::world::{BlockPos, Face, Vec3};
+use std::time::Duration;
+
+pub trait NetherBody: View {
+    fn cell(&self) -> Cell;
+    fn count(&self, item: &str) -> i32;
+    /// Walk a route of neighbouring cells that starts at the current cell.
+    fn walk(&mut self, route: &[Cell]) -> Result<()>;
+    fn sneak(&mut self, on: bool) -> Result<()>;
+    /// Move level to `point` (only used while sneaking on a bridge).
+    fn creep_to(&mut self, point: Vec3) -> Result<()>;
+    /// Place the block `item` into `at` from where the bot is.
+    fn place(&mut self, item: &str, at: BlockPos) -> Result<()>;
+    /// Place `item` by clicking exactly `face` of `support` (for blocks hung sideways).
+    fn place_against(&mut self, item: &str, support: BlockPos, face: Face) -> Result<()>;
+    /// Break the block at `at` from where the bot is.
+    fn dig(&mut self, at: BlockPos) -> Result<()>;
+    /// Click `face` of `block` at `aim` holding `item`.
+    fn use_on(&mut self, item: &str, block: BlockPos, face: Face, aim: Vec3) -> Result<()>;
+    /// Use a bucket while looking at `aim`; done once the inventory changed.
+    fn use_bucket(&mut self, item: &str, aim: Vec3) -> Result<()>;
+    /// Wait up to `ticks` for the block at `at` to satisfy `done`.
+    fn wait_block(&mut self, at: BlockPos, done: &dyn Fn(&str) -> bool, ticks: u32) -> Result<bool>;
+    /// Loaded blocks of these names, nearest first.
+    fn find(&self, names: &[&str], limit: usize) -> Vec<BlockPos>;
+    /// Where dropped stacks of `item` lie nearby.
+    fn drops(&self, item: &str) -> Vec<Vec3>;
+}
+
+impl View for Hands {
+    fn block(&self, p: BlockPos) -> Option<&'static str> {
+        self.block_name(p)
+    }
+
+    fn fluid_level(&self, p: BlockPos) -> Option<u8> {
+        ChunkView { tables: self.client.ver.tables, chunks: &self.client.chunks }.fluid_level(p)
+    }
+}
+
+impl NetherBody for Hands {
+    fn cell(&self) -> Cell {
+        Hands::cell(self)
+    }
+
+    fn count(&self, item: &str) -> i32 {
+        self.count_of(item)
+    }
+
+    fn walk(&mut self, route: &[Cell]) -> Result<()> {
+        let (Some(&start), Some(&end)) = (route.first(), route.last()) else { return Ok(()) };
+        if route.len() > 1 {
+            let centre = cell_feet(start);
+            self.client.walk_to(centre.x, centre.z)?;
+            self.client.walk_cells(route)?;
+            self.apply();
+            self.alive()?;
+        }
+        if Hands::cell(self) != end {
+            return fail(format!("the walk ended at {:?} instead of {end:?}", Hands::cell(self)));
+        }
+        Ok(())
+    }
+
+    fn sneak(&mut self, on: bool) -> Result<()> {
+        self.client.set_sneak(on)?;
+        self.apply();
+        self.alive()
+    }
+
+    fn creep_to(&mut self, point: Vec3) -> Result<()> {
+        self.client.walk_to(point.x, point.z)?;
+        self.apply();
+        self.alive()?;
+        if self.client.feet.horiz_dist(point) > 0.1 {
+            return fail("could not move along the bridge");
+        }
+        Ok(())
+    }
+
+    fn place(&mut self, item: &str, at: BlockPos) -> Result<()> {
+        self.place_block(item, at)
+    }
+
+    fn place_against(&mut self, item: &str, support: BlockPos, face: Face) -> Result<()> {
+        let at = support.offset(face);
+        let Some(aim) = face_aim_from(&*self, self.client.feet, support, face) else {
+            return fail(format!("cannot see the {face:?} face of {support:?}"));
+        };
+        let before = self.count_of(item);
+        self.equip(item)?;
+        self.look(aim)?;
+        self.client.use_item_on(support, face, cursor(support, aim))?;
+        if !self.wait(Duration::from_secs(3), |h| h.block_name(at) == Some(item) && h.count_of(item) < before)? {
+            return fail(format!("the server did not place {item} at {at:?}"));
+        }
+        Ok(())
+    }
+
+    fn dig(&mut self, at: BlockPos) -> Result<()> {
+        self.dig_block(at).map(|_| ())
+    }
+
+    fn use_on(&mut self, item: &str, block: BlockPos, face: Face, aim: Vec3) -> Result<()> {
+        self.equip(item)?;
+        self.look(aim)?;
+        self.client.use_item_on(block, face, cursor(block, aim))?;
+        self.idle(Duration::from_millis(300))
+    }
+
+    fn use_bucket(&mut self, item: &str, aim: Vec3) -> Result<()> {
+        self.equip(item)?;
+        let before = self.count_of(item);
+        self.look(aim)?;
+        self.client.seq += 1;
+        let b = use_item_packet(self.client.seq, self.client.yaw, self.client.pitch);
+        self.client.conn.send(ids::SB_USE_ITEM, b.as_slice())?;
+        if !self.wait(Duration::from_secs(3), |h| h.count_of(item) < before)? {
+            return fail(format!("the server did not use the {item}"));
+        }
+        Ok(())
+    }
+
+    fn wait_block(&mut self, at: BlockPos, done: &dyn Fn(&str) -> bool, ticks: u32) -> Result<bool> {
+        for _ in 0..ticks {
+            if self.block_name(at).is_some_and(done) {
+                return Ok(true);
+            }
+            self.tick()?;
+        }
+        Ok(self.block_name(at).is_some_and(done))
+    }
+
+    fn find(&self, names: &[&str], limit: usize) -> Vec<BlockPos> {
+        self.find_blocks(names, 32, limit)
+    }
+
+    fn drops(&self, item: &str) -> Vec<Vec3> {
+        let Ok(id) = self.item_id(item) else { return Vec::new() };
+        let near = self.drops.near(self.client.feet, 8.0, &[id]);
+        near.iter().filter_map(|e| self.drops.items.get(e).map(|d| d.pos)).collect()
+    }
+}
