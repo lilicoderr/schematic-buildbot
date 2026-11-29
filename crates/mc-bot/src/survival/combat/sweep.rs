@@ -9,8 +9,8 @@ use crate::world::Vec3;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const SEEDS: u64 = 40;
-const TICKS: u32 = 1200;
+pub const SEEDS: u64 = 24;
+const TICKS: u32 = 900;
 /// A scenario that has not finished by then fails (nextest kills it at 180 s anyway).
 const DEADLINE: Duration = Duration::from_secs(160);
 

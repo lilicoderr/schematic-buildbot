@@ -6,7 +6,7 @@ use super::field::{at, near_drop, Flood};
 use super::grid::Kind;
 use super::mobs::{Hostile, MobKind, BOW_RANGE, FUSE_TICKS, SWELL_CANCEL};
 use super::sight::mob_sees;
-use super::threat::{estimate, Verdict};
+use super::threat::{estimate, Verdict, ARMOURED};
 use super::view::{Decision, Memory, View, Why};
 use crate::nav::{cell_feet, feet_cell, Cell};
 use crate::world::Vec3;
@@ -70,6 +70,9 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
     let close = nearest(from, v.mobs);
     // once fleeing, only stop when healthy enough or well away
     mem.fleeing = verdict == Verdict::Flee || (mem.fleeing && close < 24.0 && v.me.health < 12.0);
+    if !mem.fleeing && verdict == Verdict::Careful && trapped_early(v, from, close) {
+        return Some(Decision::WallIn);
+    }
     if !mem.fleeing {
         return None;
     }
@@ -84,6 +87,20 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
     }
     None
 }
+
+/// Blocks cannot go where a mob stands: this much room is needed to close the cell.
+const WALL_ROOM: f64 = 2.5;
+
+/// Outnumbered, unarmoured and with no way out: close the cell while the mobs are still too far
+/// off to be in the way. Waiting until the fight is lost is too late for that.
+fn trapped_early(v: &View, from: Cell, close: f64) -> bool {
+    v.me.armor_points < ARMOURED
+        && v.blocks >= WALL_IN_BLOCKS
+        && (WALL_ROOM..WALL_ALARM).contains(&close)
+        && escape_path(v.grid, from, v.mobs).is_none()
+}
+
+const WALL_ALARM: f64 = 12.0;
 
 /// A mob this near can knock the bot over a nearby edge before it has moved away.
 const EDGE_REACH: f64 = 6.0;

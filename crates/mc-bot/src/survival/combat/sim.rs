@@ -21,13 +21,41 @@ use crate::world::{look_at, BlockPos, Vec3};
 /// Block lookups one decision may make; a search that runs away fails here instead of hanging.
 const LOOKUPS: u64 = 5_000_000;
 
-struct Counted<'a>(&'a TestGrid, std::cell::Cell<u64>);
+struct Counted<'a>(&'a TestGrid, std::cell::Cell<u64>, &'a Cache);
+
+/// A flat copy of the blocks around the start, filled as they are asked for: the sweeps run
+/// thousands of fights. Cleared when the world changes.
+struct Cache(Vec<std::cell::Cell<Option<Kind>>>);
+
+const WIDE: i32 = 80;
+const TALL: i32 = 32;
+
+impl Cache {
+    fn new() -> Cache {
+        Cache(vec![Default::default(); (WIDE * WIDE * TALL) as usize])
+    }
+    fn clear(&self) {
+        self.0.iter().for_each(|c| c.set(None));
+    }
+    fn kind(&self, grid: &TestGrid, p: BlockPos) -> Kind {
+        let (x, y, z) = (p.x + WIDE / 2, p.y - grid.floor + TALL / 2, p.z + WIDE / 2);
+        if !((0..WIDE).contains(&x) && (0..TALL).contains(&y) && (0..WIDE).contains(&z)) {
+            return grid.kind(p);
+        }
+        let slot = &self.0[((y * WIDE + z) * WIDE + x) as usize];
+        slot.get().unwrap_or_else(|| {
+            let k = grid.kind(p);
+            slot.set(Some(k));
+            k
+        })
+    }
+}
 
 impl Grid for Counted<'_> {
     fn kind(&self, p: BlockPos) -> Kind {
         self.1.set(self.1.get() + 1);
         assert!(self.1.get() <= LOOKUPS, "one decision made more than {LOOKUPS} block lookups");
-        self.0.kind(p)
+        self.2.kind(self.0, p)
     }
 }
 
@@ -84,6 +112,9 @@ pub struct Sim {
     pub players: Vec<Vec3>,
     /// Mobs that arrive later: (tick, mobs), earliest first.
     pub waves: Vec<(u32, Vec<Actor>)>,
+    /// Ticks of protection left after a hit, and that hit's strength.
+    pub immune: u32,
+    pub last_hit: f64,
     /// Shell blocks still to be placed while walling in, one every few ticks.
     walling: Vec<crate::world::BlockPos>,
 }
@@ -98,7 +129,7 @@ impl Sim {
         let floor = f64::from(grid.floor);
         let mobs = actors(floor, 1, mobs);
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, hard: false, rng: Rng::new(1), world: Exposure::default(), players: Vec::new(), waves: Vec::new(), walling: Vec::new() }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, hard: false, rng: Rng::new(1), world: Exposure::default(), players: Vec::new(), waves: Vec::new(), walling: Vec::new(), immune: 0, last_hit: 0.0 }
     }
 
     pub fn wave(&mut self, tick: u32, mobs: &[(i32, f64, f64)]) {
@@ -113,6 +144,7 @@ impl Sim {
         let (mut eating, mut walled) = (0u32, false);
         let (mut tick, mut quiet) = (0, true);
         let (mut axe, mut missed, mut led) = (false, 0u32, 0);
+        let cache = Cache::new();
         while tick < limit && self.health > 0.0 && !(self.mobs.is_empty() && self.waves.is_empty()) && !walled {
             tick += 1;
             while self.waves.first().is_some_and(|w| w.0 <= tick) {
@@ -121,7 +153,7 @@ impl Sim {
             }
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
             let me = Strength { health: self.health as f32, ..self.me };
-            let counted = Counted(&self.grid, Default::default());
+            let counted = Counted(&self.grid, Default::default(), &cache);
             let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &self.players, players: &self.players, me, since_swing, charge: if axe { 25 } else { 13 }, sweeping: !axe, spare: !axe, has_food: false, blocks: 32 };
             let mut decision = decide(&view, &mut memory);
             worst = worst.max(counted.1.get());
@@ -195,6 +227,7 @@ impl Sim {
                         missed += 1;
                     } else {
                         self.grid.set.insert(at, Kind::Build);
+                        cache.clear();
                     }
                     walled = self.walling.is_empty() && missed == 0;
                 }

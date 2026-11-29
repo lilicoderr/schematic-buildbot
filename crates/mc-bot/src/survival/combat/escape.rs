@@ -5,12 +5,14 @@ use super::deadend::is_dead_end;
 use super::field::{ledge, near_drop, roofed, Flood};
 use super::grid::Grid;
 use super::mobs::{Hostile, MobKind};
+use super::sight::mob_sees;
 use crate::nav::{cell_feet, Cell};
 
 /// How far an escape route must lead, in steps and in straight distance from its start.
 pub const ESCAPE_STEPS: u32 = 10;
 pub const ESCAPE_SPAN: f64 = 8.0;
 const SEARCH: u32 = 24;
+const SEEN_PENALTY: f64 = 4.0;
 
 /// How close a route may pass by a mob.
 pub fn berth(kind: MobKind) -> f64 {
@@ -72,6 +74,14 @@ pub fn retreat_path(grid: &dyn Grid, from: Cell, mobs: &[Hostile], max_steps: u3
         nearest(c, mobs).min(16.0) + 0.4 * open - 0.15 * f64::from(flood.dist(c).unwrap_or(0))
     };
     let mut cells: Vec<(f64, Cell)> = flood.order.iter().copied().filter(|&c| c != from && !near_drop(grid, c)).map(|c| (score(c), c)).collect();
+    cells.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // among the best, a place the archers cannot see beats a few more blocks of distance
+    cells.truncate(40);
+    for cell in &mut cells {
+        let feet = cell_feet(cell.1);
+        let seen = mobs.iter().filter(|m| m.kind() == MobKind::Skeleton && mob_sees(grid, m, feet)).count();
+        cell.0 -= SEEN_PENALTY * seen as f64;
+    }
     cells.sort_by(|a, b| b.0.total_cmp(&a.0));
     cells
         .into_iter()

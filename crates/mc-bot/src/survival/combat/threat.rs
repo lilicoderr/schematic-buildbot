@@ -31,6 +31,9 @@ pub enum Verdict {
     Flee,
 }
 
+/// Armour points from which the bot counts as armoured.
+pub const ARMOURED: u32 = 8;
+
 /// What the bot brings to a fight.
 #[derive(Debug, Clone, Copy)]
 pub struct Strength {
@@ -56,7 +59,9 @@ pub fn estimate(me: Strength, mobs: &[Hostile], feet: Vec3) -> Verdict {
     let shield = if me.shield { 1.5 } else { 1.0 };
     let body = f64::from(me.health) / 20.0 * if me.food <= 6 { 0.8 } else { 1.0 };
     let capacity = 2.6 * weapon * body * shield / taken.max(0.35);
-    if me.health <= 6.0 || near > capacity * 2.2 {
+    // without real armour one hard arrow takes 7.5: leave earlier
+    let low = if me.armor_points < ARMOURED { 8.0 } else { 6.0 };
+    if me.health <= low || near > capacity * 2.2 {
         Verdict::Flee
     } else if near > capacity * 0.6 {
         Verdict::Careful

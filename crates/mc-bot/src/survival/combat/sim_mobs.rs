@@ -8,11 +8,14 @@ use super::sim::Sim;
 use crate::nav::{cell_feet, feet_cell};
 use crate::world::{BlockPos, Vec3};
 
+/// How far from the aimed spot a player's box is still hit.
+const ARROW_MISS: f64 = 0.7;
+
 pub struct Actor {
     pub mob: Hostile,
     pub cooldown: i32,
-    /// Ticks until a loosed arrow arrives.
-    arrow: Option<i32>,
+    /// Ticks until a loosed arrow arrives, and where it was aimed.
+    arrow: Option<(i32, Vec3)>,
 }
 
 /// Move `pos` by (dx, dz) when the bot-sized column there can be stood in.
@@ -54,6 +57,18 @@ fn damage(sim: &mut Sim, source: Vec3, raw: f64, push: bool) {
         return;
     }
     let raw = if sim.hard { raw * 1.5 } else { raw };
+    // the server's protection after a hit: while over half of it lasts, only what a harder
+    // blow adds gets through, without knockback
+    let fresh = sim.immune <= 10;
+    if !fresh && raw <= sim.last_hit {
+        return;
+    }
+    let (raw, push) = if fresh {
+        (sim.immune, sim.last_hit) = (20, raw);
+        (raw, push)
+    } else {
+        (raw - std::mem::replace(&mut sim.last_hit, raw), false)
+    };
     let a = f64::from(sim.me.armor_points.min(20));
     sim.health -= raw * (1.0 - (a - 4.0 * raw / 8.0).max(a / 5.0) / 25.0);
     if push {
@@ -67,6 +82,7 @@ fn damage(sim: &mut Sim, source: Vec3, raw: f64, push: bool) {
 
 /// One server tick for every mob.
 pub fn act(sim: &mut Sim) {
+    sim.immune = sim.immune.saturating_sub(1);
     let feet = sim.body.feet;
     let paths = Flood::run(&sim.grid, feet_cell(feet), 40, &|_| true);
     let mut hits: Vec<(Vec3, f64, bool)> = Vec::new();
@@ -87,11 +103,12 @@ pub fn act(sim: &mut Sim) {
             }
             MobKind::Skeleton => {
                 walks = !(sees && d < BOW_RANGE);
-                if let Some(left) = a.arrow {
-                    a.arrow = (left > 1).then_some(left - 1);
+                if let Some((left, aim)) = a.arrow {
+                    a.arrow = (left > 1).then_some((left - 1, aim));
                     if left <= 1 {
                         a.mob.drawing = false;
-                        if sees {
+                        // aimed where the bot stood at the shot: one that moved on is missed
+                        if sees && feet.horiz_dist(aim) < ARROW_MISS {
                             hits.push((a.mob.pos, 4.0, false));
                         }
                     }
@@ -101,7 +118,7 @@ pub fn act(sim: &mut Sim) {
                     a.mob.draw_ticks = if a.mob.drawing { a.mob.draw_ticks + 1 } else { 0 };
                     a.mob.drawing = true;
                     if a.mob.draw_ticks >= BOW_DRAW_TICKS {
-                        a.arrow = Some((d / 1.6).ceil() as i32 + 1);
+                        a.arrow = Some(((d / 1.6).ceil() as i32 + 1, feet));
                         a.cooldown = if sim.hard { 20 } else { 40 };
                     }
                 }
