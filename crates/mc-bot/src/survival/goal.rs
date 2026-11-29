@@ -165,6 +165,19 @@ mod tests {
     }
 
     #[test]
+    fn nether_ready_plan_includes_flint_and_steel_when_fire_is_missing() {
+        use crate::survival::nether::obsidian::fire_needs;
+        assert_eq!(fire_needs(0, 0, 0).iron_ingots, 1);
+        let p = plan(&Goal::NetherReady.wanted(), &Inventory::default());
+        let text = format!("{:?}", p.tasks);
+        assert!(text.contains("flint_and_steel"), "{text}");
+        assert!(text.contains("flint"), "flint comes from gravel");
+        let mut kit = Inventory::default();
+        kit.add("flint_and_steel", 1, None);
+        assert!(!format!("{:?}", plan(&Goal::NetherReady.wanted(), &kit).tasks).contains("flint_and_steel"));
+    }
+
+    #[test]
     fn unfinished_stages_say_not_implemented() {
         use crate::survival::dragon;
         let mut run = Run::new(Mock::new(world), State::default());
