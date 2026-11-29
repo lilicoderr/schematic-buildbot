@@ -109,9 +109,14 @@ fn an_arrow_on_the_way_raises_the_shield_toward_the_shooter() {
     let g = TestGrid::flat(64);
     let mut s = mob(1, 91, 10.5, 0.5);
     s.drawing = true;
-    // 10 blocks: 7 ticks of flight, so the shield goes up as the draw nears its end, not before
-    s.draw_ticks = 18;
-    match decide(&view(&g, std::slice::from_ref(&s), false), &mut Memory::default()) {
+    // 10 blocks: 7 ticks of flight; the shield goes up as the draw ends, not before
+    s.draw_ticks = 19;
+    // a second archer aims too, so there is no walking out of it
+    let mut t = mob(2, 91, 10.5, 2.5);
+    t.drawing = true;
+    t.draw_ticks = 19;
+    let both = [s, t];
+    match decide(&view(&g, &both, false), &mut Memory::default()) {
         Decision::Block { face, .. } => assert!((face.x - 10.5).abs() < 0.1),
         other => panic!("{other:?}"),
     }

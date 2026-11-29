@@ -149,12 +149,10 @@ fn track_arrows(v: &View, mem: &mut Memory) -> (Evade, Option<Vec3>, Option<crat
     let mut list: Vec<(Arrow, Vec3)> = Vec::new();
     for a in archers_on(v, v.feet).iter().filter(|a| a.drawing) {
         let d = v.feet.dist(a.pos);
-        if a.draw_ticks >= BOW_DRAW_TICKS - 1 {
+        if a.draw_ticks >= BOW_DRAW_TICKS - 1 && mem.arrow.is_none() {
             // about to loose: from here on the arrow is counted as flying
-            if mem.arrow.is_none() {
-                mem.arrow = Some((flight_ticks(d) + 1, a.pos));
-            }
-        } else {
+            mem.arrow = Some((flight_ticks(d) + 1, a.pos));
+        } else if !(a.draw_ticks >= BOW_DRAW_TICKS - 1 && mem.arrow.is_some_and(|(_, p)| p == a.pos)) {
             list.push((Arrow { arrival: arrival(a.draw_ticks, d), flight: flight_ticks(d) }, a.pos));
         }
     }
