@@ -336,12 +336,29 @@ fn eight_skeletons_around() {
     pin("ring 8 skeletons", EIGHT, 17.5);
 }
 
-/// The goal: all eight dead without a single hit. Not reached yet (17 damage, the bot runs
-/// instead of finishing them); run with `--ignored` to see how far it is.
+/// The goal: all eight dead without a single hit, by blocking only and closing in between the
+/// arrows (live trace: the shield was up half the time, no approach, 80% of the damage taken
+/// under it).
 #[test]
-#[ignore]
 fn eight_skeletons_around_without_a_hit() {
     let r = run("ring 8 zero", open(IRON, EIGHT));
+    assert!(r.end == End::Won && r.arrow_hits == 0, "{r:?}");
+    assert!(r.shield_total * 2 <= r.ticks, "the shield was up most of the time: {r:?}");
+}
+
+/// Live trace: the last archers stand 16 to 20 blocks off and the fight ran out of time.
+#[test]
+fn far_archers_are_chased_down() {
+    const FAR: &[(i32, f64, f64)] = &[(SKELETON, 18.5, 0.5), (SKELETON, -16.5, 6.5)];
+    let r = run("2 far archers", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), FAR).with_standing_archers());
+    assert!(r.end == End::Won && r.kills == 2, "{r:?}");
+}
+
+/// Archers on opposite sides: the shield turns to the arrow that lands first, no hit lands.
+#[test]
+fn two_opposite_archers_cost_nothing() {
+    const TWO: &[(i32, f64, f64)] = &[(SKELETON, 9.5, 0.5), (SKELETON, -8.5, 0.5)];
+    let r = run("2 opposite archers", || Sim::new(TestGrid::flat(64), IRON, (0.5, 0.5), TWO).with_standing_archers());
     assert!(r.end == End::Won && r.arrow_hits == 0, "{r:?}");
 }
 

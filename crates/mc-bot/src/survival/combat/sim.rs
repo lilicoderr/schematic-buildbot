@@ -116,6 +116,14 @@ impl Sim {
         Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, flying: Vec::new(), next_arrow: 1000, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, has_bow: false, arrows: 0, trace: false, shield_total: 0, wear: Wear::default() }
     }
 
+    /// The archers stand where they are, as live skeletons do at their distance.
+    pub fn with_standing_archers(mut self) -> Sim {
+        for a in &mut self.mobs {
+            a.holds = true;
+        }
+        self
+    }
+
     /// Give the bot a bow and arrows.
     pub fn with_bow(mut self, arrows: i32) -> Sim {
         (self.has_bow, self.arrows) = (true, arrows);
