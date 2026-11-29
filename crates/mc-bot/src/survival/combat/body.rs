@@ -40,6 +40,9 @@ impl Body {
         self.vel = v;
         if v.y > 0.0 {
             self.on_ground = false;
+        } else if v.y == 0.0 && self.on_ground {
+            // a standing player's resting downward speed: the floor is still felt this tick
+            self.vel.y = -(GRAVITY * AIR_DRAG);
         }
     }
 
@@ -62,7 +65,10 @@ impl Body {
         if vy != 0.0 && !self.slide(grid, Vec3::new(0.0, vy, 0.0)) {
             if vy < 0.0 {
                 // come to rest on top of the block below
-                let floor = (self.feet.y + vy).floor() + 1.0;
+                // the highest block top swept through (a fast fall crosses several cells a tick)
+                let at = |y: f64| Vec3::new(self.feet.x, y, self.feet.z);
+                let top = (((self.feet.y + vy).floor() as i32 + 1)..=(self.feet.y.floor() as i32 + 1)).rev().map(f64::from).find(|&k| k <= self.feet.y && !hits(grid, at(k)) && hits(grid, at(k - 0.001)));
+                let floor = top.unwrap_or((self.feet.y + vy).floor() + 1.0);
                 self.feet.y = floor.min(self.feet.y);
                 self.on_ground = true;
             }

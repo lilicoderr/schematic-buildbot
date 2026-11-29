@@ -1,0 +1,131 @@
+//! Running the planners on a live bot (the `bridge_trial` example, and the hooks other modules
+//! call): one client tick per call, one move per tick.
+use super::bridge::{Bridge, Opts, Stop};
+use super::clutch::{Clutch, Dim, Kit};
+use super::knock::Recovery;
+use super::phys::Rig;
+use crate::survival::act::error::{fail, Result};
+use crate::survival::act::ids;
+use crate::survival::act::place::cursor;
+use crate::survival::combat::fighter::Fighter;
+use crate::survival::combat::kit::{self, FILLERS};
+use crate::survival::combat::world_grid::WorldGrid;
+use crate::world::{look_at, Vec3};
+
+#[derive(Debug, Default, Clone)]
+pub struct Report {
+    pub placed: i32,
+    pub ticks: u32,
+    pub fell_back: bool,
+    pub clutches: u32,
+    pub saves: u32,
+    pub done: bool,
+}
+
+pub fn block_in_kit(f: &Fighter) -> Option<&'static str> {
+    FILLERS.iter().copied().find(|n| f.hands.count_of(n) > 0)
+}
+
+/// One tick of acting on `act` for `f`: sneak state, the move (placement before or after it as
+/// planned) and the packets. The body is the bot's own physics, so nothing here ever hovers.
+fn apply(f: &mut Fighter, rig: &mut Rig, act: &super::bridge::Act, item: Option<&str>, bucket: Option<(&str, Vec3)>) -> Result<()> {
+    if act.sneak != rig.sneak {
+        rig.sneak = act.sneak;
+        f.hands.client.set_sneak(act.sneak)?;
+    }
+    if let Some((name, at)) = bucket {
+        // the bucket's ray is the look direction: turn, then a plain use-item
+        f.hands.equip(name)?;
+        let (yaw, pitch) = look_at(rig.eye(), at);
+        f.hands.client.yaw = yaw;
+        f.hands.client.pitch = pitch;
+        f.hands.client.send_pos_look(rig.body.on_ground)?;
+        f.hands.client.seq += 1;
+        let b = crate::survival::act::eat::use_item_packet(f.hands.client.seq, yaw, pitch);
+        f.hands.client.conn.send(ids::SB_USE_ITEM, b.as_slice())?;
+    }
+    if let Some(p) = act.aim {
+        let (yaw, pitch) = look_at(rig.eye(), p);
+        f.hands.client.yaw = yaw;
+        f.hands.client.pitch = pitch;
+    }
+    let send_place = |f: &mut Fighter| -> Result<()> {
+        if let (Some((support, face)), Some(i)) = (act.place, item) {
+            f.hands.equip(i)?;
+            let point = act.aim.unwrap_or(support.center());
+            f.hands.client.use_item_on(support, face, cursor(support, point))?;
+        }
+        Ok(())
+    };
+    if act.first {
+        send_place(f)?;
+    }
+    let grid = WorldGrid::new(f.hands.client.ver.tables, &f.hands.client.chunks, rig.body.feet);
+    let walk = if act.block { (act.walk.0 * 0.2, act.walk.1 * 0.2) } else { act.walk };
+    rig.step(&grid, walk, act.jump);
+    f.body = rig.body;
+    f.hands.client.feet = rig.body.feet;
+    f.hands.client.send_pos_look(rig.body.on_ground)?;
+    if !act.first {
+        send_place(f)?;
+    }
+    f.hands.tick()
+}
+
+/// Bridge `n` blocks in `dir` (an axis or a diagonal), recovering from blows. Never starts
+/// without the blocks, stops when they run out.
+pub fn bridge(f: &mut Fighter, dir: (i32, i32), n: i32, opts: Opts, up: bool, dim: Dim) -> Result<Report> {
+    f.sense();
+    let Some(item) = block_in_kit(f) else { return fail("no blocks to bridge with") };
+    let mut b = match Bridge::new(opts, dir, up, n, kit::blocks(&f.hands)) {
+        Ok(b) => b,
+        Err(e) => return fail(e),
+    };
+    let mut rec = Recovery { fell_from: f.body.feet.y, level: f.body.feet.y.round() as i32 - 1, ..Recovery::default() };
+    let mut rig = Rig { body: f.body, sneak: false };
+    let mut report = Report::default();
+    while b.stop() == Stop::Running && report.ticks < 20 * (n as u32 + 10) * 4 {
+        f.sense();
+        f.hands.alive()?;
+        rig.body = f.body;
+        let blocks = kit::blocks(&f.hands);
+        let grid = WorldGrid::new(f.hands.client.ver.tables, &f.hands.client.chunks, rig.body.feet);
+        let kit_now = Kit { blocks, water: f.hands.count_of("water_bucket") > 0, soft: false };
+        let mut bucket = None;
+        let act = match rec.step(&grid, &rig, dim, kit_now) {
+            Some((act, c)) => {
+                bucket = bucket_use(c);
+                act
+            }
+            None => b.step(&rig, &grid, blocks, !f.tracker.projectiles().is_empty()),
+        };
+        apply(f, &mut rig, &act, Some(item), bucket)?;
+        report.ticks += 1;
+        if blocks == 0 {
+            break;
+        }
+    }
+    Ok(Report { placed: b.placed, fell_back: b.fell_back, clutches: rec.clutches, saves: rec.saves, done: b.stop() == Stop::Done, ..report })
+}
+
+/// The hook other modules call when the bot was knocked off (or is falling): one tick of
+/// clutching. Returns whether something was done.
+pub fn clutch_tick(f: &mut Fighter, rec: &mut Recovery, dim: Dim) -> Result<bool> {
+    f.sense();
+    let mut rig = Rig { body: f.body, sneak: false };
+    let blocks = kit::blocks(&f.hands);
+    let grid = WorldGrid::new(f.hands.client.ver.tables, &f.hands.client.chunks, rig.body.feet);
+    let kit_now = Kit { blocks, water: f.hands.count_of("water_bucket") > 0, soft: false };
+    let Some((act, c)) = rec.step(&grid, &rig, dim, kit_now) else { return Ok(false) };
+    let item = block_in_kit(f);
+    apply(f, &mut rig, &act, item, bucket_use(c))?;
+    Ok(true)
+}
+
+fn bucket_use(c: Clutch) -> Option<(&'static str, Vec3)> {
+    match c {
+        Clutch::Water { aim, .. } => Some(("water_bucket", aim)),
+        Clutch::PickUp { at } => Some(("bucket", at.center())),
+        _ => None,
+    }
+}

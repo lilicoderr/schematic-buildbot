@@ -13,3 +13,4 @@ pub mod plan;
 pub mod run;
 pub mod stronghold;
 pub mod team;
+pub mod moves;
