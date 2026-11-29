@@ -199,5 +199,5 @@ fn gathering_cobblestone_costs_little_per_block() {
     assert_eq!(r.run(&want("cobblestone", 10)), Outcome::Done);
     let looks = r.body.looks.get();
     // before: one scan of the whole radius (216k looks) and two searches of 30k nodes per block
-    assert!(looks < 2_500_000, "{looks} looks for 10 blocks");
+    assert!(looks < 5_000_000, "{looks} looks for 10 blocks");
 }

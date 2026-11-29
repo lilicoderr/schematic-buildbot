@@ -34,9 +34,20 @@ pub fn targets(
     names: &[&str],
     banned: &HashSet<BlockPos>,
 ) -> Vec<BlockPos> {
+    targets_with(view, &|p| safe_to_dig(view, rules, p), from, names, banned)
+}
+
+/// [`targets`] with the dig rules given as a (cached) question.
+pub fn targets_with(
+    view: &View,
+    safe: &dyn Fn(BlockPos) -> bool,
+    from: Cell,
+    names: &[&str],
+    banned: &HashSet<BlockPos>,
+) -> Vec<BlockPos> {
     let mut out = Vec::new();
     for ring in RINGS {
-        out = scan(view, rules, from, names, banned, ring);
+        out = scan(view, safe, from, names, banned, ring);
         if out.len() >= ENOUGH {
             break;
         }
@@ -44,7 +55,7 @@ pub fn targets(
     out
 }
 
-fn scan(view: &View, rules: &Rules, from: Cell, names: &[&str], banned: &HashSet<BlockPos>, radius: i32) -> Vec<BlockPos> {
+fn scan(view: &View, safe: &dyn Fn(BlockPos) -> bool, from: Cell, names: &[&str], banned: &HashSet<BlockPos>, radius: i32) -> Vec<BlockPos> {
     let mut found: Vec<(i32, bool, BlockPos)> = Vec::new();
     for x in from.0 - radius..=from.0 + radius {
         for z in from.2 - radius..=from.2 + radius {
@@ -62,7 +73,7 @@ fn scan(view: &View, rules: &Rules, from: Cell, names: &[&str], banned: &HashSet
     }
     found.sort_by_key(|f| (f.0, f.2.x, f.2.y, f.2.z));
     // the dig rules look at many blocks: only until enough have passed
-    let allowed = |f: &&(i32, bool, BlockPos)| safe_to_dig(view, rules, f.2);
+    let allowed = |f: &&(i32, bool, BlockPos)| safe(f.2);
     let open: Vec<_> = found.iter().filter(|f| f.1).filter(allowed).take(KEEP).collect();
     // exposed stone near by (a cliff, a cave wall) is mined instead of digging down for it
     if open.first().is_some_and(|f| f.0 <= OPEN_NEAR) {
@@ -129,7 +140,7 @@ mod tests {
             looks.set(looks.get() + 1);
             flat(p)
         };
-        let found = targets(&view, &Rules::default(), (0, 64, 0), &["stone"], &HashSet::new());
+        let found = targets_with(&view, &|_| true, (0, 64, 0), &["stone"], &HashSet::new());
         assert!(!found.is_empty());
         // the whole radius is 81 x 81 x 33 = 216k cells; the near ring is 21 x 21 x 33 = 14.5k
         assert!(looks.get() < 40_000, "{} looks", looks.get());

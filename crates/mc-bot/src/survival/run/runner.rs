@@ -28,12 +28,32 @@ pub enum Outcome {
 impl<B: Body> Run<B> {
     pub fn run(&mut self, wanted: &BTreeMap<String, u32>) -> Outcome {
         self.woods = Woods::for_wanted(wanted);
-        match self.rounds(wanted) {
+        match self.sword_first(wanted).and_then(|()| self.rounds(wanted)) {
             Ok(outcome) => outcome,
             Err(e) => {
                 self.state.save();
                 Outcome::Interrupted(e.to_string())
             }
+        }
+    }
+
+    /// Mining happens only armed (see `care::may_descend_to`): when the plan digs for anything
+    /// and no sword is carried, a wooden one is made before the rest.
+    fn sword_first(&mut self, wanted: &BTreeMap<String, u32>) -> Res<()> {
+        use crate::survival::plan::Action;
+        if super::gear_pick::best_sword(&self.body.carried()).is_some() || wanted.keys().any(|k| k.ends_with("_sword")) {
+            return Ok(());
+        }
+        let digs = self.current_plan(wanted).tasks.iter().any(|t| {
+            matches!(&t.action, Action::Gather { blocks, .. } if blocks.iter().any(|b| super::explore::mining_level(b).is_some()))
+        });
+        if !digs {
+            return Ok(());
+        }
+        let sword = BTreeMap::from([("wooden_sword".to_string(), 1)]);
+        match self.rounds(&sword)? {
+            Outcome::Interrupted(why) => Err(Fail::Lost(why)),
+            _ => Ok(()),
         }
     }
 
