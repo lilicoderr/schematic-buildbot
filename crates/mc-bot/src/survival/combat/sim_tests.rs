@@ -266,10 +266,11 @@ fn three_zombies_two_spiders_two_skeletons() {
     pin("3 zombies + 2 spiders + 2 skeletons", MIXED_RING, 16.0);
 }
 
-    let r = run("siege 3 skeletons bow", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40));
+n/// The fight that still died: wounded, archers at 14.5 east and 10.5 west.
+#[test]
 fn wounded_between_archers_trace() {
     let r = survived("wounded trace", || {
-        let mut s = Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, 14.5, 0.5), (SKELETON, -10.5, 0.5)]);
+        let s = Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, 14.5, 0.5), (SKELETON, -10.5, 0.5)]);
         s
     });
     assert_eq!(r.end, End::Won, "{r:?}");
@@ -317,10 +318,7 @@ fn husks_and_silverfish_are_fought_like_melee_mobs() {
 #[test]
 fn three_skeletons_around_a_shelter() {
     const MOBS: &[(i32, f64, f64)] = &[(SKELETON, 9.5, 0.5), (SKELETON, -8.5, 3.5), (SKELETON, 0.5, -9.5)];
-    let r = run("siege 3 skeletons bow", || {
-        let s = Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40);
-        s
-    });
+    let r = run("siege 3 skeletons bow", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40));
     assert!(r.end == End::Won, "{r:?}");
     let r = run("siege 3 skeletons sword", || Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS));
     assert!(r.end == End::Won, "{r:?}");
