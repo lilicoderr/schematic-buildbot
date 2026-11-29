@@ -4,6 +4,7 @@
 use super::body::{Body, BLOCKING_STEP};
 use super::deadend::is_dead_end;
 use super::field::standable;
+use super::gear::sweep_safe;
 use super::grid::{Grid, Kind, TestGrid};
 use super::mobs::Hostile;
 use super::sight::{eye, eye_distance, hit_point, ray_entry, REACH};
