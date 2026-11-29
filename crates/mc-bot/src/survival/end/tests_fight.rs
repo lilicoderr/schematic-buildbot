@@ -74,10 +74,10 @@ fn zz_trace() {
     let mut sim = Sim::new();
     let mut fight = Fight::new(Exit::Stay);
     let mut log = String::new();
-    for t in 0..3000 {
+    for t in 0..6000 {
         let charged = sim.swing_cooldown == 0;
         let act: EndAct = sim.observe_with(|o| fight.step(o, charged));
-        if t % 100 == 0 || t < 5 {
+        if t % 50 == 0 {
             log += &format!("{t}: {:?} feet {:.1},{:.1},{:.1} blocks {} cr {}\n", act, sim.feet.x, sim.feet.y, sim.feet.z, sim.blocks, sim.crystals.len());
         }
         sim.apply(&act);

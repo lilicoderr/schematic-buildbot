@@ -277,8 +277,8 @@ impl Sim {
             self.on_ground = false;
         }
         if !self.on_ground {
-            self.vel_y = (self.vel_y - 0.08) * 0.98;
             self.feet.y += self.vel_y;
+            self.vel_y = (self.vel_y - 0.08) * 0.98;
             if self.vel_y < 0.0 && below(self, self.feet.y) {
                 self.feet.y = self.feet.y.floor() + 1.0;
                 self.vel_y = 0.0;
