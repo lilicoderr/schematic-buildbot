@@ -1,0 +1,92 @@
+//! The Ender Dragon fight (1.21.1): crystals, dragon, breath, endermen and the void. Pure
+//! decision logic over a [`Grid`]; the executor turns an [`EndAct`] into packets.
+//! Rules behind the constants: docs/RE/end.md. **Not live-tested.**
+
+pub mod breath;
+pub mod cage;
+pub mod crystals;
+pub mod dragon;
+pub mod endermen;
+pub mod fight;
+pub mod sim_end;
+pub mod void;
+
+#[cfg(test)]
+mod tests_end;
+#[cfg(test)]
+mod tests_fight;
+
+use crate::world::{BlockPos, Vec3};
+
+/// An end crystal as tracked from entity packets (`pos` is the entity position, the crystal's
+/// centre; it floats one block above its bedrock base).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Crystal {
+    pub id: i32,
+    pub pos: Vec3,
+    /// Surrounded by iron bars (the two caged pillars).
+    pub caged: bool,
+}
+
+/// The dragon as seen: body centre, velocity per tick and the head part's centre.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DragonSeen {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub head: Vec3,
+}
+
+/// A lingering dragon-breath cloud (area_effect_cloud entity).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cloud {
+    pub pos: Vec3,
+    pub radius: f64,
+}
+
+/// What the executor does this tick.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EndAct {
+    /// Aim with the bow; keep drawing or release.
+    Shoot { yaw: f32, pitch: f32, release: bool },
+    /// Walk toward `to` (block centre), looking where it goes.
+    Walk { to: Vec3 },
+    /// Jump and put a block at `place` (pillaring up beside a tower).
+    Rise { place: BlockPos },
+    /// Place a block at `at` (void guard, enderman or breath cover).
+    Place { at: BlockPos },
+    /// Dig the block `at` (iron bars).
+    Break { at: BlockPos },
+    /// Swing at the point `aim`.
+    Strike { aim: Vec3, critical: bool },
+    /// Look at `face` and stand (never at an enderman's face).
+    Hold { face: Vec3 },
+    /// Raise the shield toward `face`.
+    Shield { face: Vec3 },
+    /// Jump (to come down on the target for a critical hit).
+    Jump,
+    /// Nothing to do.
+    Idle,
+}
+
+/// Everything one decision sees.
+pub struct Obs<'a> {
+    pub grid: &'a dyn crate::survival::combat::grid::Grid,
+    pub feet: Vec3,
+    pub health: f32,
+    /// Placeable blocks in the inventory.
+    pub blocks: i32,
+    pub arrows: i32,
+    pub has_bow: bool,
+    /// Ticks the bow has been drawn (0: not drawing).
+    pub drawn: i32,
+    pub crystals: &'a [Crystal],
+    pub dragon: Option<DragonSeen>,
+    /// Enderman feet positions.
+    pub enders: &'a [Vec3],
+    pub clouds: &'a [Cloud],
+    pub projectiles: &'a [crate::survival::combat::projectile::Projectile],
+    pub vel_y: f64,
+    pub on_ground: bool,
+    /// A carved pumpkin is on the head.
+    pub helmet: bool,
+}

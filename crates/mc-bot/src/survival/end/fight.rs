@@ -1,0 +1,85 @@
+//! The whole fight as one decision per tick: safety first (void, breath, fireballs), then the
+//! crystals, then the dragon, then the exit.
+
+use super::cage::CageJob;
+use super::crystals::{shoot_open, Spike};
+use super::dragon::{self, Phase};
+use super::{breath, endermen, void, EndAct, Obs};
+use crate::world::Vec3;
+
+/// What to do once the dragon is dead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Portal,
+    Stay,
+}
+
+pub struct Fight {
+    pub exit: Exit,
+    cage: Option<CageJob>,
+}
+
+impl Fight {
+    pub fn new(exit: Exit) -> Fight {
+        Fight { exit, cage: None }
+    }
+
+    /// Open crystals first (nearest to the bot), then caged ones.
+    fn crystals(&mut self, o: &Obs) -> Option<EndAct> {
+        if let Some(job) = self.cage.as_mut().filter(|j| !j.done(o)) {
+            return Some(job.step(o));
+        }
+        self.cage = None;
+        if let Some(c) = o.crystals.iter().filter(|c| !c.caged).min_by(|a, b| o.feet.dist(a.pos).total_cmp(&o.feet.dist(b.pos))) {
+            return Some(shoot_open(o, c));
+        }
+        let c = o.crystals.iter().find(|c| c.caged)?;
+        let spike = Spike::of(c.pos)?;
+        let mut job = CageJob::new(spike);
+        let act = job.step(o);
+        self.cage = Some(job);
+        Some(act)
+    }
+
+    pub fn step(&mut self, o: &Obs, charged: bool) -> EndAct {
+        // 1. never stand where a stumble ends in the void (towers and pillar tops excepted)
+        let towering = self.cage.is_some();
+        if !towering && !void::safe_stand(o.grid, o.feet, void::EDGE_MARGIN) {
+            if let Some(g) = void::guard_block(o.grid, o.feet) {
+                return g;
+            }
+        }
+        // 2. breath clouds and fireballs
+        if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
+            return a;
+        }
+        if let Some(a) = breath::shield_fireball(o.feet, o.projectiles) {
+            return a;
+        }
+        // 3. crystals, then the dragon
+        let act = if let Some(a) = self.crystals(o) {
+            a
+        } else if let Some(d) = o.dragon {
+            match dragon::phase(&d, o.feet) {
+                Phase::Perched => dragon::strike(o, &d, charged),
+                Phase::Charging => EndAct::Shield { face: d.pos },
+                _ => dragon::shoot_flying(o, &d),
+            }
+        } else if self.exit == Exit::Portal {
+            EndAct::Walk { to: Vec3::new(dragon::FOUNTAIN.0, o.feet.y, dragon::FOUNTAIN.1) }
+        } else {
+            EndAct::Idle
+        };
+        look_guard(o, act)
+    }
+}
+
+/// A shot or a hold that would stare at an enderman is replaced by looking at the floor.
+fn look_guard(o: &Obs, act: EndAct) -> EndAct {
+    if let EndAct::Shoot { yaw, pitch, .. } = act {
+        if endermen::any_stare(o.grid, o.feet, yaw, pitch, o.enders, o.helmet) {
+            return EndAct::Hold { face: Vec3::new(o.feet.x, o.feet.y - 1.0, o.feet.z) };
+        }
+    }
+    act
+}

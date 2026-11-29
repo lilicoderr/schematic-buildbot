@@ -1,0 +1,61 @@
+//! End to end on the simulator: crystals (open and caged) and the dragon, with no void death.
+
+use super::fight::{Exit, Fight};
+use super::sim_end::Sim;
+use super::EndAct;
+use crate::world::Vec3;
+
+const MINUTE: i32 = 1200;
+
+/// Run the fight; returns the tick the loop stopped at.
+fn run(sim: &mut Sim, fight: &mut Fight, max: i32, stop: impl Fn(&Sim) -> bool) -> i32 {
+    for _ in 0..max {
+        if stop(sim) {
+            break;
+        }
+        let charged = sim.swing_cooldown == 0;
+        let act: EndAct = sim.observe_with(|o| fight.step(o, charged));
+        sim.apply(&act);
+        sim.advance();
+    }
+    sim.tick
+}
+
+#[test]
+fn every_open_crystal_falls_to_the_bow() {
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Stay);
+    run(&mut sim, &mut fight, 12 * MINUTE, |s| s.crystals.iter().all(|c| c.caged));
+    let open = sim.crystals.iter().filter(|c| !c.caged).count();
+    assert_eq!(open, 0, "open crystals left; tick {}", sim.tick);
+    assert_eq!(sim.void_deaths, 0);
+}
+
+#[test]
+fn the_caged_crystals_fall_to_towers_and_a_hole_without_the_void() {
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Stay);
+    run(&mut sim, &mut fight, 25 * MINUTE, |s| s.crystals.is_empty());
+    assert!(sim.crystals.is_empty(), "left: {:?}; tick {}", sim.crystals.iter().map(|c| c.id).collect::<Vec<_>>(), sim.tick);
+    assert_eq!(sim.void_deaths, 0);
+}
+
+#[test]
+fn endermen_are_never_stared_at() {
+    let mut sim = Sim::new();
+    sim.enders = vec![Vec3::new(10.5, 64.0, 20.5), Vec3::new(-15.5, 64.0, 25.5), Vec3::new(30.5, 64.0, -5.5)];
+    let mut fight = Fight::new(Exit::Stay);
+    run(&mut sim, &mut fight, 25 * MINUTE, |s| s.crystals.is_empty());
+    assert_eq!(sim.angered, 0);
+}
+
+#[test]
+fn the_dragon_dies_to_sword_and_bow_without_a_void_death() {
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Stay);
+    let end = run(&mut sim, &mut fight, 60 * MINUTE, |s| s.dragon_dead);
+    assert!(sim.dragon_dead, "dragon hp {} at tick {end}", sim.dragon_hp);
+    assert_eq!(sim.void_deaths, 0);
+    assert!(end < 45 * MINUTE, "too slow: {end}");
+    assert!(sim.deaths <= 1, "deaths {}", sim.deaths);
+}
