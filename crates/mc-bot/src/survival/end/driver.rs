@@ -1,6 +1,7 @@
 //! The executor loop: one [`Fight`] decision per game tick over a body that can see the End and
 //! act at tick level. `survival::dragon::kill_dragon` runs it on bodies that offer one.
 
+use super::bedstrike::BedStrike;
 use super::fight::{Exit, Fight};
 use super::{Cloud, Crystal, DragonSeen, EndAct, Obs};
 use crate::survival::combat::grid::Grid;
@@ -33,6 +34,8 @@ pub struct Snap {
     pub charged: bool,
     /// The dragon fight is over (dragon dead and the exit portal active).
     pub dragon_dead: bool,
+    /// Beds in the pack (any colour).
+    pub beds: i32,
 }
 
 /// A body with tick-level control in the End.
@@ -50,7 +53,14 @@ pub const MAX_TICKS: u32 = 72_000;
 
 /// Run the fight until the dragon is dead, the bot dies or the time is up.
 pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
+    drive_with(body, exit, max_ticks, false)
+}
+
+/// [`drive`], with the bed strike on the perched dragon when `bed_strike` (it falls back to the
+/// sword and the bow whenever its safety rules say so).
+pub fn drive_with(body: &mut dyn EndBody, exit: Exit, max_ticks: u32, bed_strike: bool) -> Outcome {
     let mut fight = Fight::new(exit);
+    let mut bed = bed_strike.then(BedStrike::default);
     for _ in 0..max_ticks {
         let s = body.snap();
         if s.dragon_dead && (exit == Exit::Stay || s.exited) {
@@ -77,7 +87,7 @@ pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
                 phase: s.phase,
                 portal: s.portal,
             };
-            fight.step(&o, s.charged)
+            bed.as_mut().and_then(|b| b.step(&o, s.beds)).unwrap_or_else(|| fight.step(&o, s.charged))
         };
         let res = body.act(&act).and_then(|()| body.tick());
         match res {

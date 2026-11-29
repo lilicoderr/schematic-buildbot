@@ -8,9 +8,9 @@
 pub const BEDS: u32 = 5;
 /// Never start or continue a strike below this health (explosion worst case through a gap is 12).
 pub const MIN_HEALTH: f32 = 14.0;
-/// Blocks between the bot and the bed (the blast reaches 10 along open lines; cover plus this
-/// distance leaves nothing to the 5-damage radius).
-pub const MIN_BEHIND: f64 = 6.0;
+/// Blocks between the bot and the bed: the click reaches 4.5, so this is the farthest that can be
+/// had; the wall between them (`MIN_COVER`) is what takes the blast away.
+pub const MIN_BEHIND: f64 = 3.5;
 /// Cover thickness in blocks (full cubes) on the line between bed and bot.
 pub const MIN_COVER: u32 = 1;
 
@@ -47,7 +47,7 @@ pub fn decide(s: &Situation) -> Strike {
         return Strike::Abort("no beds left");
     }
     if s.distance < MIN_BEHIND || s.cover < MIN_COVER {
-        return Strike::Hold("not behind cover at 6 blocks");
+        return Strike::Hold("not behind cover at 3.5 blocks or more");
     }
     if s.crystal_near_bed {
         return Strike::Hold("a crystal would join the blast");

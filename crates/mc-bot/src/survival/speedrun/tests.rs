@@ -73,12 +73,12 @@ fn the_nether_leg_pays_only_on_long_trips() {
 
 #[test]
 fn the_bed_strike_obeys_its_safety_rules() {
-    let ok = Situation { health: 20.0, beds: 3, distance: 7.0, cover: 1, dragon_perched: true, in_end: true, crystal_near_bed: false };
+    let ok = Situation { health: 20.0, beds: 3, distance: 4.2, cover: 1, dragon_perched: true, in_end: true, crystal_near_bed: false };
     assert_eq!(decide(&ok), Strike::Go);
     assert!(matches!(decide(&Situation { health: 13.9, ..ok }), Strike::Abort(_)));
     assert!(matches!(decide(&Situation { in_end: false, ..ok }), Strike::Abort(_)));
     assert!(matches!(decide(&Situation { beds: 0, ..ok }), Strike::Abort(_)));
-    assert!(matches!(decide(&Situation { distance: 5.9, ..ok }), Strike::Hold(_)));
+    assert!(matches!(decide(&Situation { distance: 3.4, ..ok }), Strike::Hold(_)));
     assert!(matches!(decide(&Situation { cover: 0, ..ok }), Strike::Hold(_)));
     assert!(matches!(decide(&Situation { dragon_perched: false, ..ok }), Strike::Hold(_)));
     assert!(matches!(decide(&Situation { crystal_near_bed: true, ..ok }), Strike::Hold(_)));

@@ -182,3 +182,17 @@ fn bucket_use(c: Clutch) -> Option<(&'static str, Vec3)> {
         _ => None,
     }
 }
+
+/// No ground path to `goal`: bridge the gap in line with it (Max mode, shield when ghasts or
+/// skeletons are about) if the blocks of the kit last. Err says why not.
+pub fn cross_gap(f: &mut Fighter, goal: Vec3, ground_path: bool, threats: bool, dim: Dim) -> Result<Report> {
+    f.sense();
+    let plan = {
+        let grid = WorldGrid::new(f.hands.client.ver.tables, &f.hands.client.chunks, f.body.feet);
+        super::gap::plan(&grid, f.body.feet, goal, ground_path, threats, kit::blocks(&f.hands))
+    };
+    match plan {
+        Ok(c) => bridge(f, c.dir, c.n, c.opts, false, dim),
+        Err(why) => fail(why),
+    }
+}
