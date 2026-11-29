@@ -66,71 +66,68 @@ pub fn jump_ticks(from: Vec3, to: Vec3, stride: f64) -> Vec<Vec3> {
     out
 }
 
-/// Most horizontal blocks one move packet may carry: sprint 0.28 plus a creeper blast and slack.
-/// Vanilla rejects more than 10 blocks per server tick (docs/RE/movement.md section 2, step 6).
-pub const MAX_HORIZ: f64 = 2.0;
-/// Most blocks up in one packet (a jump starts at 0.42).
-pub const MAX_UP: f64 = 1.0;
-/// Most blocks down in one packet (terminal fall speed is 3.92 per tick).
-pub const MAX_DOWN: f64 = 3.92;
 /// A client tick. At most one move packet goes out per tick.
 pub const TICK_MS: u64 = 50;
 
 /// What the guard decided about one move.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Admit {
-    /// Send this position now (possibly shortened to the per-tick limit).
+    /// Send this position now.
     Send(Vec3),
     /// A move went out less than a tick ago: wait this many ms, then ask again.
     Wait(u64),
-    /// Over the limit: nothing is sent; go on from this position (the last one sent).
-    Refuse(Vec3),
+    /// The bot is dead (or waiting for the respawn position): send nothing.
+    Dead,
 }
 
 /// Debug counters of the guard.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MoveStats {
     pub sent: u64,
-    /// Moves over the per-tick displacement limit that were not sent (each one is a bug upstream).
-    pub refused: u64,
     /// Moves delayed to keep to one per tick.
     pub deferred: u64,
+    /// Moves not sent because the bot was dead. The server measures a move from where the dead
+    /// player lies, so anything sent after a respawn from a stale spot is a huge jump.
+    pub while_dead: u64,
 }
 
-/// The single choke point for position packets: one per tick, bounded displacement.
+/// The single choke point for position packets: one per tick, none while dead.
 #[derive(Debug, Default)]
 pub struct MoveGuard {
-    last: Option<(Vec3, u64)>,
+    last_ms: Option<u64>,
+    dead: bool,
     pub stats: MoveStats,
 }
 
 impl MoveGuard {
-    /// The server set our position (teleport): later moves are measured from there.
-    pub fn reset(&mut self, at: Vec3) {
-        // no move sent yet from here: the next one (the resync) may go at once
-        self.last = Some((at, u64::MAX));
+    /// The bot died: no move goes out until the server has placed it again ([`Self::teleported`]).
+    pub fn died(&mut self) {
+        self.dead = true;
+    }
+
+    pub fn is_dead(&self) -> bool {
+        self.dead
+    }
+
+    /// The server set our position and we confirmed: alive again, and the resync may go at once.
+    pub fn teleported(&mut self) {
+        self.dead = false;
+        self.last_ms = None;
     }
 
     pub fn admit(&mut self, to: Vec3, now_ms: u64) -> Admit {
-        let Some((from, at)) = self.last else {
-            self.last = Some((to, now_ms));
-            self.stats.sent += 1;
-            return Admit::Send(to);
-        };
-        let age = if at == u64::MAX { TICK_MS } else { now_ms.saturating_sub(at) };
-        if age < TICK_MS {
-            self.stats.deferred += 1;
-            return Admit::Wait(TICK_MS - age);
+        if self.dead {
+            self.stats.while_dead += 1;
+            return Admit::Dead;
         }
-        let (dx, dz) = (to.x - from.x, to.z - from.z);
-        let dy = to.y - from.y;
-        if dx.hypot(dz) > MAX_HORIZ || dy > MAX_UP || dy < -MAX_DOWN {
-            // never send it (a silent cut would desync client and server): the caller goes on
-            // from `from` and plans again
-            self.stats.refused += 1;
-            return Admit::Refuse(from);
+        if let Some(at) = self.last_ms {
+            let age = now_ms.saturating_sub(at);
+            if age < TICK_MS {
+                self.stats.deferred += 1;
+                return Admit::Wait(TICK_MS - age);
+            }
         }
-        self.last = Some((to, now_ms));
+        self.last_ms = Some(now_ms);
         self.stats.sent += 1;
         Admit::Send(to)
     }
@@ -214,9 +211,8 @@ mod tests {
     }
 
     /// Feed wanted positions at the given times through the guard, waiting as the caller would.
-    fn replay(wants: &[(u64, Vec3)], start: Vec3) -> (Vec<(u64, Vec3)>, MoveGuard) {
+    fn replay(wants: &[(u64, Vec3)], _start: Vec3) -> (Vec<(u64, Vec3)>, MoveGuard) {
         let mut g = MoveGuard::default();
-        g.reset(start);
         let mut out: Vec<(u64, Vec3)> = Vec::new();
         let mut clock = 0;
         for &(t, want) in wants {
@@ -228,7 +224,7 @@ mod tests {
                         break;
                     }
                     Admit::Wait(ms) => clock += ms,
-                    Admit::Refuse(_) => break,
+                    Admit::Dead => break,
                 }
             }
         }
@@ -277,27 +273,34 @@ mod tests {
         }
         // knockback 0.8 plus sprint
         wants.push((t, Vec3::new(1.4 + 1.08, 67.0, 0.0)));
-        let (sent, g) = replay(&wants, start);
+        let (sent, _) = replay(&wants, start);
         assert_once_per_tick(&sent);
         assert_eq!(vanilla_violations(&sent, start), 0);
-        assert_eq!(g.stats.refused, 0, "legal moves are never cut");
     }
 
     #[test]
-    fn a_stale_position_after_a_teleport_is_refused_not_sent() {
-        let start = p(100.0, 100.0);
-        let (sent, g) = replay(
-            &[
-                (50, p(0.0, 0.0)),
-                (100, p(0.0, 0.0)),
-                (150, p(100.5, 100.0)),
-            ],
-            start,
+    fn nothing_is_sent_from_death_until_the_respawn_position_is_confirmed() {
+        let mut g = MoveGuard::default();
+        assert!(matches!(g.admit(p(5.0, 5.0), 0), Admit::Send(_)));
+        g.died();
+        // the loops keep running from the spot of death for seconds
+        for t in (50..3000).step_by(50) {
+            assert_eq!(g.admit(p(5.0, 5.0), t), Admit::Dead);
+        }
+        assert_eq!(g.stats.while_dead, 59);
+        // the server placed the bot at spawn 280 blocks away and the teleport was confirmed
+        g.teleported();
+        assert_eq!(
+            g.admit(p(-274.0, 0.0), 3000),
+            Admit::Send(p(-274.0, 0.0)),
+            "the resync goes at once"
         );
-        assert_eq!(g.stats.refused, 2);
-        assert_eq!(sent.len(), 1, "only the legal step went out: {sent:?}");
-        assert_eq!(vanilla_violations(&sent, start), 0);
+        assert!(
+            matches!(g.admit(p(-274.0, 0.0), 3010), Admit::Wait(_)),
+            "then one per tick"
+        );
     }
+
     #[test]
     fn sprint_is_within_vanilla_sprint_speed() {
         let per_second = SPRINT_STEP * 20.0;

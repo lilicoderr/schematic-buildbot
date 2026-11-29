@@ -5,11 +5,9 @@ use crate::nav::{cell_feet, Cell};
 use crate::survival::act::error::{fail, Result};
 use crate::survival::act::Hands;
 use crate::world::{BlockPos, Face};
-use mc_proto::buf::PacketBuf;
 use std::time::Duration;
 
 /// Serverbound client_command in 1.21.1; value 0 asks to respawn.
-const SB_CLIENT_COMMAND: i32 = 0x09;
 /// How far past the middle of its block the bot leans out to see the side it builds against
 /// (the 0.6 wide body still rests on the block up to 0.8).
 const LEAN: f64 = 0.74;
@@ -105,7 +103,8 @@ impl Hands {
     }
 
     pub(crate) fn come_back(&mut self) -> Result<()> {
-        // death shows as a kick reason in the connection layer
+        // the death shows as a kick reason in the connection layer; nothing moves until the
+        // server has placed the bot again
         self.client.kicked = None;
         self.idle(Duration::from_millis(1500))?;
         self.client.kicked = None;
@@ -115,12 +114,8 @@ impl Hands {
         self.inv.carried = None;
         self.vitals.health = 20.0;
         self.vitals.food = 20;
-        let teleports = self.client.teleports;
-        let mut request = PacketBuf::new();
-        request.write_varint(0);
-        self.client.conn.send(SB_CLIENT_COMMAND, request.as_slice())?;
-        if !self.wait(Duration::from_secs(15), |h| h.client.teleports > teleports)? {
-            return fail("the server sent no position after the respawn request");
+        if !self.client.respawn(3, Duration::from_secs(8))? {
+            return fail("the server sent no position after three respawn requests");
         }
         self.idle(Duration::from_secs(4))?;
         self.client.land()?;
