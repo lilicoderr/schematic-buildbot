@@ -24,6 +24,12 @@ pub struct Hands {
     pub vitals: Vitals,
     /// The container the server just opened: (window id, menu type).
     pub(super) opened: Option<(i32, i32)>,
+    /// Blocks this bot placed itself; gathering never takes them back.
+    pub placed: std::collections::HashSet<BlockPos>,
+    /// Cells the caller wants left alone (somebody's build): never gathered.
+    pub protected: std::collections::HashSet<BlockPos>,
+    /// How long [`Hands::smelt`] waits per item before it gives up and takes everything back.
+    pub smelt_limit: Duration,
     /// Items the bot picked up, as (item id, count) in order.
     pub picked_up: Vec<(i32, i32)>,
     /// Packet ids copied into `watched` for another layer (combat); they must also be tapped.
@@ -56,7 +62,7 @@ impl Hands {
 
     pub fn new(client: PlayClient) -> Self {
         let vitals = Vitals { health: 20.0, food: 20, saturation: 5.0 };
-        Hands { client, inv: Inventory::default(), drops: Drops::default(), vitals, opened: None, picked_up: Vec::new(), watch: &[], watched: Default::default() }
+        Hands { client, inv: Inventory::default(), drops: Drops::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default() }
     }
 
     /// Apply the tapped packets to the survival state.

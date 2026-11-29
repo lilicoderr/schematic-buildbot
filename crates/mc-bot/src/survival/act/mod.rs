@@ -18,6 +18,7 @@ pub mod ids;
 pub mod inventory;
 pub mod pickup;
 pub mod place;
+pub mod safety;
 pub mod session;
 pub mod slot;
 pub mod smelt;

@@ -32,6 +32,8 @@ pub const TAPPED: &[i32] = &[
 ];
 
 /// Menu registry ids of the screens we can drive.
+pub const MENU_CHEST_SINGLE: i32 = 2;
+pub const MENU_CHEST_DOUBLE: i32 = 5;
 pub const MENU_CRAFTING: i32 = 12;
 pub const MENU_FURNACE: i32 = 14;
 

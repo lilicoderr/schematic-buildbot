@@ -82,6 +82,11 @@ impl Hands {
             return fail(format!("the grid offers {got:?} instead of {output}"));
         }
         self.click(0, Click::Shift)?;
+        // a grid that still holds ingredients means the results did not all fit
+        if self.inv.window().slots[1..=width * width].iter().any(Option::is_some) {
+            let made = self.inv.count(out_id) - before;
+            return fail(format!("the inventory is full: only {made} {output} fitted"));
+        }
         Ok(self.inv.count(out_id) - before)
     }
 

@@ -23,6 +23,8 @@ mod run_cmd;
 mod survival_cmd;
 #[path = "build_bot/survival_run_cmd.rs"]
 mod survival_run_cmd;
+#[path = "build_bot/survival_build_cmd.rs"]
+mod survival_build_cmd;
 #[path = "build_bot/undo_cmd.rs"]
 mod undo_cmd;
 #[path = "build_bot/seed_args.rs"]
@@ -77,6 +79,7 @@ ONE COMMAND (download, plan, check the server, build, verify; run again to resum
   build-bot slice <file> -o <plan> | simulate <plan> <file> | run <plan> [host:port]
   build-bot survival-plan <file or URL> [--have inventory.txt]  what to gather and craft (offline)
   build-bot survival <file or URL> <host:port>  gather the materials in survival (see --help)
+  build-bot survival-build <file or URL> <host:port> [--chest x,y,z] | --dry-run  build in survival (1.21.1)
   build-bot seed <seed> [--from x,z]            nearest biomes/structures (seed --help)
 
 WEB PAGE on this computer (drop a schematic, 3D preview, build, stop):
@@ -112,6 +115,7 @@ build-bot — 설계도를 Minecraft 오프라인 서버에 건축
   build-bot slice <파일> -o <계획> | simulate <계획> <파일> | run <계획> [host:port]
   build-bot survival-plan <파일 또는 URL> [--have 보유목록.txt]  채집·제작 계획 (오프라인)
   build-bot survival <파일 또는 URL> <host:port>  서바이벌에서 재료 모으기 (--help 참고)
+  build-bot survival-build <파일 또는 URL> <호스트:포트> [--chest x,y,z] | --dry-run  서바이벌 건축 (1.21.1)
   build-bot seed <시드> [--from x,z]           가까운 군계·구조물 찾기 (seed --help)
 
 이 컴퓨터의 웹 화면 (설계도 끌어다 놓기, 3D 미리보기, 건축, 중지):
@@ -210,6 +214,7 @@ fn main() {
             "materials" => return plan_cmds::materials_cmd(rest),
             "survival-plan" => return survival_cmd::survival_plan_cmd(rest),
             "survival" => return survival_run_cmd::survival_cmd(rest),
+            "survival-build" => return survival_build_cmd::survival_build_cmd(rest),
             "seed" => return seed_cmd::seed_cmd(rest),
             _ => {}
         }

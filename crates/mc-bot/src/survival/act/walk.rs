@@ -48,7 +48,12 @@ impl Hands {
 
     /// A face of `target` that is in reach and in sight from `feet`.
     pub fn sight_from(&self, feet: Vec3, target: BlockPos) -> Option<(Face, Vec3)> {
-        if eye_to_box(feet, target) > SURVIVAL_REACH {
+        self.sight_within(feet, target, SURVIVAL_REACH)
+    }
+
+    /// [`Hands::sight_from`] with another reach.
+    pub fn sight_within(&self, feet: Vec3, target: BlockPos, reach: f64) -> Option<(Face, Vec3)> {
+        if eye_to_box(feet, target) > reach {
             return None;
         }
         terrain::visible_face(&|p| self.is_solid(p), eye_of(feet), target)
