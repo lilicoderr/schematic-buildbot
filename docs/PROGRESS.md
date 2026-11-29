@@ -336,3 +336,50 @@ Live (vanilla 1.21.1, small factory): `build` from a local http URL, survival de
 stair-tower (51/51, bot check). Online mode, unsupported version, cannot connect, refused login: mock tests only
 (`tests/build_preflight.rs`). Logs: `scratchpad/buildlive/`. Test server stopped via RCON.
 Open: Actions warn that the Node 20 actions (checkout / upload / download-artifact v4) are deprecated.
+
+
+## Update 2026-11-29: combat review, simulated crowds, live arena trials
+
+Branch `feat/combat` (`survival/combat/`). Fixed after review, simulation and live runs: stopping short inside the goal
+cell (never striking), endless ducking in and out of archer cover, a far creeper hiding the zombies already on the bot,
+the creeper wall rule judged from the crowd's centre, an aim ray that could exceed 3.0, a reused entity id keeping its
+old kind, standing still while a ring closed (a live death with stone gear), and hits spread over a crowd (now the most
+wounded mob of the same kind in reach goes first). CI jobs have `timeout-minutes`.
+
+Bounds: block searches are capped (`field.rs` flood, `deadend.rs` node cap, candidate `take`s), sight sampling stops at
+64 blocks, the live fight has a clock and a turn count. `sim_tests.rs` fails above 2,000,000 block lookups in one
+decision (5,000,000 aborts it) and has a per-fight watchdog.
+
+Simulation (`sim.rs`, `sim_mobs.rs`, `sim_tests.rs`): 3 and 5 zombies, 2 skeletons (open, pillar), 2 creepers, mixed,
+4 sides, 8 around, closed alley. Checked each tick: charge, reach, sight, walking speed, no hazard or water, no height
+gain beyond a jump, no chosen route into a dead end. **Simulation is not live proof**: the mobs are simplified.
+
+Live: vanilla 1.21.1, normal difficulty, midnight, RCON-summoned mobs, flat arenas with stone walls, below-normal
+priority on a busy PC. Stone = sword, axe, shield; iron adds full armour. Both had food and 32 cobblestone; each trial
+starts with instant health and saturation, so the final health shows fast regeneration (read `taken` too).
+
+| when (code) | trials | result |
+|---|---|---|
+| first fixes: zombie, skeleton, creeper, spider 1v1; 3 and 5 zombies; 2 skeletons; 2 creepers; mixed; 4 around; corridor (stone corridor cut off) | 21 | 20 won; stone died with 4 around |
+| ring fix: 4 around ×3, corridor ×3, 6 around ×1 (all stone) | 7 | 7 won |
+| ring fix: 5 zombies, 2 skeletons, 2 creepers, mixed, 6 around, both tiers | 10 | 9 won; 1 void (test server froze 16 s) |
+| ring fix, no lag: 5 zombies stone | 3 | 2 won, 1 died |
+| focus fire: 5 zombies ×5, mixed ×2, 6 around ×2, 3 zombies ×1 (all stone) | 10 | 10 won |
+
+The planks "player build" in the field arena lost no block. The one dead-end entry per corridor run is the start cell
+(inside the closed alley; the bot walks out first). Usual slowest decision 2 to 53 ms; outliers up to 619 ms came with
+CPU starvation (the test server itself logged "Can't keep up" up to 20 s in the first session). Focus-fire code ran
+only stone trials: iron, 1v1s, skeletons, creepers and corridor were not rerun after it.
+
+**Not verified live:** lava, water, cliffs, dark caves, walling in (never triggered), blocked-route recomputation on its
+own, breaking sight from several archers behind cover, players or other bystanders near a fight, hard difficulty.
+
+Steps to repeat (only when the owner's server is empty): in an empty folder put the official 1.21.1 `server.jar`,
+accept the EULA, set `server-ip=127.0.0.1`, `server-port=25569`, RCON on 25579 with a throwaway password,
+`online-mode=false`, `level-type=minecraft:flat`, `difficulty=normal`; start with `-Xmx1G` at below-normal priority.
+`cargo build -p mc-bot --example combat_trial`, run it with `127.0.0.1:25569 name --trace`; per trial send over RCON:
+kill old entities, build the arena with `/fill`, `/clear`, teleport, instant health, saturation, `/give` the gear, type
+`equip`, `/summon` the mobs about 11 blocks off, type `fight 75`; after a death type `recover`. Set `doMobSpawning`,
+`doDaylightCycle` to false and `time set midnight`. Still to build: arenas with lava, a cliff, water, a roofed cave, a
+sealed pocket with a weak bot (wall-in), skeletons with pillars, and a second player beside the target (no damage to
+it). Stop the server with RCON `stop`. Check its log for "Can't keep up" and discard trials hit by a freeze.

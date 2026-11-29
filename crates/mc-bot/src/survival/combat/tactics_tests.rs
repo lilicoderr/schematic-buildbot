@@ -95,6 +95,16 @@ fn a_ring_closing_in_open_ground_is_left_not_waited_for() {
 }
 
 #[test]
+fn the_wounded_zombie_in_reach_is_finished_first() {
+    let g = TestGrid::flat(64);
+    let mut hurt = mob(2, 124, 0.5, 3.0);
+    hurt.health = 3.0;
+    let mobs = [mob(1, 124, 2.4, 0.5), hurt];
+    let d = decide(&view(&g, &mobs, true), &mut Memory::default());
+    assert!(matches!(d, Decision::Strike { id: 2, .. }), "{d:?}");
+}
+
+#[test]
 fn an_arrow_on_the_way_raises_the_shield_toward_the_shooter() {
     let g = TestGrid::flat(64);
     let mut s = mob(1, 91, 10.5, 0.5);

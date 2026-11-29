@@ -35,19 +35,21 @@ pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
     out.into_iter().map(|p| p.1).collect()
 }
 
-/// The most urgent mob that may legally and safely be hit right now.
+/// The most urgent kind of mob that may legally and safely be hit right now; of that kind, the
+/// most wounded one in reach, because only a kill thins a crowd.
 fn strike(v: &View, targets: &[&Hostile]) -> Option<Decision> {
     if !v.charged() {
         return None;
     }
-    targets.iter().find_map(|m| {
-        if v.sweeping && !sweep_safe(m.pos, v.bystanders) {
-            return None;
-        }
-        let aim = hit_point(v.grid, v.feet, m)?;
-        // a sprinting hit throws a creeper back out of its swelling range
-        Some(Decision::Strike { id: m.id(), aim, sprint: m.kind() == MobKind::Creeper })
-    })
+    let hittable: Vec<(&Hostile, crate::world::Vec3)> = targets
+        .iter()
+        .filter(|m| !v.sweeping || sweep_safe(m.pos, v.bystanders))
+        .filter_map(|m| hit_point(v.grid, v.feet, m).map(|aim| (*m, aim)))
+        .collect();
+    let kind = hittable.first()?.0.kind();
+    let (m, aim) = hittable.into_iter().filter(|h| h.0.kind() == kind).min_by(|a, b| a.0.health.total_cmp(&b.0.health))?;
+    // a sprinting hit throws a creeper back out of its swelling range
+    Some(Decision::Strike { id: m.id(), aim, sprint: kind == MobKind::Creeper })
 }
 
 fn back_off(v: &View, face: &Hostile, steps: u32) -> Option<Decision> {
