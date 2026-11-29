@@ -2,8 +2,7 @@
 //! which it can be worked. Ores count only when a face of them is open (no x-ray).
 
 use super::ground::{is_ore, passable};
-use super::protect::Rules;
-use super::safety::{at, safe_to_dig, View, SIDES};
+use super::safety::{at, View, SIDES};
 use crate::nav::{cell_feet, Cell};
 use crate::survival::act::terrain::visible_face;
 use crate::world::{eye_to_box, BlockPos, Vec3, EYE_HEIGHT};
@@ -26,18 +25,8 @@ fn exposed(view: &View, p: BlockPos) -> bool {
     SIDES.iter().any(|&s| view(p.offset(s)).is_some_and(passable))
 }
 
-/// Minable blocks of `names` around `from`: the nearest ones overall and the nearest open ones.
-pub fn targets(
-    view: &View,
-    rules: &Rules,
-    from: Cell,
-    names: &[&str],
-    banned: &HashSet<BlockPos>,
-) -> Vec<BlockPos> {
-    targets_with(view, &|p| safe_to_dig(view, rules, p), from, names, banned)
-}
-
-/// [`targets`] with the dig rules given as a (cached) question.
+/// Minable blocks of `names` around `from`: the nearest ones overall and the nearest open ones;
+/// `safe` is the dig rules, as a question that may be cached.
 pub fn targets_with(
     view: &View,
     safe: &dyn Fn(BlockPos) -> bool,
@@ -155,7 +144,7 @@ mod tests {
             }
             flat(p)
         };
-        let found = targets(&world, &Rules::default(), (0, 64, 0), &["stone"], &HashSet::new());
+        let found = targets_with(&world, &|_| true, (0, 64, 0), &["stone"], &HashSet::new());
         assert!(!found.is_empty());
         assert!(found.iter().all(|p| p.y >= 64), "{found:?}");
     }
