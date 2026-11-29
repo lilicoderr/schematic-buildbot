@@ -53,7 +53,7 @@ pub fn score(f: &Facts) -> Vec<(Plan, f32)> {
         out.push((Plan::Pillar, 0.5 + 0.05 * f.melee as f32 + if f.archers > 0 { 0.0 } else { 0.1 }));
     }
     if f.lava_spot {
-        out.push((Plan::Lava, if f.archers == 0 { 0.8 } else { 0.3 }));
+        out.push((Plan::Lava, if f.archers == 0 { 0.95 } else { 0.3 }));
     }
     if let Some(seen) = f.retreat {
         out.push((Plan::Retreat, 0.7 - 0.15 * seen as f32 - 0.04 * f.melee as f32));
@@ -108,7 +108,7 @@ pub fn place_or_push(v: &View, at: BlockPos) -> Option<Decision> {
 }
 
 fn counts(v: &View) -> (usize, usize) {
-    let melee = v.mobs.iter().filter(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && v.feet.dist(m.pos) < 8.0).count();
+    let melee = v.mobs.iter().filter(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && v.feet.dist(m.pos) < 12.0).count();
     (melee, super::survive::archers_on(v, v.feet).len())
 }
 
