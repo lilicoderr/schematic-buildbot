@@ -3,6 +3,7 @@
 
 use super::walk::rest_height;
 use crate::survival::run::protect::{wild_tree, PLAYER_LEAVES};
+use crate::survival::run::structure::built_near;
 use crate::world::{BlockPos, Face, Vec3};
 
 /// Falls up to this height do no damage.
@@ -98,6 +99,9 @@ pub fn gather_refusal(names: &Names, protected: &dyn Fn(BlockPos) -> bool, pos: 
         if protected(p) && names(p).is_some_and(|n| n.ends_with("_log")) {
             return Some(format!("{name} at {pos:?} is next to a protected block"));
         }
+    }
+    if let Some(why) = built_near(names, &|_| false, pos) {
+        return Some(format!("{name} at {pos:?} may be somebody's: {why}"));
     }
     let above = names(pos.offset(Face::Up));
     if above.is_some_and(falls) {

@@ -8,11 +8,13 @@ pub mod cast_frame;
 pub mod crossing;
 pub mod dimension;
 pub mod frame;
+pub mod guarded;
 pub mod hazard;
 pub mod hints;
 pub mod hook;
 pub mod lava;
 pub mod live;
+pub mod live_guard;
 pub mod materials;
 pub mod memory;
 pub mod overlay;
@@ -30,6 +32,8 @@ pub mod world;
 mod tests_build;
 #[cfg(test)]
 mod tests_cast;
+#[cfg(test)]
+mod tests_guard;
 #[cfg(test)]
 mod tests_lava;
 #[cfg(test)]

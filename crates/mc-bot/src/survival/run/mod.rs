@@ -24,7 +24,7 @@ mod replan;
 pub mod runner;
 pub mod safety;
 mod stations;
-mod structure;
+pub mod structure;
 pub mod state;
 mod storage;
 mod task;

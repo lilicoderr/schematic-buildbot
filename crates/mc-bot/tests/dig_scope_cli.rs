@@ -21,3 +21,11 @@ fn survival_needs_a_place_to_dig() {
     let ko = ["survival", "--want", "dirt=1", "127.0.0.1:1", "--lang", "ko", "--allow-gather-anywhere"];
     assert!(run(&ko).1.contains("건축물"));
 }
+
+#[test]
+fn live_portal_and_cast_need_a_place_to_dig() {
+    for what in ["portal", "cast"] {
+        let (ok, text) = run(&["nether", what, "127.0.0.1:1", "--live-untested", "--lang", "en"]);
+        assert!(!ok && text.contains("--gather-area"), "{text}");
+    }
+}
