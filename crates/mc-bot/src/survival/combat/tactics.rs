@@ -170,6 +170,9 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         (mem.cover_ticks, mem.ring_ticks) = (0, 0);
         return d;
     }
+    if let Some(d) = super::block_tactics::funnel(v, mem) {
+        return d;
+    }
     if let Some(d) = super::block_tactics::fire_cover(v, mem) {
         return d;
     }
