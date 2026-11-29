@@ -4,6 +4,7 @@ use super::body::{soft, Body, Res};
 use super::ctx::{Run, SCAFFOLD};
 use super::explore::Explorer;
 use super::task::next_task;
+use crate::nav::Cell;
 use crate::survival::act::tables::nutrition;
 use crate::survival::plan::Inventory;
 use crate::world::BlockPos;
@@ -47,7 +48,16 @@ impl<B: Body> Run<B> {
                 self.station("chest")?
             }
         };
-        let moved = self.body.deposit(chest, &items)?;
+        match self.put_into(chest, &items)? {
+            0 => soft("the chest is full"),
+            _ => Ok(()),
+        }
+    }
+
+    /// Move `items` into the bot's chest at `chest` and remember them. Returns how many kinds
+    /// went in; none means the chest is full.
+    pub fn put_into(&mut self, chest: BlockPos, items: &[(String, u32)]) -> Res<usize> {
+        let moved = self.body.deposit(chest, items)?;
         let key = (chest.x, chest.y, chest.z);
         if !self.state.chests.iter().any(|c| c.0 == key) {
             self.state.chests.push((key, BTreeMap::new()));
@@ -63,11 +73,11 @@ impl<B: Body> Run<B> {
             self.state.stations.remove("chest");
         }
         self.state.save();
-        if moved.is_empty() { soft("the chest is full") } else { Ok(()) }
+        Ok(moved.len())
     }
 
     /// Make a chest, gathering its wood if need be.
-    fn build_chest(&mut self) -> Res<()> {
+    pub fn build_chest(&mut self) -> Res<()> {
         let wanted = BTreeMap::from([("chest".to_string(), 1)]);
         let before = self.squeeze;
         self.squeeze = true;
@@ -86,10 +96,15 @@ impl<B: Body> Run<B> {
     }
 
     /// Take up to `count` of `item` out of the chests.
-    pub fn fetch(&mut self, item: &str, mut count: u32) -> Res<()> {
+    pub fn fetch(&mut self, item: &str, count: u32) -> Res<()> {
+        self.fetch_where(item, count, &|_| true)
+    }
+
+    /// [`Run::fetch`] from the chests `from` accepts.
+    pub fn fetch_where(&mut self, item: &str, mut count: u32, from: &dyn Fn(Cell) -> bool) -> Res<()> {
         for i in 0..self.state.chests.len() {
             let (c, held) = (self.state.chests[i].0, self.state.chests[i].1.get(item).copied().unwrap_or(0));
-            let take = held.min(count);
+            let take = if from(c) { held.min(count) } else { 0 };
             if take == 0 {
                 continue;
             }

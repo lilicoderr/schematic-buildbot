@@ -8,16 +8,31 @@ use super::wood::SPECIES;
 use crate::survival::plan::{Action, Dimension, SurvivalPlan, Task};
 use std::collections::BTreeSet;
 
+/// Whether the bot cannot do this: it is for a person or in another dimension.
+fn beyond(action: &Action) -> bool {
+    match action {
+        Action::Manual { .. } | Action::Smith { .. } => true,
+        Action::Gather { dimension, .. } => *dimension != Dimension::Overworld,
+        _ => false,
+    }
+}
+
+/// What stands between the bot and the whole plan, as "count x item" lines. Empty: the bot can
+/// do all of it.
+pub fn out_of_reach(plan: &SurvivalPlan) -> Vec<String> {
+    let tasks = plan.tasks.iter().filter(|t| beyond(&t.action)).map(|t| {
+        let (item, n) = t.action.output();
+        format!("{n} x {item}")
+    });
+    let never = plan.unobtainable.iter().map(|b| format!("{} x {} (unobtainable)", b.count, b.item));
+    tasks.chain(never).collect()
+}
+
 /// The first task the bot can do: not for a person, in the overworld, and not waiting for one.
 pub fn next_task(plan: &SurvivalPlan) -> Option<&Task> {
     let mut blocked = BTreeSet::new();
     for task in &plan.tasks {
-        let beyond = match &task.action {
-            Action::Manual { .. } | Action::Smith { .. } => true,
-            Action::Gather { dimension, .. } => *dimension != Dimension::Overworld,
-            _ => false,
-        };
-        if beyond || task.deps.iter().any(|d| blocked.contains(d)) {
+        if beyond(&task.action) || task.deps.iter().any(|d| blocked.contains(d)) {
             blocked.insert(task.id);
         } else {
             return Some(task);

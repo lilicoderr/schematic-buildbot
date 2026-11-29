@@ -1,6 +1,6 @@
 //! The thread of one bot of a cooperative run.
 
-use super::Shared;
+use super::{overdue, Shared, STALL_LIMIT};
 use crate::multi::gate::Gate;
 use crate::multi::{files, site};
 use crate::builder::PlayClient;
@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -77,9 +77,39 @@ fn walk_to(c: &mut PlayClient, goal: (i32, i32, i32)) -> Result<(), String> {
     }
 }
 
+/// Whether to go on waiting at a gate; a stall first stops the whole run.
+fn keep_waiting(sh: &Shared, bot: usize) -> bool {
+    let since_stop = sh.stopped().then(|| lock(&sh.stopping).get_or_insert_with(Instant::now).elapsed());
+    let since_progress = lock(&sh.progress).elapsed();
+    match overdue(since_stop, since_progress, STALL_LIMIT + sh.cfg.wait_creative) {
+        None => true,
+        Some(why) => {
+            sh.fail(bot, why.into());
+            // after a stall the others get time to stop and arrive
+            since_stop.is_none()
+        }
+    }
+}
+
 /// Wait at `gate` while reading packets, so the server does not time this bot out.
-fn wait(sh: &Shared, gate: &Gate, bot: usize, client: &mut Option<PlayClient>) {
-    gate.wait(&mut || match client.as_mut() {
+/// `false`: the run cannot go on and this bot has to leave.
+#[must_use]
+fn wait(sh: &Shared, gate: &Gate, bot: usize, client: &mut Option<PlayClient>) -> bool {
+    sh.moved_on();
+    let passed = gate.wait(&mut || {
+        read_while_waiting(sh, bot, client);
+        keep_waiting(sh, bot)
+    });
+    if !passed {
+        // a gate was given up, so nobody may go on building
+        sh.fail(bot, "stopped waiting for the other bots".into());
+        sh.gates().iter().for_each(|g| g.abandon());
+    }
+    passed
+}
+
+fn read_while_waiting(sh: &Shared, bot: usize, client: &mut Option<PlayClient>) {
+    match client.as_mut() {
         Some(c) if c.kicked.is_none() => {
             if let Err(e) = c.idle(Duration::from_millis(100)) {
                 sh.fail(bot, format!("connection failed while waiting: {e}"));
@@ -94,7 +124,7 @@ fn wait(sh: &Shared, gate: &Gate, bot: usize, client: &mut Option<PlayClient>) {
             *client = None;
         }
         None => std::thread::sleep(Duration::from_millis(20)),
-    });
+    }
 }
 
 /// Walk to the start cell. A bot whose part already ran some steps stays where it is, because it
@@ -164,13 +194,17 @@ fn judge(sh: &Shared) -> Result<(), String> {
 
 pub(super) fn bot_main(sh: &Shared, bot: usize) {
     let mut client = connect(sh, bot).map_err(|e| sh.fail(bot, e)).ok();
-    wait(sh, &sh.joined, bot, &mut client);
+    if !wait(sh, &sh.joined, bot, &mut client) {
+        return;
+    }
     if let (0, Some(c), false) = (bot, &client, sh.stopped()) {
         if let Err(e) = lay_out(sh, c) {
             sh.fail(bot, e);
         }
     }
-    wait(sh, &sh.offset_known, bot, &mut client);
+    if !wait(sh, &sh.offset_known, bot, &mut client) {
+        return;
+    }
     let off = *lock(&sh.offset);
     if let (Some(c), Some(off), false) = (client.as_mut(), off, sh.stopped()) {
         if let Err(e) = to_start(sh, bot, c, off).and_then(|()| look(sh, bot, c, off)) {
@@ -180,13 +214,17 @@ pub(super) fn bot_main(sh: &Shared, bot: usize) {
             }
         }
     }
-    wait(sh, &sh.looked, bot, &mut client);
+    if !wait(sh, &sh.looked, bot, &mut client) {
+        return;
+    }
     if bot == 0 && !sh.stopped() {
         if let Err(e) = judge(sh) {
             sh.fail(bot, e);
         }
     }
-    wait(sh, &sh.judged, bot, &mut client);
+    if !wait(sh, &sh.judged, bot, &mut client) {
+        return;
+    }
     let phases = sh.multi.phases.len();
     for k in 0..phases {
         if let (Some(c), Some(off), Some(p), false) = (client.as_mut(), off, part(sh, k, bot), sh.stopped()) {
@@ -198,7 +236,9 @@ pub(super) fn bot_main(sh: &Shared, bot: usize) {
         if (k + 1..phases).all(|j| part(sh, j, bot).is_none()) {
             client = None;
         }
-        wait(sh, &sh.phase_end, bot, &mut client);
+        if !wait(sh, &sh.phase_end, bot, &mut client) {
+            return;
+        }
         if client.is_some() && part(sh, k + 1, bot).is_some() {
             if let Some(c) = client.as_mut() {
                 let _ = c.idle(Duration::from_millis(1500));
@@ -242,6 +282,7 @@ fn run_part(sh: &Shared, bot: usize, k: usize, p: &Part, c: &mut PlayClient, off
         strip: Some((p.fence, prebuilt)),
     };
     let mut on_step = |done: usize, o: Offset| {
+        sh.moved_on();
         let _ = run_state::save(&progress, fingerprint, done, o);
     };
     let report = exec::run(c, &p.plan, &opts, &mut |m| say(m), &mut on_step).map_err(|e| match &c.kicked {

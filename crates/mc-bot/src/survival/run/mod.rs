@@ -35,9 +35,10 @@ pub use ctx::Run;
 pub use guard::{Guard, NoGuard};
 pub use runner::Outcome;
 pub use state::State;
+pub use task::out_of_reach;
 
 #[cfg(test)]
-mod mock;
+pub(crate) mod mock;
 #[cfg(test)]
 mod mock_body;
 #[cfg(test)]

@@ -79,7 +79,7 @@ fn serve(listener: TcpListener, held: Vec<(usize, i32, i32)>) -> Vec<Stack> {
 }
 
 fn run(held: Vec<(usize, i32, i32)>) -> (String, i32, i32, Vec<Stack>) {
-    mock::hard_bound(90);
+    let _bound = mock::watchdog(90);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = std::thread::spawn(move || serve(listener, held));

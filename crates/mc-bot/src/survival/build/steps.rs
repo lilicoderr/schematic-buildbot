@@ -94,31 +94,44 @@ pub fn may_remove(placed_by_us: bool, found: &str) -> std::result::Result<(), St
     scaffold.then_some(()).ok_or_else(|| format!("{found} is not the scaffold this build put there"))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Removal {
+    GoneAlready,
+    Seen,
+    /// Broken by reach alone, because no place with a way back shows it.
+    Unseen,
+}
+
 /// Break a scaffold block of the plan, which this build must have placed (`ours`). The block has
-/// to be in sight: if it is not from here, from a nearby spot with a way back. Returns false if
-/// it was gone already.
-pub fn remove(h: &mut Hands, at: BlockPos, ours: bool) -> Result<bool> {
+/// to be in sight: if it is not from here, from a nearby spot with a way back. When no such spot
+/// exists, the run stops unless `unseen_ok`.
+pub fn remove(h: &mut Hands, at: BlockPos, ours: bool, unseen_ok: bool) -> Result<Removal> {
     h.idle(Duration::from_millis(50))?;
     if !h.is_solid(at) {
-        return Ok(false);
+        return Ok(Removal::GoneAlready);
     }
     may_remove(ours, h.block_name(at).unwrap_or("an unloaded block")).or_else(|why| fail(format!("not breaking {at:?}: {why}")))?;
     let home = h.cell();
+    let mut how = Removal::Seen;
     if h.sight_within(h.client.feet, at, CLICK_REACH).is_none() {
         let visible = |c: Cell| (c.0, c.2) != (at.x, at.z) && h.sight_from(cell_feet(c), at).is_some();
-        let Some(spot) = round_trip(h, &visible) else {
-            return fail(format!("cannot see the scaffold at {at:?} from any place with a way back"));
-        };
-        go_to(h, spot)?;
+        match round_trip(h, &visible) {
+            Some(spot) => go_to(h, spot)?,
+            None if unseen_ok => how = Removal::Unseen,
+            None => return fail(format!("cannot see the scaffold at {at:?} from any place with a way back (--break-unseen-scaffold breaks it by reach)")),
+        }
     }
-    let dug = h.dig_support(at)?;
+    let dug = match how {
+        Removal::Unseen => h.dig_support_unseen(at)?,
+        _ => h.dig_support(at)?,
+    };
     if !dug.harvested {
         return fail(format!("{} at {at:?} gave no drop with {}", dug.block, dug.tool));
     }
     if h.cell() != home && (home.0, home.2) != (at.x, at.z) {
         go_to(h, home)?;
     }
-    Ok(true)
+    Ok(how)
 }
 
 #[cfg(test)]

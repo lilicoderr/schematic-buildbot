@@ -13,7 +13,7 @@ use std::time::Duration;
 
 #[test]
 fn punch_a_log_pick_it_up_and_craft_planks() {
-    mock::hard_bound(90);
+    let _bound = mock::watchdog(90);
     let tables = version::DEFAULT.tables;
     let log = tables.item_id("oak_log").unwrap();
     let planks = tables.item_id("oak_planks").unwrap();

@@ -1,8 +1,11 @@
 //! Supply chests and side trips. The bot only leaves its planned cell for a place from which a
 //! ground route leads back (jumps of one up, so a two or three block drop is one way).
 
+use super::excursion::{SUPPLY_NODES, SUPPLY_RADIUS};
 use super::needs::Stock;
-use crate::nav::{cell_feet, Cell};
+use super::restock::{Load, Stores};
+use crate::nav::{cell_feet, Cell, Terrain};
+use crate::survival::act::terrain::RADIUS;
 use crate::survival::act::click::Click;
 use crate::survival::act::error::{fail, Result};
 use crate::survival::act::ids::{MENU_CHEST_DOUBLE, MENU_CHEST_SINGLE};
@@ -13,29 +16,90 @@ use crate::world::BlockPos;
 use std::time::Duration;
 
 const CHESTS: [i32; 2] = [MENU_CHEST_SINGLE, MENU_CHEST_DOUBLE];
-const SEARCH_NODES: usize = 20_000;
+const NEAR_NODES: usize = 20_000;
 
-/// The nearest cell satisfying `goal` that the bot can walk to and come back from.
+/// The nearest cell satisfying `goal` that the bot can walk to and come back from, searched
+/// near the bot (enough for dropped items and a spot to see a block from).
 pub fn round_trip(h: &Hands, goal: &dyn Fn(Cell) -> bool) -> Option<Cell> {
-    let t = h.terrain();
+    round_trip_in(h, &h.terrain(), goal, RADIUS - 1, NEAR_NODES)
+}
+
+fn round_trip_in(h: &Hands, t: &Terrain, goal: &dyn Fn(Cell) -> bool, radius: i32, nodes: usize) -> Option<Cell> {
     let home = h.cell();
-    let there = t.route(home, &|c| (c == home || t.can_stand(c)) && goal(c), 39, SEARCH_NODES)?;
+    let there = t.route(home, &|c| (c == home || t.can_stand(c)) && goal(c), radius, nodes)?;
     let end = *there.last()?;
-    t.route(end, &|c| c == home, 39, SEARCH_NODES)?;
+    t.route(end, &|c| c == home, radius, nodes)?;
     Some(end)
 }
 
-/// Walk to a cell from which `chest` is in reach and sight, with a way back.
+/// Walk to a cell from which `chest` is in reach and sight, with a way back. Searched as far as
+/// [`super::excursion::safe_steps`] assumes: a narrower search leaves the bot without supplies
+/// where the plan counts on a trip.
 pub fn reachable(h: &Hands, chest: BlockPos) -> Option<Cell> {
-    round_trip(h, &|c| {
-        let inside = (c.0, c.2) == (chest.x, chest.z);
-        !inside && h.sight_from(cell_feet(c), chest).is_some()
-    })
+    let goal = |c: Cell| (c.0, c.2) != (chest.x, chest.z) && h.sight_from(cell_feet(c), chest).is_some();
+    round_trip(h, &goal).or_else(|| round_trip_in(h, &h.terrain_within(SUPPLY_RADIUS), &goal, SUPPLY_RADIUS - 1, SUPPLY_NODES))
 }
 
 pub fn go_to(h: &mut Hands, cell: Cell) -> Result<()> {
-    if h.cell() != cell && !h.walk_to_goal(&|_, c| c == cell)? {
-        return fail(format!("no ground route to {cell:?}"));
+    if h.cell() == cell || h.walk_to_goal(&|_, c| c == cell)? || h.walk_within(SUPPLY_RADIUS, SUPPLY_NODES, &|_, c| c == cell)? {
+        return Ok(());
+    }
+    fail(format!("no ground route to {cell:?}"))
+}
+
+/// The live [`Stores`]: this connection and its supply chests.
+pub struct Live<'a> {
+    pub hands: &'a mut Hands,
+    pub chests: &'a [BlockPos],
+}
+
+impl Stores for Live<'_> {
+    fn count(&self, item: &str) -> u32 {
+        u32::try_from(self.hands.count_of(item)).unwrap_or(0)
+    }
+
+    fn held(&self) -> Stock {
+        carried(self.hands)
+    }
+
+    fn can_restock(&mut self) -> bool {
+        self.chests.iter().any(|&c| reachable(self.hands, c).is_some())
+    }
+
+    fn exchange(&mut self, load: &Load) -> Result<u32> {
+        let h = &mut *self.hands;
+        if h.inv.open.is_some() {
+            h.close_container()?;
+        }
+        let home = h.cell();
+        put_away(h, self.chests, &load.put_away)?;
+        let taken = withdraw(h, self.chests, &load.take)?;
+        go_to(h, home)?;
+        Ok(taken)
+    }
+}
+
+/// Shift whole stacks of each item into the chests until at most `keep` are held, as far as the
+/// chests have room.
+pub fn put_away(h: &mut Hands, chests: &[BlockPos], list: &[(String, u32)]) -> Result<()> {
+    for &chest in chests {
+        if list.iter().all(|(i, keep)| h.count_of(i) <= *keep as i32) {
+            break;
+        }
+        open_chest(h, chest)?;
+        for (item, keep) in list {
+            let Ok(id) = h.item_id(item) else { continue };
+            while h.inv.count(id) > *keep as i32 {
+                let own = chest_slots(h).end..h.inv.window().slots.len();
+                let Some(slot) = own.into_iter().find(|&i| h.inv.window().slots[i].is_some_and(|s| s.item == id)) else { break };
+                let before = h.inv.count(id);
+                h.click(slot, Click::Shift)?;
+                if h.inv.count(id) >= before {
+                    break; // the chest is full
+                }
+            }
+        }
+        h.close_container()?;
     }
     Ok(())
 }

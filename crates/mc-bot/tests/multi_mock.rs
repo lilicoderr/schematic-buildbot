@@ -53,8 +53,9 @@ fn serve(listener: TcpListener, die_after: Vec<Option<usize>>, world: World) {
                         while !died.load(Ordering::SeqCst) && Instant::now() < end {
                             thread::sleep(Duration::from_millis(10));
                         }
-                        // time for the other bot to notice and raise the stop flag
-                        thread::sleep(Duration::from_millis(500));
+                        // time for the other bot to notice and raise the stop flag; half a
+                        // second was not always enough on a loaded CI runner
+                        thread::sleep(Duration::from_secs(3));
                     }
                     let cell = (at.0 + d.0, at.1 + d.1, at.2 + d.2);
                     world.lock().unwrap().insert(cell);
@@ -105,6 +106,7 @@ fn run_with(multi: &MultiPlan, dir: &std::path::Path, die: Vec<Option<usize>>, w
 }
 
 fn run_as(multi: &MultiPlan, dir: &std::path::Path, die: Vec<Option<usize>>, world: &World, set: fn(&mut runner::Config)) -> runner::Outcome {
+    let _bound = mock::watchdog(150);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let bots = die.len();

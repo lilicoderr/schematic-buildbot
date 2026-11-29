@@ -99,6 +99,7 @@ fn wanted_states(plan: &Plan) -> HashMap<Cell, i32> {
 
 #[test]
 fn wrong_merged_changed_and_stray_blocks_are_noticed_and_put_right() {
+    let _bound = mock::watchdog(150);
     let schem = Schematic::parse(
         "palette S stone\npalette L sea_lantern\npalette Q smooth_quartz_slab[type=bottom]\n\
          layer 0\nSSSSS\nS...S\nSSSSS\nlayer 1\nQLQLQ\nQ...Q\nQLQLQ\n",

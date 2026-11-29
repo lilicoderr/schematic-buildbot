@@ -2,6 +2,7 @@
 
 use super::mock::Mock;
 use super::{Body, Outcome, Run, State};
+use crate::watchdog::{watchdog, Watchdog};
 use crate::world::BlockPos;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -48,10 +49,17 @@ fn want(item: &str, n: u32) -> BTreeMap<String, u32> {
 
 fn run(mock: Mock, state: State) -> Run<Mock> {
     let mut run = Run::new(mock, state);
-    // a hard limit: a loop that does not finish fails the test instead of hanging it
+    // a loop that does not finish fails the test instead of hanging it; the deadline is only
+    // looked at between moves, so every test also binds a `watchdog`
     run.deadline = Some(Instant::now() + Duration::from_secs(150));
     run.log = Box::new(|line| println!("{line}"));
+    // libtest gives every test its own thread: the bound is disarmed when that thread ends
+    BOUND.with(|b| *b.borrow_mut() = Some(watchdog(170)));
     run
+}
+
+thread_local! {
+    static BOUND: std::cell::RefCell<Option<Watchdog>> = const { std::cell::RefCell::new(None) };
 }
 
 #[test]
