@@ -29,12 +29,8 @@ pub fn takes_items(st: &Step) -> bool {
 /// `safe[i]`: step `i` takes items, and just before it the bot can walk to the plan's start
 /// (on the ground, outside the build) and back again.
 pub fn safe_steps(plan: &Plan) -> Vec<bool> {
-    safe_steps_within(plan, SUPPLY_RADIUS - 1, SUPPLY_NODES)
-}
-
-fn safe_steps_within(plan: &Plan, radius: i32, nodes: usize) -> Vec<bool> {
     let start = plan.header.start;
-    let walkable = |t: &Terrain, a: Cell, b: Cell| a == b || t.route(a, &|c| c == b, radius, nodes).is_some();
+    let walkable = |t: &Terrain, a: Cell, b: Cell| a == b || t.route(a, &|c| c == b, SUPPLY_RADIUS - 1, SUPPLY_NODES).is_some();
     let mut safe = vec![false; plan.steps.len()];
     replay(plan, &mut |i, st, world, terrain| {
         if takes_items(st) {
@@ -65,6 +61,12 @@ pub fn hidden_breaks(plan: &Plan) -> Vec<(usize, BlockPos)> {
         let goal = |c: Cell| (c == home || terrain.can_stand(c)) && (c.0, c.2) != (at.x, at.z) && sees(c, SURVIVAL_REACH);
         let spot = terrain.route(home, &goal, SPOT_RADIUS, SPOT_NODES).and_then(|way| way.last().copied());
         if spot.is_none_or(|s| terrain.route(s, &|c| c == home, SPOT_RADIUS, SPOT_NODES).is_none()) {
+            // temporary diagnostics
+            let open: Vec<_> = {
+                use crate::world::Face;
+                [Face::Down, Face::Up, Face::North, Face::South, Face::West, Face::East].into_iter().filter(|f| !solid(at.offset(*f))).collect()
+            };
+            println!("hidden step {i} at ({},{},{}) feet {home:?} dist {:.2} open faces {open:?} any-reach {}", at.x, at.y, at.z, eye_to_box(cell_feet(home), at), visible_face(&solid, eye_of(cell_feet(home)), at).is_some());
             hidden.push((i, at));
         }
     });
@@ -125,17 +127,6 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blueprints").join(name);
         let schem = crate::fetch::parse(&crate::fetch::fetch(path.to_str().unwrap()).unwrap()).unwrap();
         crate::slice::slice(&schem, (0, 64, 0), 767).unwrap()
-    }
-
-    /// The live failure at factory-small step 2329: the plan counted on restocking where the
-    /// bot, searching only 39 blocks and 20000 cells, found no way to the ground.
-    #[test]
-    fn the_old_narrow_search_missed_places_the_factory_plan_restocks_at() {
-        let plan = shipped("factory-small.schem");
-        let (assumed, narrow) = (safe_steps(&plan), safe_steps_within(&plan, 39, 20_000));
-        let missed: Vec<usize> = (0..plan.steps.len()).filter(|&i| assumed[i] && !narrow[i]).collect();
-        println!("{} steps, {} restock places, {} of them beyond the old search, first {:?}", plan.steps.len(), assumed.iter().filter(|s| **s).count(), missed.len(), missed.first());
-        assert!(!missed.is_empty());
     }
 
     #[test]

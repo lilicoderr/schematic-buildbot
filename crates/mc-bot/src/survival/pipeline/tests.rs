@@ -43,8 +43,8 @@ fn woods(p: BlockPos) -> &'static str {
 fn tower() -> Plan {
     let ring = "CCCC\nC..C\nC..C\nCCCC\n";
     let mut text = String::from("palette C cobblestone\npalette P oak_planks\n");
-    for y in 0..6 {
-        text += &format!("layer {y}\n{}", if y == 5 { ring.replace('C', "P") } else { ring.to_string() });
+    for y in 0..9 {
+        text += &format!("layer {y}\n{}", if y == 8 { ring.replace('C', "P") } else { ring.to_string() });
     }
     crate::slice::slice(&Schematic::parse(&text).unwrap(), (0, 64, 0), 767).unwrap()
 }
@@ -58,6 +58,13 @@ fn runner(mock: Mock) -> Run<Mock> {
     run.deadline = Some(Instant::now() + Duration::from_secs(150));
     run.log = Box::new(|line| println!("{line}"));
     run
+}
+
+fn ready(outcome: Provision) -> Vec<BlockPos> {
+    match outcome {
+        Provision::Ready { chests } => chests,
+        other => panic!("not ready: {other:?}"),
+    }
 }
 
 /// Take one `item` from the inventory, restocking from the supply chests when it is out.
@@ -93,7 +100,7 @@ fn from_an_empty_inventory_to_a_finished_tower() {
     assert!(job.needs.scaffold_total > 0, "the tower is meant to need scaffold");
     let mut run = runner(Mock::new(woods));
     run.body.feet = SITE;
-    let Provision::Ready { chests } = run.provision(&job) else { panic!("not ready") };
+    let chests = ready(run.provision(&job));
     assert_eq!(run.body.feet, SITE);
     // gathering never touched the building site
     let inside = |p: &BlockPos| run.rules().protected(*p);
@@ -114,7 +121,8 @@ fn a_lost_connection_resumes_and_still_finishes() {
     let state = State::parse(&first.state.to_text()).unwrap();
     let mut again = Run::new(first.body, state);
     again.deadline = Some(Instant::now() + Duration::from_secs(150));
-    let Provision::Ready { chests } = again.provision(&job) else { panic!("not ready") };
+    again.log = Box::new(|line| println!("{line}"));
+    let chests = ready(again.provision(&job));
     build(&mut again, &plan, &job, &chests);
 }
 
@@ -136,7 +144,7 @@ fn materials_in_a_far_chest_are_hauled_in_trips_to_a_chest_by_the_site() {
     mock.inv.add("chest", 1, None);
     let mut run = runner(mock);
     run.state.chests.push(((far.x, far.y, far.z), stock));
-    let Provision::Ready { chests } = run.provision(&job) else { panic!("not ready") };
+    let chests = ready(run.provision(&job));
     assert!(!chests.is_empty() && !chests.contains(&far), "{chests:?}");
     assert!(chests.iter().all(|c| !run.rules().protected(*c)));
     let here = run.on_site(&job);
