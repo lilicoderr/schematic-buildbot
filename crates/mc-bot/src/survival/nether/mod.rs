@@ -1,0 +1,28 @@
+//! Nether support (1.21.1): obsidian, portals, dimension changes, safe movement and
+//! Nether gathering. Pure logic over [`world::View`] plus executors over [`body::NetherBody`].
+//! Server rules behind the constants: docs/RE/nether.md. **Not live-tested.**
+
+pub mod body;
+pub mod bridge;
+pub mod crossing;
+pub mod dimension;
+pub mod frame;
+pub mod hazard;
+pub mod hints;
+pub mod lava;
+pub mod live;
+pub mod materials;
+pub mod memory;
+pub mod portal_build;
+pub mod route;
+pub mod run;
+pub mod world;
+
+#[cfg(test)]
+mod tests_build;
+#[cfg(test)]
+mod tests_lava;
+#[cfg(test)]
+mod tests_live;
+#[cfg(test)]
+mod tests_safety;
