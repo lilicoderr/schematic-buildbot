@@ -226,3 +226,56 @@ fn navigator_notices_illegal_move_without_change_list() {
     nav.next(&g, (1, 1, 0), &[]).unwrap();
     assert_eq!(nav.replans, 2);
 }
+
+#[test]
+fn plan_with_a_closure_goal_finds_nearest_matching_cell() {
+    let g = TestGrid::new();
+    let s = (0, 1, 0);
+    let p = plan_with(&g, &cfg(), s, &|c| c.0 >= 3 && c.2 >= 1, &|_| 0);
+    assert!(p.complete);
+    assert_eq!(p.end(s).0, 3);
+}
+
+#[test]
+fn ground_prefix_stops_before_moves_the_walker_cannot_do() {
+    let mut g = TestGrid::new();
+    for z in -30..=30 {
+        g.wall(2, z, 1..=3, Blk::Solid);
+    }
+    let mut c = cfg();
+    c.can_break = true;
+    let s = (0, 1, 0);
+    let p = plan(&g, &c, s, &Goal::Block((4, 1, 0)));
+    assert!(p.complete);
+    let cells = ground_prefix(&g, s, &p);
+    assert_eq!(cells, vec![(0, 1, 0), (1, 1, 0)], "walks up to the wall, tunnelling is not done by the walker");
+    let wet = {
+        let mut w = TestGrid::new();
+        w.set((1, 1, 0), Blk::Water).set((1, 0, 0), Blk::Solid);
+        w
+    };
+    let q = plan(&wet, &cfg(), s, &Goal::Block((3, 1, 0)));
+    assert!(ground_prefix(&wet, s, &q).iter().all(|&c| wet.at(c) != Blk::Water));
+}
+
+#[test]
+fn sprint_only_on_long_straight_level_runs() {
+    let route: Vec<Cell> = (0..8).map(|x| (x, 1, 0)).collect();
+    let f = sprint_flags(&route);
+    assert_eq!(f.len(), route.len() - 1);
+    assert!(f[0] && f[3]);
+    let turn = vec![(0, 1, 0), (1, 1, 0), (1, 1, 1), (2, 1, 1)];
+    assert!(sprint_flags(&turn).iter().all(|&s| !s), "short zig-zag walks");
+    let up = vec![(0, 1, 0), (1, 1, 0), (2, 1, 0), (3, 1, 0), (4, 2, 0)];
+    let u = sprint_flags(&up);
+    assert!(u[0] && !u[3], "no sprint on the segment that jumps up or drops");
+    assert_eq!(sprint_chunks(&route), vec![(0, 7, true)]);
+}
+
+#[test]
+fn flag_parsing() {
+    assert!(flag_from(None));
+    assert!(flag_from(Some("1")));
+    assert!(!flag_from(Some("0")));
+    assert!(!flag_from(Some("off")));
+}
