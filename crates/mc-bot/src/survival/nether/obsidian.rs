@@ -94,7 +94,7 @@ pub fn mine_safe(v: &dyn View, p: BlockPos) -> bool {
         (-2..=2).any(|dz| {
             (-3..=1).any(|dy| {
                 let q = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
-                v.block(q).map_or(true, |n| n == "lava")
+                v.block(q).is_none_or(|n| n == "lava")
             })
         })
     });
