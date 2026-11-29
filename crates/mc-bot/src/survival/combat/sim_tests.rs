@@ -185,4 +185,28 @@ fn heals_in_the_shelter_then_fights_at_the_door() {
 fn the_shelter_stays_shut_against_ranged_mobs() {
     let r = survived("shelter creeper skeleton", || Sim::new(sheltered(), STONE, (0.5, 0.5), &[(CREEPER, 6.5, 0.5), (SKELETON, -9.5, 0.5)]));
     assert!(r.health >= 19.0, "{r:?}");
+/// Hit and run: the bot swings when charged and walks out of reach in that same tick, so a lone
+/// zombie never gets more than one blow in.
+#[test]
+fn hit_and_run_against_zombies() {
+    let one = survived("hit-run 1 zombie", open(STONE, &[(ZOMBIE, 9.5, 0.5)]));
+    assert!(one.taken <= 3.0 && one.kills == 1, "{one:?}");
+    let two = survived("hit-run 2 zombies", open(STONE, &[(ZOMBIE, 9.5, 0.5), (ZOMBIE, 10.5, 3.5)]));
+    assert!(two.taken <= 6.0 && two.kills == 2, "{two:?}");
+}
+
+/// The shield goes up when the bow starts to be drawn, stays up while the arrow flies, and the
+/// bot closes in behind it.
+#[test]
+fn shield_is_up_before_the_arrow() {
+    let r = run("shield early", open(IRON, &[(SKELETON, 12.5, 0.5)]));
+    assert!(r.block_at_draw.is_some_and(|t| t <= 2), "the shield went up late: {r:?}");
+    assert!(r.arrow_hits <= 1, "{r:?}");
+}
+
+/// A zombie already at arm's length gets a swing and the bot steps away in the same tick.
+#[test]
+fn swing_and_step_away_in_one_tick() {
+    let r = survived("zombie at arm's length", open(STONE, &[(ZOMBIE, 2.0, 0.5)]));
+    assert!(r.moving_swings >= 1 && r.kills == 1, "{r:?}");
 }

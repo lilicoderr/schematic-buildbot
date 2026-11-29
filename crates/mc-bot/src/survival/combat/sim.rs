@@ -58,6 +58,13 @@ pub struct Outcome {
     pub ate: u32,
     pub exposed_ticks: u32,
     pub placed: u32,
+    /// Health lost to every hit, and how many of the hits were arrows.
+    pub taken: f64,
+    pub arrow_hits: u32,
+    /// Swings made in a tick in which the bot also walked.
+    pub moving_swings: u32,
+    /// Bow-draw ticks of the nearest drawing skeleton when the shield first went up for it.
+    pub block_at_draw: Option<i32>,
 }
 
 pub struct Sim {
@@ -73,6 +80,10 @@ pub struct Sim {
     pub food: bool,
     /// Blocks the bot may place (cobblestone in the hotbar).
     pub blocks: i32,
+    pub taken: f64,
+    pub arrow_hits: u32,
+    pub moving_swings: u32,
+    pub block_at_draw: Option<i32>,
 }
 
 impl Sim {
@@ -84,7 +95,7 @@ impl Sim {
             .map(|(i, m)| Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap()))
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32 }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None }
     }
 
     /// The bot has food and the given strength.
@@ -165,25 +176,30 @@ impl Sim {
             let mut stride = 0.0;
             let mut blocking = false;
             match decision {
-                Decision::Strike { id, aim, sprint } => {
+                Decision::Strike { id, aim, sprint, path: p } => {
                     assert!(since_swing >= 13, "swung before the charge was full");
                     let i = self.mobs.iter().position(|a| a.mob.id() == id).expect("struck something that is not a tracked mob");
                     let mob = self.mobs[i].mob.clone();
                     assert!(hit_point(&self.grid, self.body.feet, &mob).is_some(), "no sight or reach: {mob:?}");
                     assert!(eye_distance(self.body.feet, &mob) <= REACH && ray_entry(eye(self.body.feet), aim, &mob) <= REACH);
-                    // a shield that is up has to come down first
-                    if self.shield_ticks == 0 {
-                        self.face(aim);
-                        (since_swing, swings) = (0, swings + 1);
-                        if self.mobs[i].hurt(&self.grid, self.body.feet, sprint) {
-                            self.mobs.remove(i);
-                            kills += 1;
-                        }
+                    // the shield comes down and the swing lands in the same tick
+                    self.face(aim);
+                    (since_swing, swings) = (0, swings + 1);
+                    if p.len() > 1 {
+                        self.moving_swings += 1;
+                        (path, stride) = (p, WALK_STEP);
+                    }
+                    if self.mobs[i].hurt(&self.grid, self.body.feet, sprint) {
+                        self.mobs.remove(i);
+                        kills += 1;
                     }
                 }
                 Decision::Block { face, path: p } => {
                     self.face(face);
                     (path, stride, blocking) = (p, BLOCKING_STEP, self.me.shield);
+                    if self.shield_ticks == 0 && self.block_at_draw.is_none() {
+                        self.block_at_draw = self.mobs.iter().filter(|a| a.mob.drawing).map(|a| a.mob.draw_ticks).min();
+                    }
                 }
                 Decision::Move { path: p, face, sprint, .. } => {
                     for c in p.iter().skip(1) {
@@ -259,7 +275,7 @@ impl Sim {
         } else {
             End::TimeUp
         };
-        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed }
+        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, taken: self.taken, arrow_hits: self.arrow_hits, moving_swings: self.moving_swings, block_at_draw: self.block_at_draw, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed }
     }
 
     fn face(&mut self, point: Vec3) {

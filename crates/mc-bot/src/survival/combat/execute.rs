@@ -67,22 +67,22 @@ impl Fighter {
         self.hands.tick()
     }
 
-    /// Look at the mob, check the hit is still legal, and swing.
-    fn strike(&mut self, id: i32, aim: Vec3, sprint: bool) -> Result<()> {
-        if self.blocking {
-            // a vanilla client cannot swing while using an item: lower it first
-            self.lower_shield()?;
-            return self.advance(&mut Vec::new(), 0.0);
-        }
+    /// Look at the mob, check the hit is still legal, swing, and walk `path` in the same tick.
+    fn strike(&mut self, id: i32, aim: Vec3, sprint: bool, mut path: Vec<Cell>) -> Result<()> {
         // only a tracked hostile mob (never anything else) can be hit
         let Some(mob) = self.tracker.mob(id).cloned() else { return self.advance(&mut Vec::new(), 0.0) };
         let sword = kit::held(&self.hands).is_some_and(|w| w.ends_with("_sword"));
         if sword && !sweep_safe(mob.pos, &self.tracker.bystanders()) {
             return self.switch_off_sword();
         }
+        // a vanilla client releases the shield and swings in the same tick
+        self.lower_shield()?;
         self.face(aim);
         self.sprint(sprint)?;
-        self.hands.client.send_pos_look(self.body.on_ground)?;
+        let moving = path.len() > 1;
+        if !moving {
+            self.hands.client.send_pos_look(self.body.on_ground)?;
+        }
         let legal = {
             let h = &self.hands;
             let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
@@ -95,6 +95,10 @@ impl Fighter {
             self.stats.swings += 1;
         }
         self.sprint(false)?;
+        if moving {
+            // the swing was judged from where the body stands now; the step follows it
+            return self.advance(&mut path, WALK_STEP);
+        }
         self.stats.ticks += 1;
         self.since_swing += 1;
         self.tracker.tick();
@@ -112,7 +116,7 @@ impl Fighter {
     /// One tick of `decision`.
     pub fn execute(&mut self, decision: Decision) -> Result<()> {
         match decision {
-            Decision::Strike { id, aim, sprint } => self.strike(id, aim, sprint),
+            Decision::Strike { id, aim, sprint, path } => self.strike(id, aim, sprint, path),
             Decision::Block { face, mut path } => {
                 self.sprint(false)?;
                 self.face(face);
