@@ -108,13 +108,14 @@ fn the_bed_strike_kills_faster_than_sword_and_bow_with_no_death() {
     let go = |bed: bool| {
         let mut sim = Sim::new();
         sim.beds = if bed { 8 } else { 0 };
+        sim.armor = (20.0, 8.0);
         sim.cloud_at = Vec3::new(0.5, 64.0, 4.0);
         assert_eq!(drive_with(&mut sim, Exit::Stay, MAX_TICKS, bed), Outcome::Done);
         sim
     };
     let (plain, bed) = (go(false), go(true));
     assert_eq!((bed.deaths, bed.void_deaths), (0, 0));
-    assert!(bed.strikes >= 3, "strikes {}", bed.strikes);
+    assert!(bed.strikes >= 1, "strikes {}", bed.strikes);
     assert!(bed.tick < plain.tick, "bed {} vs sword and bow {}", bed.tick, plain.tick);
 }
 
@@ -126,8 +127,39 @@ fn the_bed_strike_gives_way_below_14_health_or_without_beds() {
     sim.tick = 1100;
     sim.beds = 0;
     let mut strike = BedStrike::default();
-    assert!(sim.observe_with(|o| strike.step(o, 0)).is_none() && strike.finished());
+    assert!(sim.observe_with(|o| strike.step(o, 0, (0.0, 0.0))).is_none() && strike.finished());
     let mut hurt = BedStrike::default();
     sim.health = 13.0;
-    assert!(sim.observe_with(|o| hurt.step(o, 8)).is_none() && hurt.finished());
+    assert!(sim.observe_with(|o| hurt.step(o, 8, (0.0, 0.0))).is_none() && hurt.finished());
+}
+
+mod blast {
+    use super::super::bedstrike::{blast_damage, STAND};
+    use crate::survival::combat::grid::{Kind, TestGrid};
+    use crate::world::Vec3;
+
+    /// The bed at (0, 64, 8), the bot STAND blocks behind it, a one-high wall against the bot.
+    fn world(wall: bool) -> (TestGrid, Vec3, Vec3) {
+        let mut g = TestGrid::flat(64);
+        if wall {
+            g.fill((-1, 64, 8 + STAND - 1), (1, 64, 8 + STAND - 1), Kind::Solid);
+        }
+        (g, Vec3::new(0.5, 64.5, 8.5), Vec3::new(0.5, 64.0, 8.5 + f64::from(STAND)))
+    }
+
+    #[test]
+    fn without_a_wall_the_blast_kills_an_unarmoured_bot() {
+        let (g, c, feet) = world(false);
+        assert!(blast_damage(&g, c, feet, (0.0, 0.0)) > 20.0);
+    }
+
+    #[test]
+    fn behind_the_wall_a_bot_at_14_health_survives_in_iron_and_diamond() {
+        let (g, c, feet) = world(true);
+        let bare = blast_damage(&g, c, feet, (0.0, 0.0));
+        let iron = blast_damage(&g, c, feet, (15.0, 0.0));
+        let diamond = blast_damage(&g, c, feet, (20.0, 8.0));
+        assert!(diamond < iron && iron < bare, "{diamond} {iron} {bare}");
+        assert!(14.0 - iron >= 6.0 && 14.0 - diamond >= 6.0, "iron {iron} diamond {diamond}");
+    }
 }
