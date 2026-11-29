@@ -15,6 +15,8 @@ mod build_cmd;
 mod build_multi;
 #[path = "build_bot/build_plan.rs"]
 mod build_plan;
+#[path = "build_bot/nether_cmd.rs"]
+mod nether_cmd;
 #[path = "build_bot/plan_cmds.rs"]
 mod plan_cmds;
 #[path = "build_bot/run_cmd.rs"]
@@ -83,6 +85,7 @@ ONE COMMAND (download, plan, check the server, build, verify; run again to resum
   build-bot survival <file or URL> <host:port>  gather the materials in survival (see --help)
   build-bot survival-build <file or URL> <host:port> [--chest x,y,z] | --dry-run  build in survival (1.21.1)
   build-bot seed <seed> [--from x,z]            nearest biomes/structures (seed --help)
+  build-bot nether portal|cast --dry-run | trip | hints   Nether plans (nether --help)
 
 WEB PAGE on this computer (drop a schematic, 3D preview, build, stop):
   build-bot ui [--port N] [--no-open]
@@ -119,6 +122,7 @@ build-bot — 설계도를 Minecraft 오프라인 서버에 건축
   build-bot survival <파일 또는 URL> <host:port>  서바이벌에서 재료 모으기 (--help 참고)
   build-bot survival-build <파일 또는 URL> <호스트:포트> [--chest x,y,z] | --dry-run  서바이벌 건축 (1.21.1)
   build-bot seed <시드> [--from x,z]           가까운 군계·구조물 찾기 (seed --help)
+  build-bot nether portal|cast --dry-run | trip | hints   네더 계획 (nether --help)
 
 이 컴퓨터의 웹 화면 (설계도 끌어다 놓기, 3D 미리보기, 건축, 중지):
   build-bot ui [--port 번호] [--no-open]
@@ -218,6 +222,7 @@ fn main() {
             "survival" => return survival_run_cmd::survival_cmd(rest),
             "survival-build" => return survival_build_cmd::survival_build_cmd(rest),
             "seed" => return seed_cmd::seed_cmd(rest),
+            "nether" => return nether_cmd::nether_cmd(rest),
             _ => {}
         }
     }

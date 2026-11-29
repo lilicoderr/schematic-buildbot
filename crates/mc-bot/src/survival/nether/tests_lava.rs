@@ -62,7 +62,7 @@ fn lava_is_scooped_from_a_distance_and_only_from_a_source() {
     let near = lake.iter().map(|l| (l.x - s.stand.0).abs().max((l.z - s.stand.2).abs())).min().unwrap();
     assert!(near >= 2, "{:?}", s.stand);
     let mut body = Fake::new(w, s.stand, &[("bucket", 1)]);
-    run::scoop(&mut body, &s).unwrap();
+    run::scoop(&mut body, &s, "lava").unwrap();
     assert_eq!(body.count("lava_bucket"), 1);
     let mut flowing = Synth::flat("stone");
     flowing.edits.insert(p(5, 63, 0), ("lava", 2));
