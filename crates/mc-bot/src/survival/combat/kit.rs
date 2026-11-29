@@ -62,7 +62,7 @@ pub fn equip_all(h: &mut Hands) -> Result<()> {
             h.click(from, Click::Swap(40))?;
         }
     }
-    if let Some(weapon) = best_weapon(&carried(h), true) {
+    if let Some(weapon) = super::supply_live::sturdy_weapon(h) {
         h.equip(weapon)?;
     }
     Ok(())

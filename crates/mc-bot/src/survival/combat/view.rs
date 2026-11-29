@@ -22,6 +22,8 @@ pub struct View<'a> {
     /// Blocks in the inventory that can be placed.
     pub blocks: i32,
     pub bow: Bow,
+    /// Gear wear and carried food (supply.rs).
+    pub wear: super::supply::Wear,
 }
 
 /// The bow side of the inventory and the draw in progress.
