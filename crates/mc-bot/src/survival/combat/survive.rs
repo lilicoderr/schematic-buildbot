@@ -47,7 +47,11 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
     // once fleeing, only stop when healthy enough or well away
     mem.fleeing = verdict == Verdict::Flee || (mem.fleeing && close < 24.0 && v.me.health < 12.0);
     if !mem.fleeing {
+        mem.flee_stall.reset();
         return None;
+    }
+    if let Some(d) = mem.flee_stall.check(v) {
+        return Some(d);
     }
     // away from archers, the way that is shot at least: never across their lines of fire
     let shot_at = archers_on(v, v.feet).len() as u32;
@@ -59,7 +63,7 @@ pub fn flee(v: &View, mem: &mut Memory) -> Option<Decision> {
     if let Some(path) = retreat_path(v.grid, from, v.mobs, 20).or_else(|| escape_path(v.grid, from, v.mobs)) {
         let gain = path.last().map_or(0.0, |c| nearest(*c, v.mobs));
         if gain > close + 1.0 {
-            return Some(run(path, Why::Flee));
+            return Some(super::breakout::adjacent_strike(v, path.clone()).unwrap_or_else(|| run(path, Why::Flee)));
         }
     }
     if v.blocks >= WALL_IN_BLOCKS && escape_path(v.grid, from, v.mobs).is_none() {

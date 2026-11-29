@@ -4,10 +4,12 @@
 
 pub mod body;
 pub mod barter;
+pub mod blaze;
 pub mod bridge;
 pub mod cast_frame;
 pub mod crossing;
 pub mod dimension;
+pub mod fortress;
 pub mod frame;
 pub mod guarded;
 pub mod hazard;
