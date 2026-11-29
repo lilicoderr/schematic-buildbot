@@ -80,6 +80,7 @@ pub struct Sim {
     pub food: bool,
     /// Blocks the bot may place (cobblestone in the hotbar).
     pub blocks: i32,
+    pub trace: bool,
     pub taken: f64,
     pub arrow_hits: u32,
     pub moving_swings: u32,
@@ -95,7 +96,7 @@ impl Sim {
             .map(|(i, m)| Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap()))
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32, taken: 0.0, arrow_hits: 0, moving_swings: 0, block_at_draw: None, trace: false }
     }
 
     /// The bot has food and the given strength.
@@ -170,6 +171,11 @@ impl Sim {
                     self.health = (self.health + 6.0).min(20.0);
                     self.me.food = (self.me.food + 6).min(20);
                 }
+            }
+            if self.trace && tick % 10 == 0 {
+                let near: Vec<String> = self.mobs.iter().map(|a| format!("({:.1},{:.1})", a.mob.pos.x, a.mob.pos.z)).collect();
+                let short: String = format!("{decision:?}").chars().take(60).collect();
+                println!("TRACE t{tick} hp{:.0} ({:.1},{:.1}) {} {short}", self.health, self.body.feet.x, self.body.feet.z, near.join(""));
             }
             quiet = decision == Decision::Done;
             let mut path = Vec::new();

@@ -212,3 +212,14 @@ fn swing_and_step_away_in_one_tick() {
     let r = survived("zombie at arm's length", open(STONE, &[(ZOMBIE, 2.0, 0.5)]));
     assert!(r.moving_swings >= 1 && r.kills == 1, "{r:?}");
 }
+
+/// The fight that still died: wounded, archers at 14.5 east and 10.5 west.
+#[test]
+fn wounded_between_archers_trace() {
+    let r = survived("wounded trace", || {
+        let mut s = Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, 14.5, 0.5), (SKELETON, -10.5, 0.5)]);
+        s.trace = true;
+        s
+    });
+    assert_eq!(r.end, End::Won, "{r:?}");
+}
