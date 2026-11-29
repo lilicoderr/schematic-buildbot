@@ -22,6 +22,8 @@ pub struct Job<'a> {
     pub schem: &'a Schematic,
     pub origin: (i32, i32, i32),
     pub protocol: i32,
+    /// Blocks that already stand before any plan starts (a repair after a bot dropped out).
+    pub prebuilt: &'a [(BlockPos, String)],
 }
 
 /// Plan positions the plan leaves out or would build in another state.
@@ -63,7 +65,7 @@ impl Job<'_> {
                 return Err("a strip has nothing it can build".into());
             }
             let part = Schematic { name: self.schem.name.clone(), blocks: blocks.clone() };
-            let plan = self.slice(&part, &Setup { start: Some(start), fence, prebuilt: Vec::new(), sighted: false })?;
+            let plan = self.slice(&part, &Setup { start: Some(start), fence, prebuilt: self.prebuilt.to_vec(), sighted: false })?;
             let mut out = bad(&plan);
             if out.is_empty() {
                 return Ok((plan, left));
@@ -131,9 +133,11 @@ impl Job<'_> {
 
     /// Bot 0 builds what is left, alone, from where its strip plan ended.
     fn later(&self, so_far: &MultiPlan, left: Vec<Block>) -> Result<Part, String> {
-        let prebuilt: Vec<(BlockPos, String)> = so_far.standing_before(1);
+        let mut prebuilt: Vec<(BlockPos, String)> = self.prebuilt.to_vec();
+        prebuilt.extend(so_far.standing_before(1));
         let first = &so_far.phases[0][0].plan;
         let mut w = World::new(self.origin.1, first.header.start);
+        w.preload(self.prebuilt);
         for st in &first.steps {
             // checkpoints count only the whole plan's own blocks, which this world holds
             sim::apply(&mut w, st).map_err(|e| format!("replaying bot 0: {e}"))?;

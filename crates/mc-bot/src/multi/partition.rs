@@ -94,7 +94,7 @@ impl Search<'_> {
             return known.clone();
         }
         let found = self.job.plan(&fences(self.axis, cuts)).and_then(|multi| {
-            joint::check(&multi, self.job.schem, self.job.origin)?;
+            joint::check_from(&multi, self.job.schem, self.job.origin, self.job.prebuilt)?;
             Ok(multi)
         });
         let result = match found {
@@ -122,6 +122,15 @@ pub fn partition(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, bots
     if !(2..=MAX_BOTS).contains(&bots) {
         return Err(format!("--bots must be 2..={MAX_BOTS}"));
     }
+    partition_from(schem, origin, protocol, bots, &[], say)
+}
+
+/// [`partition`] for the rest of a build (one bot is allowed): `schem` holds the blocks still to
+/// place and `prebuilt` what already stands.
+pub fn partition_from(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, bots: usize, prebuilt: &[(BlockPos, String)], say: &mut dyn FnMut(&str)) -> Result<MultiPlan, String> {
+    if !(1..=MAX_BOTS).contains(&bots) {
+        return Err(format!("bots must be 1..={MAX_BOTS}"));
+    }
     let at: HashMap<BlockPos, &Block> = schem
         .blocks
         .iter()
@@ -134,7 +143,7 @@ pub fn partition(schem: &Schematic, origin: (i32, i32, i32), protocol: i32, bots
         let (Some(&lo), Some(&hi)) = (coords.first(), coords.last()) else { return Err("the schematic has no blocks".into()) };
         let legal = |c: i32| legal_cut(&at, axis, c);
         let Some(start) = snap(&even_cuts(&coords, bots), lo, hi, &legal) else { continue };
-        let job = part_plan::Job { schem, origin, protocol };
+        let job = part_plan::Job { schem, origin, protocol, prebuilt };
         let mut search = Search { job, axis, seen: HashMap::new(), best: None, say: &mut *say };
         balance(&mut search, start, lo, hi, &legal);
         if let Some(found) = search.best {
