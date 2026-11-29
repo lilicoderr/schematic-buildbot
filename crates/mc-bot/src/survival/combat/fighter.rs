@@ -85,6 +85,19 @@ impl Fighter {
         }
     }
 
+    /// One tick of standing still: gravity and the server's pushes still act on the body and the
+    /// resulting position goes to the server. A server never drops a player by itself, so a
+    /// bot that only reads packets between fights would hover over a removed floor.
+    pub fn hold(&mut self) -> Result<()> {
+        self.sense();
+        let h = &mut self.hands;
+        let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
+        self.body.step(&grid, (0.0, 0.0), false);
+        h.client.feet = self.body.feet;
+        h.client.send_pos_look(self.body.on_ground)?;
+        self.hands.tick()
+    }
+
     /// Decide on what the server has shown so far.
     pub fn think(&mut self) -> Decision {
         let h = &self.hands;

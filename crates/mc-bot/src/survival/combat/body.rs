@@ -140,4 +140,21 @@ mod tests {
         }
         assert!(top > 64.5 && body.feet.x > 1.0 && body.on_ground && (body.feet.y - 64.0).abs() < 1e-6);
     }
+
+    #[test]
+    fn a_bot_standing_still_falls_when_its_floor_is_removed() {
+        let mut g = TestGrid::flat(64);
+        g.fill((-2, 60, -2), (2, 63, 2), Kind::Solid);
+        let mut body = Body::at(Vec3::new(0.5, 64.0, 0.5));
+        for _ in 0..5 {
+            body.step(&g, (0.0, 0.0), false);
+        }
+        assert!(body.on_ground && (body.feet.y - 64.0).abs() < 1e-9);
+        g.fill((-2, 63, -2), (2, 63, 2), Kind::Air);
+        g.fill((-2, 60, -2), (2, 62, 2), Kind::Air);
+        for _ in 0..40 {
+            body.step(&g, (0.0, 0.0), false);
+        }
+        assert!(body.feet.y < 60.5 && body.on_ground, "{body:?}");
+    }
 }
