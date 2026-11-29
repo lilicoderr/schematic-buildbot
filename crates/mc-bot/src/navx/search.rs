@@ -17,12 +17,14 @@ impl Plan {
     }
 }
 
-fn unwind(came: &HashMap<Cell, Move>, start: Cell, mut at: Cell) -> Vec<Move> {
+type Key = (Cell, bool);
+
+fn unwind(came: &HashMap<Key, Move>, start: Cell, mut at: Key) -> Vec<Move> {
     let mut path = Vec::new();
-    while at != start {
+    while at != (start, false) {
         let m = came[&at];
         path.push(m);
-        at = m.from;
+        at = (m.from, m.from_placed);
     }
     path.reverse();
     path
@@ -31,32 +33,35 @@ fn unwind(came: &HashMap<Cell, Move>, start: Cell, mut at: Cell) -> Vec<Move> {
 /// A* from `start` to `goal`. When the node budget runs out the path to the expanded cell that
 /// looked closest to the goal is returned with `complete == false` (the caller walks it, then plans again).
 pub fn plan(g: &dyn Grid, cfg: &Cfg, start: Cell, goal: &Goal) -> Plan {
-    let mut best: HashMap<Cell, u32> = HashMap::from([(start, 0)]);
-    let mut came: HashMap<Cell, Move> = HashMap::new();
-    let mut open = BinaryHeap::from([Reverse((goal.h(start), 0u32, start))]);
+    let s0: Key = (start, false);
+    let mut best: HashMap<Key, u32> = HashMap::from([(s0, 0)]);
+    let mut came: HashMap<Key, Move> = HashMap::new();
+    let mut open = BinaryHeap::from([Reverse((goal.h(start), 0u32, s0))]);
     let mut expanded = 0;
-    let mut closest = (goal.h(start), 0u32, start);
-    while let Some(Reverse((_, cost, cur))) = open.pop() {
-        if cost > best[&cur] {
+    let mut closest = (goal.h(start), 0u32, s0);
+    while let Some(Reverse((_, cost, key))) = open.pop() {
+        let cur = key.0;
+        if cost > best[&key] {
             continue;
         }
         if goal.reached(cur) {
-            return Plan { moves: unwind(&came, start, cur), complete: true, cost, expanded };
+            return Plan { moves: unwind(&came, start, key), complete: true, cost, expanded };
         }
         let h = goal.h(cur);
         if (h, cost) < (closest.0, closest.1) {
-            closest = (h, cost, cur);
+            closest = (h, cost, key);
         }
         expanded += 1;
         if expanded > cfg.max_nodes {
             break;
         }
-        for m in moves_from(g, cfg, cur) {
+        for m in moves_from(g, cfg, cur, key.1) {
             let ng = cost + m.cost;
-            if best.get(&m.to).is_none_or(|&old| ng < old) {
-                best.insert(m.to, ng);
-                came.insert(m.to, m);
-                open.push(Reverse((ng + goal.h(m.to), ng, m.to)));
+            let k = (m.to, m.placed);
+            if best.get(&k).is_none_or(|&old| ng < old) {
+                best.insert(k, ng);
+                came.insert(k, m);
+                open.push(Reverse((ng + goal.h(m.to), ng, k)));
             }
         }
     }
@@ -97,7 +102,7 @@ impl Navigator {
     }
 
     fn legal(&self, g: &dyn Grid) -> bool {
-        self.remaining().iter().all(|m| moves_from(g, &self.cfg, m.from).iter().any(|x| x.kind == m.kind && x.to == m.to))
+        self.remaining().iter().all(|m| moves_from(g, &self.cfg, m.from, m.from_placed).iter().any(|x| x.kind == m.kind && x.to == m.to))
     }
 
     /// The move to make from `pos`. `changed` lists blocks that changed since the last call.

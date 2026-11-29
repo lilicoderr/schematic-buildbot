@@ -43,7 +43,7 @@ fn straight_and_diagonal_costs() {
 fn no_corner_cutting() {
     let mut g = TestGrid::new();
     g.set((1, 1, 0), Blk::Hard).set((1, 2, 0), Blk::Hard);
-    let m = moves_from(&g, &cfg(), (0, 1, 0));
+    let m = moves_from(&g, &cfg(), (0, 1, 0), false);
     assert!(!m.iter().any(|m| m.kind == MoveKind::Diagonal && m.to == (1, 1, 1)));
 }
 
@@ -65,15 +65,15 @@ fn tall_fall_costs_damage_and_water_negates_it() {
     g.set((1, -7, 0), Blk::Solid);
     let mut c = cfg();
     c.max_fall = 8;
-    let hard = moves_from(&g, &c, (0, 1, 0)).into_iter().find(|m| matches!(m.kind, MoveKind::Fall(_))).unwrap();
+    let hard = moves_from(&g, &c, (0, 1, 0), false).into_iter().find(|m| matches!(m.kind, MoveKind::Fall(_))).unwrap();
     assert_eq!(hard.kind, MoveKind::Fall(7));
     assert!(hard.cost >= 4 * c.fall_damage_cost);
     g.set((1, -6, 0), Blk::Water);
-    let wet = moves_from(&g, &c, (0, 1, 0)).into_iter().find(|m| matches!(m.kind, MoveKind::Fall(_))).unwrap();
+    let wet = moves_from(&g, &c, (0, 1, 0), false).into_iter().find(|m| matches!(m.kind, MoveKind::Fall(_))).unwrap();
     assert!(wet.cost < hard.cost - 3 * c.fall_damage_cost);
     c.max_fall = 3;
     g.set((1, -6, 0), Blk::Air);
-    assert!(!moves_from(&g, &c, (0, 1, 0)).iter().any(|m| matches!(m.kind, MoveKind::Fall(_))));
+    assert!(!moves_from(&g, &c, (0, 1, 0), false).iter().any(|m| matches!(m.kind, MoveKind::Fall(_))));
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn lava_is_never_entered_and_costs_nearby() {
 }
 
 fn nearby_walk_cost(g: &TestGrid, to: Cell) -> u32 {
-    moves_from(g, &cfg(), (0, 1, 0)).into_iter().find(|m| m.to == to).unwrap().cost
+    moves_from(g, &cfg(), (0, 1, 0), false).into_iter().find(|m| m.to == to).unwrap().cost
 }
 
 #[test]

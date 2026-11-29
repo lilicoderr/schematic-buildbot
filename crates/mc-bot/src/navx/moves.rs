@@ -24,6 +24,10 @@ pub struct Move {
     pub from: Cell,
     pub to: Cell,
     pub cost: u32,
+    /// `from` stands on a block this path placed (the grid does not know it yet).
+    pub from_placed: bool,
+    /// `to` stands on a block this move places.
+    pub placed: bool,
 }
 
 const DIRS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
@@ -69,10 +73,13 @@ fn step_cost(g: &dyn Grid, cfg: &Cfg, to: Cell, base: u32) -> u32 {
 }
 
 /// Every legal move from feet cell `c`.
-pub fn moves_from(g: &dyn Grid, cfg: &Cfg, c: Cell) -> Vec<Move> {
+pub fn moves_from(g: &dyn Grid, cfg: &Cfg, c: Cell, from_placed: bool) -> Vec<Move> {
     let mut out = Vec::new();
-    let mut push = |kind, to: Cell, cost: u32| out.push(Move { kind, from: c, to, cost });
-    let grounded = stand(g, c);
+    let mut push = |kind, to: Cell, cost: u32| {
+        let placed = matches!(kind, MoveKind::Bridge | MoveKind::Pillar);
+        out.push(Move { kind, from: c, to, cost, from_placed, placed })
+    };
+    let grounded = from_placed || stand(g, c);
     let below = g.at(add(c, 0, -1, 0));
     for (dx, dz) in DIRS {
         let n = add(c, dx, 0, dz);
@@ -98,14 +105,14 @@ pub fn moves_from(g: &dyn Grid, cfg: &Cfg, c: Cell) -> Vec<Move> {
             }
         }
         tunnel(g, cfg, c, (dx, dz), grounded, &mut push);
-        if cfg.can_place && grounded && below.full() && open(g, n) && g.at(add(n, 0, -1, 0)) == Blk::Air {
+        if cfg.can_place && grounded && (from_placed || below.full()) && open(g, n) && g.at(add(n, 0, -1, 0)) == Blk::Air {
             push(MoveKind::Bridge, n, step_cost(g, cfg, n, 5 + cfg.place_cost));
         }
     }
     if grounded {
         diagonals(g, cfg, c, &mut push);
     }
-    vertical(g, cfg, c, &mut push);
+    vertical(g, cfg, c, grounded, &mut push);
     out
 }
 
@@ -118,7 +125,7 @@ fn diagonals(g: &dyn Grid, cfg: &Cfg, c: Cell, push: &mut dyn FnMut(MoveKind, Ce
     }
 }
 
-fn vertical(g: &dyn Grid, cfg: &Cfg, c: Cell, push: &mut dyn FnMut(MoveKind, Cell, u32)) {
+fn vertical(g: &dyn Grid, cfg: &Cfg, c: Cell, grounded: bool, push: &mut dyn FnMut(MoveKind, Cell, u32)) {
     let here = g.at(c);
     let (up, dn) = (add(c, 0, 1, 0), add(c, 0, -1, 0));
     if here == Blk::Climb && g.at(add(c, 0, 2, 0)).passable() && g.at(up).passable() {
@@ -133,10 +140,10 @@ fn vertical(g: &dyn Grid, cfg: &Cfg, c: Cell, push: &mut dyn FnMut(MoveKind, Cel
     if here == Blk::Water && g.at(dn) == Blk::Water {
         push(MoveKind::SwimDown, dn, step_cost(g, cfg, dn, 8));
     }
-    if cfg.can_place && stand(g, c) && here == Blk::Air && g.at(up).passable() && g.at(add(c, 0, 2, 0)).passable() {
+    if cfg.can_place && grounded && here == Blk::Air && g.at(up).passable() && g.at(add(c, 0, 2, 0)).passable() {
         push(MoveKind::Pillar, up, step_cost(g, cfg, up, 2 + cfg.place_cost));
     }
-    if cfg.can_break && stand(g, c) && safe_break(g, dn) && g.at(add(dn, 0, -1, 0)).full() && !nearby_lava(g, dn) {
+    if cfg.can_break && grounded && safe_break(g, dn) && g.at(add(dn, 0, -1, 0)).full() && !nearby_lava(g, dn) {
         push(MoveKind::DigDown, dn, step_cost(g, cfg, dn, 6 + cfg.break_cost));
     }
 }
