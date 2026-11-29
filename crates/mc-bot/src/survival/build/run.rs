@@ -1,6 +1,7 @@
 //! The build loop. Every step is first applied to the simulator's world model, which says where
 //! the bot must be afterwards; the real world is then made to agree or the run stops.
 
+use super::excursion::safe_steps;
 use super::needs::step_items;
 use super::prepare::Ready;
 use super::restock::Supply;
@@ -169,7 +170,8 @@ impl Builder<'_> {
 pub fn run(h: &mut Hands, plan: &Plan, ready: &Ready, config: &Config, say: &mut dyn FnMut(&str)) -> Result<Report> {
     let (from, off) = (ready.from, ready.off);
     let reserve = ready.needs.scaffold_required();
-    let supply = Supply { plan, chests: &config.chests, scaffold: &ready.scaffold, reserve, trips: 0, quiet_until: 0 };
+    let safe = safe_steps(plan);
+    let supply = Supply { plan, chests: &config.chests, scaffold: &ready.scaffold, reserve, trips: 0, quiet_until: 0, safe };
     let world = World::new(plan.header.origin.1, plan.header.start);
     let mut b = Builder { plan, off, scaffold: ready.scaffold.clone(), world, supply, scaffold_cells: HashSet::new(), report: Report::default() };
     // replay what an earlier run did

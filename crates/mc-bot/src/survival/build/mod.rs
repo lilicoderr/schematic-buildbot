@@ -5,6 +5,7 @@
 //! [`needs`] says what a plan costs, [`prepare`] checks it all before the first block, and
 //! [`run`] builds, resuming from [`state`]. Limits: docs/SURVIVAL_BUILD.md.
 
+pub mod excursion;
 pub mod needs;
 pub mod prepare;
 pub mod restock;

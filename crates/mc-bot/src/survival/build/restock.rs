@@ -1,5 +1,6 @@
 //! Keeping the inventory stocked from the supply chests.
 
+use super::excursion::window;
 use super::needs::{carry_list, step_items};
 use super::supply::{carried, go_to, reachable, withdraw};
 use crate::plan::{Plan, Step};
@@ -21,6 +22,8 @@ pub struct Supply<'a> {
     pub trips: u32,
     /// No early trip before this step: the last one brought nothing.
     pub quiet_until: usize,
+    /// The steps before which a chest can be reached ([`safe_steps`]).
+    pub safe: Vec<bool>,
 }
 
 /// What the steps from `from` (at most `count` of them) will take from the inventory.
@@ -66,18 +69,20 @@ impl Supply<'_> {
         Ok(taken)
     }
 
-    /// Before step `i`: it must have its items. Restock early when a chest is easy to reach, and
-    /// at the latest when the step itself would run out.
+    /// Before step `i`: it must have its items. Wherever a chest can be reached, restock unless
+    /// the pockets last until the next such place; and in any case when the step would run out.
     pub fn ensure(&mut self, h: &mut Hands, i: usize) -> Result<()> {
         let now = self.short(h, i, 1);
-        if now.is_none() && self.short(h, i, LOOKAHEAD).is_none() {
+        let early = i >= self.quiet_until
+            && self.safe.get(i) == Some(&true)
+            && self.short(h, i, window(&self.safe, i, LOOKAHEAD)).is_some();
+        if now.is_none() && !early {
             return Ok(());
         }
         let can_go = self.chests.iter().any(|&c| reachable(h, c).is_some());
         if can_go {
             // an early trip that brings nothing is not repeated until the step really runs out
-            let early = i >= self.quiet_until && h.cell().1 == self.plan.header.origin.1;
-            if (now.is_some() || early) && self.trip(h, i)? == 0 {
+            if self.trip(h, i)? == 0 {
                 self.quiet_until = i + LOOKAHEAD;
             }
         }
