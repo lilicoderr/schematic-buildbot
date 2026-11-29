@@ -1,6 +1,7 @@
 //! Running the planners on a live bot (the `bridge_trial` example, and the hooks other modules
 //! call): one client tick per call, one move per tick.
 use super::bridge::{Bridge, Opts, Stop};
+use crate::survival::combat::grid::Grid;
 use super::clutch::{Clutch, Dim, Kit};
 use super::knock::Recovery;
 use super::phys::Rig;
@@ -20,6 +21,24 @@ pub struct Report {
     pub clutches: u32,
     pub saves: u32,
     pub done: bool,
+    /// Why it ended when not done: "stuck", "no blocks", "ticks".
+    pub reason: &'static str,
+}
+
+/// Print the per-tick state of a bridge to stderr (the `--trace` flag of `bridge_trial`).
+pub static TRACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The bot died: ask for the respawn, wait to be placed again and start from a clean slate.
+pub fn revive(f: &mut Fighter) -> Result<bool> {
+    let ok = f.hands.come_back().is_ok();
+    f.tracker.forget_all();
+    f.sense();
+    Ok(ok)
+}
+
+/// Move a stack of blocks into the hotbar and hold it (the kit may sit in the main inventory).
+fn hold_blocks(f: &mut Fighter, item: &str) -> Result<()> {
+    f.hands.equip(item)
 }
 
 pub fn block_in_kit(f: &Fighter) -> Option<&'static str> {
@@ -84,9 +103,20 @@ pub fn bridge(f: &mut Fighter, dir: (i32, i32), n: i32, opts: Opts, up: bool, di
     let mut rec = Recovery { fell_from: f.body.feet.y, level: f.body.feet.y.round() as i32 - 1, ..Recovery::default() };
     let mut rig = Rig { body: f.body, sneak: false };
     let mut report = Report::default();
+    let trace = TRACE.load(std::sync::atomic::Ordering::Relaxed);
+    let mut last = (0, f.body.feet, 0u32, std::time::Instant::now());
+    hold_blocks(f, item)?;
     while b.stop() == Stop::Running && report.ticks < 20 * (n as u32 + 10) * 4 {
         f.sense();
         f.hands.alive()?;
+        // a hard limit whatever the planner is doing: no block and no 0.5 blocks of movement for
+        // 3 s (60 ticks, or the same in seconds when a tick blocks) ends the command
+        if b.placed != last.0 || f.body.feet.dist(last.1) > 0.5 {
+            last = (b.placed, f.body.feet, report.ticks, std::time::Instant::now());
+        } else if report.ticks - last.2 >= 60 || last.3.elapsed() >= std::time::Duration::from_secs(3) {
+            report.reason = "stuck";
+            break;
+        }
         rig.body = f.body;
         let blocks = kit::blocks(&f.hands);
         let grid = WorldGrid::new(f.hands.client.ver.tables, &f.hands.client.chunks, rig.body.feet);
@@ -99,11 +129,28 @@ pub fn bridge(f: &mut Fighter, dir: (i32, i32), n: i32, opts: Opts, up: bool, di
             }
             None => b.step(&rig, &grid, blocks, !f.tracker.projectiles().is_empty()),
         };
+        if trace {
+            let h = &f.hands;
+            let held = h.inv.held().map_or("-".to_string(), |s| format!("{}x{}", h.item_name(s.item), s.count));
+            let sup = b.support_of(&grid, rig.body.feet);
+            eprintln!(
+                "t{:04} feet=({:.2},{:.2},{:.2}) ground={} support={:?}/{:?} mode={:?} idle={} place={:?} aim={} walk=({:.2},{:.2}) sneak={} block={} bucket={} held={} blocks={} placed={} refused={} fell_back={} arrows={}",
+                report.ticks, rig.body.feet.x, rig.body.feet.y, rig.body.feet.z, rig.body.on_ground, sup, grid.kind(sup), b.opts.mode, b.idle, act.place, act.aim.is_some(),
+                act.walk.0, act.walk.1, act.sneak, act.block, bucket.is_some(), held, blocks, b.placed, b.refused, b.fell_back, !f.tracker.projectiles().is_empty()
+            );
+        }
         apply(f, &mut rig, &act, Some(item), bucket)?;
         report.ticks += 1;
         if blocks == 0 {
+            report.reason = "no blocks";
             break;
         }
+    }
+    if report.reason.is_empty() && b.stop() == Stop::Stuck {
+        report.reason = "stuck";
+    }
+    if report.reason.is_empty() && b.stop() == Stop::Running {
+        report.reason = "ticks";
     }
     Ok(Report { placed: b.placed, fell_back: b.fell_back, clutches: rec.clutches, saves: rec.saves, done: b.stop() == Stop::Done, ..report })
 }
