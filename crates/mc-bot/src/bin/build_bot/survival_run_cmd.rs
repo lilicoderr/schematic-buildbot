@@ -1,0 +1,132 @@
+//! `build-bot survival <schematic> <host:port>`: gather and make a blueprint's materials
+//! in survival, on foot. It stops with the materials carried or stored in chests.
+
+use super::plan_cmds::fail;
+use mc_bot::survival::combat::fighter::Fighter;
+use mc_bot::survival::plan::{plan, wanted_for, Inventory};
+use mc_bot::survival::run::ctx::Hint;
+use mc_bot::survival::run::fight::CombatGuard;
+use mc_bot::survival::run::{Outcome, Run, State};
+use mc_bot::{tr, version};
+use mc_seed::{biome_id, Dimension, Version, World};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+struct Args {
+    source: Option<String>,
+    server: String,
+    name: String,
+    wanted: BTreeMap<String, u32>,
+    state: Option<String>,
+    minutes: Option<u64>,
+    seed: Option<i64>,
+}
+
+fn usage() -> String {
+    tr!(
+        "usage: build-bot survival <schematic> <host:port> [options]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [options]\n  --name NAME     bot name (default SurvivalBot)\n  --state FILE    resume file (default survival-NAME.state)\n  --minutes N     stop (resumably) after N minutes\n  --seed N        your world's seed, only used to head for a forest\n1.21.1 offline-mode servers only. The bot gathers and crafts; it ends with the materials in its\ninventory or in chests it placed. It does not build yet. Only run it where you may dig.",
+        "사용법: build-bot survival <설계도> <host:port> [옵션]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [옵션]\n  --name 이름     봇 이름 (기본 SurvivalBot)\n  --state 파일    이어하기 파일 (기본 survival-이름.state)\n  --minutes N     N분 뒤 중단 (이어하기 가능)\n  --seed N        내 월드의 시드. 숲 방향을 찾는 데만 씁니다 (선택)\n1.21.1 오프라인 모드 서버 전용. 채집·제작까지만 하며, 끝나면 재료는 인벤토리나 봇이 놓은\n상자에 있습니다. 건축은 아직 하지 않습니다. 파도 되는 곳에서만 실행하세요."
+    )
+}
+
+fn parse(args: &[String]) -> Args {
+    let mut out = Args {
+        source: None, server: String::new(), name: "SurvivalBot".into(),
+        wanted: BTreeMap::new(), state: None, minutes: None, seed: None,
+    };
+    let mut positional = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = || it.next().cloned().unwrap_or_else(|| fail(usage()));
+        match a.as_str() {
+            "-h" | "--help" => {
+                println!("{}", usage());
+                std::process::exit(0);
+            }
+            "--name" => out.name = value(),
+            "--state" => out.state = Some(value()),
+            "--minutes" => out.minutes = Some(value().parse().unwrap_or_else(|_| fail(usage()))),
+            "--seed" => out.seed = Some(value().parse().unwrap_or_else(|_| fail(usage()))),
+            "--lang" => drop(value()),
+            "--want" => {
+                let pair = value();
+                let (item, n) = pair.split_once('=').unwrap_or((&pair, "1"));
+                let inv = Inventory::parse(&format!("{item} {n}"));
+                let checked = inv.unwrap_or_else(|_| fail(tr!("--want: unknown {}", "--want: 알 수 없음 {}", pair)));
+                let tools = checked.tools.into_iter().map(|t| (t.0, 1));
+                for (item, n) in checked.items.into_iter().chain(tools) {
+                    *out.wanted.entry(item).or_default() += n;
+                }
+            }
+            s if s.starts_with("--") => fail(tr!("unknown option {}", "알 수 없는 옵션 {}", s)),
+            _ => positional.push(a.clone()),
+        }
+    }
+    out.server = positional.pop().unwrap_or_else(|| fail(usage()));
+    out.source = positional.pop();
+    if !positional.is_empty() || out.source.is_none() == out.wanted.is_empty() {
+        fail(usage());
+    }
+    out
+}
+
+/// The nearest forest of the overworld for this seed.
+fn forest_hint(seed: i64) -> Option<Hint> {
+    let version = Version::parse("1.21.1")?;
+    let world = World::new(version, Dimension::Overworld, seed)?;
+    let woods = ["forest", "birch_forest", "flower_forest", "taiga", "dark_forest", "jungle"];
+    let ids: Vec<i32> = woods.iter().filter_map(|n| biome_id(version, n)).collect();
+    Some(Box::new(move |x, z| world.nearest_biome(&ids, (x, z), 1024).map(|hit| (hit.x, hit.z))))
+}
+
+pub fn survival_cmd(args: &[String]) {
+    let mut a = parse(args);
+    version::set_active(version::lookup("1.21.1").unwrap_or_else(|e| fail(e.to_string())));
+    if let Some(source) = &a.source {
+        let schem = super::load_schematic(source)
+            .unwrap_or_else(|e| fail(tr!("failed to load blueprint ({}): {}", "설계도 불러오기 실패({}): {}", source, e)));
+        a.wanted = wanted_for(&schem);
+    }
+    let preview = plan(&a.wanted, &Inventory::default());
+    println!("{}", tr!("{} tasks from an empty inventory", "빈 인벤토리 기준 작업 {}개", preview.tasks.len()));
+    let (host, port) = match a.server.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse().unwrap_or_else(|_| fail(usage()))),
+        None => (a.server.clone(), 25565),
+    };
+    let path = a.state.clone().unwrap_or_else(|| format!("survival-{}.state", a.name));
+    let state = State::load(path.into()).unwrap_or_else(|e| fail(e.to_string()));
+    let fighter = Fighter::join(&format!("{host}:{port}"), &host, port, &a.name)
+        .unwrap_or_else(|e| fail(tr!("cannot join: {}", "접속 실패: {}", e)));
+    let mut run = Run::new(fighter, state);
+    run.guard = Box::new(CombatGuard);
+    run.wood_hint = a.seed.and_then(forest_hint);
+    let started = Instant::now();
+    run.log = Box::new(move |line| {
+        let t = started.elapsed().as_secs();
+        println!("[{:02}:{:02}] {line}", t / 60, t % 60);
+    });
+    run.deadline = a.minutes.map(|m| started + Duration::from_secs(m * 60));
+    let code = match run.run(&a.wanted) {
+        Outcome::Done => {
+            println!("{}", tr!("done: all materials are carried or stored", "완료: 모든 재료를 가졌거나 보관했습니다"));
+            for (at, items) in &run.state.chests {
+                println!("  chest {at:?}: {items:?}");
+            }
+            println!("  {}: {:?}", tr!("carried", "보유"), run.body.hands.inv_summary());
+            0
+        }
+        Outcome::NeedsPerson(left) => {
+            println!("{}", tr!("a person is needed for: {}", "사람이 필요합니다: {}", left.join(", ")));
+            3
+        }
+        Outcome::Stuck(why) => {
+            println!("{}", tr!("stuck: {}", "막힘: {}", why));
+            4
+        }
+        Outcome::Interrupted(why) => {
+            println!("{}", tr!("stopped ({}); run again to resume", "중단({}); 다시 실행하면 이어합니다", why));
+            5
+        }
+    };
+    std::process::exit(code);
+}

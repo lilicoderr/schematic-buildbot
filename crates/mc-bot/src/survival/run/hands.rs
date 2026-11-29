@@ -1,0 +1,125 @@
+//! [`Body`] on the real action layer.
+
+use super::body::{soft, Body, CraftJob, Fail, Res, SmeltJob};
+use crate::nav::Cell;
+use crate::survival::act::{self, smelt::Smelt, Hands};
+use crate::survival::plan::{tools::tool_of, Inventory};
+use crate::world::BlockPos;
+use std::io;
+use std::time::Duration;
+
+/// Sort a failed action into: dead, gone, or worth another try.
+pub(super) fn sorted<T>(h: &Hands, result: io::Result<T>) -> Res<T> {
+    let died = crate::tr!("died", "사망");
+    if h.vitals.health <= 0.0 || h.client.kicked.as_deref() == Some(died.as_str()) {
+        return Err(Fail::Died);
+    }
+    result.map_err(|e| match &h.client.kicked {
+        Some(why) => Fail::Lost(format!("disconnected: {why}")),
+        // the action layer's own reasons; anything else is the connection failing
+        None if e.kind() == io::ErrorKind::Other => Fail::Soft(e.to_string()),
+        None => Fail::Lost(e.to_string()),
+    })
+}
+
+impl Body for Hands {
+    fn feet(&self) -> Cell {
+        self.cell()
+    }
+    fn block(&self, p: BlockPos) -> Option<&'static str> {
+        self.block_name(p)
+    }
+    fn carried(&self) -> Inventory {
+        let mut out = Inventory::default();
+        for stack in self.inv.player.slots[9..45].iter().flatten() {
+            let name = self.item_name(stack.item);
+            let uses = tool_of(name).and_then(|_| act::tables::max_damage(name));
+            let uses = uses.map(|max| u32::from(max).saturating_sub(stack.damage.max(0) as u32));
+            out.add(name, stack.count.max(0) as u32, uses);
+        }
+        out
+    }
+    fn free_slots(&self) -> usize {
+        self.inv.free_storage_slots()
+    }
+    fn food(&self) -> i32 {
+        self.vitals.food
+    }
+    fn step(&mut self, to: Cell) -> Res<()> {
+        let r = self.step_to(to);
+        sorted(self, r)
+    }
+    fn dig(&mut self, p: BlockPos) -> Res<()> {
+        let r = self.dig_block(p);
+        sorted(self, r).map(drop)
+    }
+    fn can_reach(&self, p: BlockPos) -> bool {
+        self.sight_from(self.client.feet, p).is_some()
+    }
+    fn bridge(&mut self, item: &str, floor: BlockPos) -> Res<()> {
+        let r = self.bridge_with(item, floor);
+        sorted(self, r)
+    }
+    fn pillar(&mut self, item: &str) -> Res<()> {
+        let r = self.pillar_with(item);
+        sorted(self, r)
+    }
+    fn place_nearby(&mut self, item: &str) -> Res<BlockPos> {
+        let r = Hands::place_nearby(self, item);
+        sorted(self, r)
+    }
+    fn collect(&mut self, items: &[&str], radius: f64) -> Res<()> {
+        let ids: Vec<i32> = items.iter().filter_map(|i| self.client.ver.tables.item_id(i)).collect();
+        // without a drop of the wanted kind in range there is nothing to wait for
+        let r = self.idle(Duration::from_millis(100)).and_then(|()| {
+            if self.drops.near(self.client.feet, radius, &ids).is_empty() {
+                return Ok(0);
+            }
+            Hands::collect(self, &ids, radius, Duration::from_secs(12))
+        });
+        sorted(self, r).map(drop)
+    }
+    fn craft(&mut self, job: &CraftJob, table: Option<BlockPos>) -> Res<()> {
+        let rows: Vec<Vec<&str>> = job.rows.iter().map(|r| r.iter().map(String::as_str).collect()).collect();
+        let pattern: Vec<&[&str]> = rows.iter().map(Vec::as_slice).collect();
+        let times = job.times as i32;
+        let r = match table {
+            Some(at) => self.craft_table(at, &pattern, &job.output, times),
+            None => self.craft_inventory(&pattern, &job.output, times),
+        };
+        sorted(self, r).map(drop)
+    }
+    fn smelt(&mut self, furnace: BlockPos, job: &SmeltJob) -> Res<()> {
+        let job = Smelt {
+            input: &job.input,
+            count: job.count as i32,
+            fuel: &job.fuel,
+            fuel_count: job.fuel_count as i32,
+            output: &job.output,
+        };
+        let r = Hands::smelt(self, furnace, job);
+        sorted(self, r).map(drop)
+    }
+    fn deposit(&mut self, chest: BlockPos, items: &[(String, u32)]) -> Res<Vec<(String, u32)>> {
+        let r = self.chest_put(chest, items);
+        sorted(self, r)
+    }
+    fn withdraw(&mut self, chest: BlockPos, item: &str, count: u32) -> Res<u32> {
+        let r = self.chest_take(chest, item, count);
+        sorted(self, r)
+    }
+    fn eat(&mut self) -> Res<()> {
+        if self.food_available().is_none() {
+            return soft("no food");
+        }
+        let r = Hands::eat(self);
+        sorted(self, r).map(drop)
+    }
+    fn respawn(&mut self) -> Res<()> {
+        self.come_back().map_err(|e| Fail::Lost(format!("could not respawn: {e}")))
+    }
+    fn rest(&mut self, millis: u64) -> Res<()> {
+        let r = self.idle(Duration::from_millis(millis));
+        sorted(self, r)
+    }
+}

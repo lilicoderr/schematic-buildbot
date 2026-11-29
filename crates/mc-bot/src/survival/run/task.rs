@@ -1,0 +1,78 @@
+//! Executing one planned task, and choosing which one is next.
+
+use super::body::{soft, Body, Res};
+use super::ctx::Run;
+use super::explore::Explorer;
+use super::gather::Quarry;
+use super::wood::SPECIES;
+use crate::survival::plan::{Action, Dimension, SurvivalPlan, Task};
+use std::collections::BTreeSet;
+
+/// The first task the bot can do: not for a person, in the overworld, and not waiting for one.
+pub fn next_task(plan: &SurvivalPlan) -> Option<&Task> {
+    let mut blocked = BTreeSet::new();
+    for task in &plan.tasks {
+        let beyond = match &task.action {
+            Action::Manual { .. } | Action::Smith { .. } => true,
+            Action::Gather { dimension, .. } => *dimension != Dimension::Overworld,
+            _ => false,
+        };
+        if beyond || task.deps.iter().any(|d| blocked.contains(d)) {
+            blocked.insert(task.id);
+        } else {
+            return Some(task);
+        }
+    }
+    None
+}
+
+/// What the plan still wants to consume (not to be put away).
+pub fn needed(plan: &SurvivalPlan) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for task in &plan.tasks {
+        match &task.action {
+            Action::Craft { inputs, .. } => out.extend(inputs.iter().map(|i| i.0.clone())),
+            Action::Smelt { input, fuel, .. } => out.extend([input.clone(), fuel.clone()]),
+            _ => {}
+        }
+    }
+    for s in SPECIES {
+        if out.contains("oak_log") || out.contains("oak_planks") {
+            out.extend([format!("{s}_log"), format!("{s}_planks")]);
+        }
+    }
+    out
+}
+
+impl<B: Body> Run<B> {
+    pub fn execute(&mut self, task: &Task, explorer: &mut Explorer) -> Res<()> {
+        let woods = self.woods.clone();
+        match &task.action {
+            Action::Gather { item, count, blocks, tool, .. } => {
+                self.reclaim_stations()?;
+                let names = woods.names(item);
+                let mut kinds: Vec<String> = blocks.clone();
+                kinds.extend(blocks.iter().flat_map(|b| woods.names(b)));
+                kinds.sort();
+                kinds.dedup();
+                let have: u32 = names.iter().map(|n| self.body.count(n)).sum();
+                self.gather(
+                    &Quarry {
+                        items: names.iter().map(String::as_str).collect(),
+                        blocks: kinds.iter().map(String::as_str).collect(),
+                        total: have + count,
+                        needs_tool: tool.as_ref().is_some_and(|t| t.required),
+                    },
+                    explorer,
+                )
+            }
+            Action::Craft { item, times, table, inputs, pattern, .. } => {
+                self.craft_task(&woods, item, *times, *table, inputs, pattern.as_deref())
+            }
+            Action::Smelt { item, count, input, fuel, fuel_count } => {
+                self.smelt_task(&woods, item, *count, input, fuel, *fuel_count)
+            }
+            Action::Smith { .. } | Action::Manual { .. } => soft("a person has to do this"),
+        }
+    }
+}
