@@ -15,6 +15,8 @@ mod build_cmd;
 mod build_multi;
 #[path = "build_bot/build_plan.rs"]
 mod build_plan;
+#[path = "build_bot/dig_scope.rs"]
+mod dig_scope;
 #[path = "build_bot/nether_cmd.rs"]
 mod nether_cmd;
 #[path = "build_bot/plan_cmds.rs"]

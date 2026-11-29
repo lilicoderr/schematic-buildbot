@@ -4,7 +4,6 @@
 use super::body::NetherBody;
 use super::cast_frame::{cast_site_is_clear, CastStep, FramePlan};
 use super::frame::{inspect, Axis, Frame};
-use super::hazard::safe_to_dig;
 use super::lava::SPREAD_OVERWORLD;
 use super::refill::{refill, Fluid, SourceBook};
 use super::run;
@@ -49,8 +48,7 @@ pub fn cast_frame(
         let done = match step {
             CastStep::Stand(c) => travel(body, *c, guard),
             CastStep::Place { support, face } => body.place_against(temp, *support, *face),
-            CastStep::Dig(at) if safe_to_dig(&*body, *at) => body.dig(*at),
-            CastStep::Dig(at) => fail(format!("digging {at:?} would release a fluid")),
+            CastStep::Dig(at) => run::take_back(body, temp, *at),
             // water first: it is usually carried already, and its trip needs the free bucket
             CastStep::Cast(c) => refill(body, book, Fluid::Water, guard)
                 .and_then(|()| refill(body, book, Fluid::Lava, guard))

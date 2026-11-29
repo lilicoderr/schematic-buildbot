@@ -15,6 +15,8 @@ pub struct State {
     /// Blocks the bot placed and has not taken back.
     pub placed: BTreeSet<Cell>,
     pub home: Option<Cell>,
+    /// The server and goal this file belongs to ([`identity`]).
+    pub world: Option<String>,
     /// Where to save; `None` keeps it in memory.
     pub path: Option<PathBuf>,
 }
@@ -32,6 +34,7 @@ fn show(c: Cell) -> String {
 impl State {
     pub fn to_text(&self) -> String {
         let mut out = format!("{HEADER}\n");
+        out.extend(self.world.as_ref().map(|w| format!("world {w}\n")));
         out.extend(self.home.map(|c| format!("home {}\n", show(c))));
         out.extend(self.death.map(|c| format!("death {}\n", show(c))));
         out.extend(self.stations.iter().map(|(n, &c)| format!("station {n} {}\n", show(c))));
@@ -52,6 +55,7 @@ impl State {
         for line in lines {
             let w: Vec<&str> = line.split_whitespace().collect();
             match *w.first()? {
+                "world" => s.world = Some(w.get(1)?.to_string()),
                 "home" => s.home = Some(cell(&w[1..])?),
                 "death" => s.death = Some(cell(&w[1..])?),
                 "placed" => {
@@ -93,14 +97,40 @@ impl State {
         }
     }
 
+    /// Tie the state to `id`. `false`: it belongs to another server or goal, and its
+    /// places must not be trusted. A file from before this record is adopted.
+    pub fn bind(&mut self, id: &str) -> bool {
+        self.world.get_or_insert_with(|| id.to_string()) == id
+    }
+
     pub fn stored(&self, item: &str) -> u32 {
         self.chests.iter().filter_map(|c| c.1.get(item)).sum()
     }
 }
 
+/// Names a server and what is wanted there (FNV-1a, stable across builds).
+pub fn identity(server: &str, wanted: &BTreeMap<String, u32>) -> String {
+    let goal: String = wanted.iter().map(|(i, n)| format!(" {i}:{n}")).collect();
+    let bytes = format!("{server}{goal}").into_bytes();
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    format!("{hash:016x}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_state_is_only_resumed_where_it_was_made() {
+        let wanted = BTreeMap::from([("dirt".to_string(), 3)]);
+        let here = identity("a:25565", &wanted);
+        assert_ne!(here, identity("b:25565", &wanted));
+        assert_ne!(here, identity("a:25565", &BTreeMap::new()));
+        let mut s = State::default();
+        assert!(s.bind(&here) && s.bind(&here));
+        let mut back = State::parse(&s.to_text()).unwrap();
+        assert!(back.bind(&here) && !back.bind("other"));
+    }
 
     #[test]
     fn text_round_trip() {

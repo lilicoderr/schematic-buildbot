@@ -40,6 +40,12 @@ pub trait NetherBody: View {
     fn natural_name(&self, at: BlockPos) -> Option<&'static str> {
         self.block(at)
     }
+    /// Whether the bot itself put the block at `at` there.
+    fn placed_by_me(&self, at: BlockPos) -> bool;
+    /// Walk away from danger: like `walk`, but nothing may hold it up.
+    fn escape(&mut self, route: &[Cell]) -> Result<()> {
+        self.walk(route)
+    }
     /// Where dropped stacks of `item` lie nearby.
     fn drops(&self, item: &str) -> Vec<Vec3>;
 }
@@ -110,6 +116,7 @@ impl NetherBody for Hands {
         if !self.wait(Duration::from_secs(3), |h| h.block_name(at) == Some(item) && h.count_of(item) < before)? {
             return fail(format!("the server did not place {item} at {at:?}"));
         }
+        self.placed.insert(at);
         Ok(())
     }
 
@@ -153,6 +160,10 @@ impl NetherBody for Hands {
 
     fn is_protected(&self, at: BlockPos) -> bool {
         self.protected.contains(&at) || self.placed.contains(&at)
+    }
+
+    fn placed_by_me(&self, at: BlockPos) -> bool {
+        self.placed.contains(&at)
     }
 
     fn natural_name(&self, at: BlockPos) -> Option<&'static str> {

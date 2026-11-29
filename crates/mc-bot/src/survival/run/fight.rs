@@ -10,28 +10,35 @@ use crate::survival::combat::run::Outcome;
 use crate::survival::combat::tactics::ENGAGE;
 use crate::survival::plan::Inventory;
 use crate::world::BlockPos;
-use std::collections::HashSet;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 const LONGEST_FIGHT: Duration = Duration::from_secs(30);
-/// A mob given up on still counts when it comes this close.
+/// A mob given up on counts again this close, but only if it hurt the bot since or after a pause.
 const AT_ARMS_LENGTH: f64 = 4.0;
+const RETRY: Duration = Duration::from_secs(20);
+
+/// When a mob was given up on, and the health then.
+type GivenUp = HashMap<i32, (Instant, f32)>;
 
 /// Whether the mobs seen (id, distance) call for a fight.
-pub fn engages(seen: &[(i32, f64)], given_up: &HashSet<i32>) -> bool {
-    seen.iter().any(|&(id, d)| d < ENGAGE && (d < AT_ARMS_LENGTH || !given_up.contains(&id)))
+pub fn engages(seen: &[(i32, f64)], given_up: &GivenUp, now: Instant, health: f32) -> bool {
+    seen.iter().any(|&(id, d)| {
+        let again = |&(at, then): &(Instant, f32)| d < AT_ARMS_LENGTH && (health < then || now.duration_since(at) >= RETRY);
+        d < ENGAGE && given_up.get(&id).is_none_or(again)
+    })
 }
 
 #[derive(Default)]
 pub struct CombatGuard {
-    /// Mobs a fight could not get at (or get away from the bot): left alone while far.
-    given_up: HashSet<i32>,
+    /// Mobs a fight could not get at (or get away from the bot).
+    given_up: GivenUp,
 }
 
 impl CombatGuard {
     /// After a fight that landed no blow and left them there, stop starting fights over these.
-    fn give_up_on(&mut self, seen: &[(i32, f64)]) {
-        self.given_up.extend(seen.iter().filter(|s| s.1 < ENGAGE).map(|s| s.0));
+    fn give_up_on(&mut self, seen: &[(i32, f64)], now: Instant, health: f32) {
+        self.given_up.extend(seen.iter().filter(|s| s.1 < ENGAGE).map(|s| (s.0, (now, health))));
     }
 }
 
@@ -43,7 +50,7 @@ fn seen(fighter: &Fighter) -> Vec<(i32, f64)> {
 impl Guard<Fighter> for CombatGuard {
     fn watch(&mut self, fighter: &mut Fighter) -> Res<bool> {
         fighter.sense();
-        if !engages(&seen(fighter), &self.given_up) {
+        if !engages(&seen(fighter), &self.given_up, Instant::now(), fighter.hands.vitals.health) {
             return Ok(false);
         }
         let (swings, kills) = (fighter.stats.swings, fighter.stats.kills);
@@ -54,7 +61,7 @@ impl Guard<Fighter> for CombatGuard {
         }
         let idle = report.stats.swings == swings && report.stats.kills == kills;
         if idle || report.outcome != Outcome::Won {
-            self.give_up_on(&seen(fighter));
+            self.give_up_on(&seen(fighter), Instant::now(), fighter.hands.vitals.health);
         }
         Ok(true)
     }
@@ -98,11 +105,15 @@ mod tests {
     #[test]
     fn a_mob_that_cannot_be_got_at_stops_starting_fights() {
         let mut guard = CombatGuard::default();
-        let far = [(7, 12.0), (9, 60.0)];
-        assert!(engages(&far, &guard.given_up));
-        guard.give_up_on(&far);
-        assert!(!engages(&far, &guard.given_up));
-        assert!(engages(&[(7, 3.0)], &guard.given_up), "up close it is fought again");
-        assert!(engages(&[(7, 12.0), (9, 20.0)], &guard.given_up), "another mob still counts");
+        let now = Instant::now();
+        let (far, close) = ([(7, 12.0), (9, 60.0)], [(7, 3.0)]);
+        assert!(engages(&far, &guard.given_up, now, 20.0));
+        guard.give_up_on(&far, now, 20.0);
+        assert!(!engages(&far, &guard.given_up, now, 20.0));
+        assert!(!engages(&close, &guard.given_up, now, 20.0), "close and harmless: no endless fights");
+        assert!(engages(&close, &guard.given_up, now, 17.0), "it hurt the bot");
+        assert!(engages(&close, &guard.given_up, now + RETRY, 20.0), "tried again after a pause");
+        assert!(!engages(&far, &guard.given_up, now + RETRY, 17.0), "still left alone while far");
+        assert!(engages(&[(7, 12.0), (9, 20.0)], &guard.given_up, now, 20.0), "another mob still counts");
     }
 }

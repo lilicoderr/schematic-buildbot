@@ -38,11 +38,22 @@ pub fn build_portal(body: &mut dyn NetherBody, f: &Frame, temp: &str) -> Result<
             BuildStep::Obsidian(at) => body.place("obsidian", at)?,
             BuildStep::Temp(at) => body.place(temp, at)?,
             BuildStep::Hang { support, face } => body.place_against("obsidian", support, face)?,
-            BuildStep::Remove(at) => body.dig(at)?,
+            BuildStep::Remove(at) => take_back(body, temp, at)?,
             BuildStep::Light(base) => light(body, f, base)?,
         }
     }
     Ok(())
+}
+
+/// Break a temporary block again, only if it still is the one the bot placed.
+pub fn take_back(body: &mut dyn NetherBody, temp: &str, at: BlockPos) -> Result<()> {
+    if !is(&*body, at, temp) || !body.placed_by_me(at) {
+        return fail(format!("{at:?} is not a block this bot placed; leaving it alone"));
+    }
+    if !safe_to_dig(&*body, at) {
+        return fail(format!("digging {at:?} would release a fluid"));
+    }
+    body.dig(at)
 }
 
 /// Light a complete frame by clicking the top of the frame block `base`.
@@ -85,6 +96,15 @@ pub fn cast(body: &mut dyn NetherBody, plan: &CastPlan, temp: &str, spread: i32)
     if lava_reach(&*body, &[t], spread).len() != 1 {
         return fail("the mould is not closed");
     }
+    pour(body, plan).map_err(|e| {
+        let secured = secure_lava(body, plan, temp);
+        std::io::Error::other(format!("{e}; {secured}"))
+    })
+}
+
+/// Pour lava, then water, and take the water back.
+fn pour(body: &mut dyn NetherBody, plan: &CastPlan) -> Result<()> {
+    let t = plan.target;
     body.use_bucket("lava_bucket", plan.pour_lava.aim)?;
     if !body.wait_block(t, &|n| n == "lava", 20)? {
         return fail("the lava did not land in the mould");
@@ -100,6 +120,33 @@ pub fn cast(body: &mut dyn NetherBody, plan: &CastPlan, temp: &str, spread: i32)
         return fail("no obsidian formed");
     }
     Ok(())
+}
+
+/// How far from loose lava the bot gets.
+const RETREAT: i32 = 5;
+
+/// After a failed pour: take the water and the lava back (or cover the lava), then get away.
+/// Says what became of the lava.
+fn secure_lava(body: &mut dyn NetherBody, plan: &CastPlan, temp: &str) -> String {
+    let t = plan.target;
+    for p in [t.offset(Face::Up), t] {
+        for fluid in ["water", "lava"] {
+            if is(&*body, p, fluid) && body.count("bucket") > 0 {
+                if let Some(aim) = fluid_aim(&*body, body.cell(), p) {
+                    // best effort: what is left is checked below
+                    let _ = body.use_bucket("bucket", aim);
+                }
+            }
+        }
+        if is(&*body, p, "lava") {
+            let _ = body.place(temp, p);
+        }
+    }
+    let left: Vec<BlockPos> = [t, t.offset(Face::Up)].into_iter().filter(|&p| is(&*body, p, "lava")).collect();
+    let away = |c: Cell| (c.0 - t.x).abs().max((c.2 - t.z).abs()) >= RETREAT;
+    let retreated = route(&*body, body.cell(), &away).is_some_and(|path| body.escape(&path).is_ok());
+    let lava = if left.is_empty() { "lava secured".to_string() } else { format!("WARNING: LAVA LEFT at {left:?}") };
+    format!("{lava}, {}", if retreated { "retreated" } else { "COULD NOT RETREAT" })
 }
 
 /// A safe cell from which `target` can be seen and reached, never on top of it.

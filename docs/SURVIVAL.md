@@ -99,12 +99,15 @@ checks recipes, stations, fuel, tool tiers and durability.
 ## The gather loop (`build-bot survival`)
 
 ```
-build-bot survival <schematic> <host:port> [--name N] [--state FILE] [--minutes N] [--seed N]
-build-bot survival --want iron_ingot=3 <host:port>
+build-bot survival <schematic> <host:port> --gather-area x1,z1,x2,z2 [--name N] [--state FILE] [--minutes N] [--seed N]
+build-bot survival --want iron_ingot=3 <host:port> --allow-gather-anywhere
 ```
 
 1.21.1, offline mode. It gathers, crafts and smelts until every material is carried or in a chest it
-placed. It does not build. It digs in the world, so run it only where digging is allowed.
+placed. It does not build. It digs in the world, so it refuses to start until you say where:
+`--gather-area x1,z1,x2,z2` (repeatable; nothing outside is dug, except taking back its own blocks),
+or `--allow-gather-anywhere`, which prints a warning that builds may be damaged. `--protect` areas are
+excluded either way. The state file is tied to the server address and the wanted items.
 Exit codes: 0 done, 3 a person is needed, 4 stuck, 5 interrupted (run again to resume).
 
 Code: `crates/mc-bot/src/survival/run/`. The loop drives the `Body` trait; `hands*.rs` implements it
@@ -121,8 +124,9 @@ with the action layer, and the tests run it on a synthetic world.
 - **Other people's work.** It only digs clearly natural terrain (not cobblestone, sandstone, planks or
   other processed blocks), nothing within 2 blocks of a crafted block, logs only as part of a tree
   rooted in soil with wild leaves (never beside player-placed leaves), and its own recorded scaffold.
-  `--protect x1,z1,x2,z2` forbids digging and placing in an area. These are heuristics: a build of
-  plain stone or dirt with nothing crafted near it looks natural, so protect it.
+  It also refuses ground within 6 blocks (4 up or down) of farmland, paths, crops, torches, doors,
+  beds, glass or chests; flat walls one block thick (3x3 or more); small box shaped rooms; and logs
+  lying three or more in a level row. `--protect x1,z1,x2,z2` forbids digging and placing in an area.
   It only ever takes back its own crafting table and furnace; chests are never broken.
 - **Stations** are reused while near and picked up before gathering. A nearly full inventory is emptied
   into a chest. The bot eats carried food, and after a death respawns and goes back for the drops.
@@ -131,13 +135,14 @@ with the action layer, and the tests run it on a synthetic world.
   together with the loop.
 - **`--seed`** (your own world's seed) is only used to head for a forest when no tree is loaded.
 
-**Residual risk.** The rules judge blocks one by one; they cannot know who placed them. A build
-made only of blocks that also occur in nature is treated as terrain: dirt, stone, deepslate, sand
-or netherrack walls, huts and earthworks with no crafted block within 2 blocks; the dirt, water
-channel edges and natural parts of farms and villages farther than 2 blocks from farmland, paths
-or crafted blocks; and a log build on soil that stands within 2 blocks of a real tree's wild
-leaves. There is no automatic distance from structures. Near anybody's property, use `--protect`
-with a generous margin, or run the bot far away.
+**Residual risk.** The rules judge shapes and nearby blocks; they cannot know who placed a block,
+and the structure checks are guesses. Still taken for terrain: natural-block builds lower than three
+or narrower than three (garden walls, mounds, one wide pillars including upright log posts beside a
+tree), walls two or more blocks thick, solid earthworks, irregular or large (over 7 blocks) rooms,
+roofless shapes with curved or stepped walls, and parts of farms and villages farther than the radius
+above from any sign of people. Unloaded blocks show no signs. The checks can also refuse natural
+ground (thin ledges, box shaped caves or the bot's own excavations). Only `--gather-area` kept well
+away from builds, and `--protect` with a generous margin, are dependable.
 
 Not covered: food gathering, the Nether and End, smithing, mob drops (reported as "a person is needed"),
 water crossings, and building.

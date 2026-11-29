@@ -19,6 +19,10 @@ pub struct Area {
 }
 
 impl Area {
+    pub fn contains(&self, p: BlockPos) -> bool {
+        (self.min.0..=self.max.0).contains(&p.x) && (self.min.1..=self.max.1).contains(&p.z)
+    }
+
     pub fn new(a: (i32, i32), b: (i32, i32)) -> Area {
         Area { min: (a.0.min(b.0), a.1.min(b.1)), max: (a.0.max(b.0), a.1.max(b.1)) }
     }
@@ -29,12 +33,18 @@ pub struct Rules {
     /// Blocks this bot placed.
     pub own: HashSet<BlockPos>,
     pub areas: Vec<Area>,
+    /// The only areas that may be dug; `None` does not limit it.
+    pub within: Option<Vec<Area>>,
 }
 
 impl Rules {
     pub fn protected(&self, p: BlockPos) -> bool {
-        let inside = |a: &Area| (a.min.0..=a.max.0).contains(&p.x) && (a.min.1..=a.max.1).contains(&p.z);
-        self.areas.iter().any(inside)
+        self.areas.iter().any(|a| a.contains(p))
+    }
+
+    /// Whether the user allows digging at `p` (protected areas always win).
+    pub fn may_dig_in(&self, p: BlockPos) -> bool {
+        !self.protected(p) && self.within.as_ref().is_none_or(|w| w.iter().any(|a| a.contains(p)))
     }
 }
 
@@ -70,6 +80,16 @@ const SOIL: [&str; 9] = [
     "muddy_mangrove_roots",
 ];
 
+/// Whether `p` is one of three or more logs in a level row: walls are, trunks (at most two
+/// wide) are not.
+fn in_log_line(view: &View, p: BlockPos) -> bool {
+    let log = |x, z| view(BlockPos::new(p.x + x, p.y, p.z + z)).is_some_and(|n| n.ends_with("_log"));
+    [(1, 0), (0, 1)].into_iter().any(|(ax, az)| {
+        let count = |way: i32| (1..=2).take_while(|&i| log(ax * i * way, az * i * way)).count();
+        count(1) + count(-1) >= 2
+    })
+}
+
 /// Whether the log at `p` belongs to a tree that grew there: under it only trunk (or the gap
 /// the bot cut) down to soil, wild leaves around and above it, and no placed ones.
 pub fn wild_tree(view: &View, p: BlockPos) -> bool {
@@ -85,7 +105,7 @@ pub fn wild_tree(view: &View, p: BlockPos) -> bool {
             None => break,
         }
     }
-    if !rooted {
+    if !rooted || in_log_line(view, p) {
         return false;
     }
     let mut wild = 0;

@@ -3,6 +3,7 @@
 use super::ctx::SCAFFOLD;
 use super::ground::{falls, liquid, natural, passable};
 use super::protect::{near_crafted, wild_tree, Rules};
+use super::structure::built_near;
 use crate::nav::Cell;
 use crate::world::{BlockPos, Face};
 
@@ -31,7 +32,9 @@ pub fn safe_to_dig(view: &View, rules: &Rules, p: BlockPos) -> bool {
         return false;
     }
     let tree = || !name.ends_with("_log") || wild_tree(view, p);
-    own_scaffold || (tree() && !near_crafted(view, rules, p))
+    let own = |q: BlockPos| rules.own.contains(&q);
+    own_scaffold
+        || (rules.may_dig_in(p) && tree() && !near_crafted(view, rules, p) && built_near(view, &own, p).is_none())
 }
 
 /// No lava beside the feet, the head or the floor of cell `c`, nor right above the head.

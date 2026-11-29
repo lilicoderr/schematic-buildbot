@@ -27,6 +27,8 @@ pub struct Run<B: Body> {
     pub squeeze: bool,
     /// Areas the user protected: nothing is dug or placed there.
     pub protected: Vec<Area>,
+    /// The only areas gathering may dig; `None` does not limit it (the commands always ask).
+    pub within: Option<Vec<Area>>,
     /// Where to look for wood, from the world seed the user gave: position to a place.
     pub wood_hint: Option<Hint>,
     pub log: Box<dyn FnMut(&str)>,
@@ -43,6 +45,7 @@ impl<B: Body> Run<B> {
             woods: Woods::default(),
             squeeze: false,
             protected: Vec::new(),
+            within: None,
             wood_hint: None,
             log: Box::new(|_| {}),
             deadline: None,
@@ -62,9 +65,25 @@ impl<B: Body> Run<B> {
 
     /// What may not be damaged, and what is the bot's own.
     pub fn rules(&self) -> Rules {
-        let stations = self.state.stations.values().chain(self.state.chests.iter().map(|c| &c.0));
-        let own = self.state.placed.iter().chain(stations).map(|&c| at(c)).collect();
-        Rules { own, areas: self.protected.clone() }
+        // a record only counts while what it records is still there (or is not loaded)
+        let still = |c: &(i32, i32, i32), name: &str| self.body.block(at(*c)).is_none_or(|b| b == name);
+        let stations = self.state.stations.iter().filter(|s| still(s.1, s.0)).map(|s| s.1);
+        let chests = self.state.chests.iter().map(|c| &c.0).filter(|c| still(c, "chest"));
+        let placed = self.state.placed.iter().filter(|&&c| self.may_be_scaffold(c));
+        let own = placed.chain(stations).chain(chests).map(|&c| at(c)).collect();
+        Rules { own, areas: self.protected.clone(), within: self.within.clone() }
+    }
+
+    fn may_be_scaffold(&self, c: (i32, i32, i32)) -> bool {
+        self.body.block(at(c)).is_none_or(|b| SCAFFOLD.contains(&b))
+    }
+
+    /// Forget scaffold that is gone, so that what is put there later is not taken for it.
+    fn expire_placed(&mut self) {
+        let gone: Vec<_> = self.state.placed.iter().copied().filter(|&c| !self.may_be_scaffold(c)).collect();
+        for c in gone {
+            self.state.placed.remove(&c);
+        }
     }
 
     pub fn forget_placed(&mut self, p: BlockPos) {
@@ -81,6 +100,7 @@ impl<B: Body> Run<B> {
         if self.deadline.is_some_and(|d| Instant::now() >= d) {
             return Err(Fail::Lost("time limit reached".into()));
         }
+        self.expire_placed();
         let moved = self.guard.watch(&mut self.body)?;
         if self.body.food() <= HUNGRY {
             match self.body.eat() {

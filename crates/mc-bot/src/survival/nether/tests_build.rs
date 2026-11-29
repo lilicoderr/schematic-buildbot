@@ -19,6 +19,9 @@ pub struct Fake {
     pub feet: Vec3,
     pub inv: HashMap<&'static str, i32>,
     pub sneaking: bool,
+    /// The water bucket refuses to empty.
+    pub dry_water: bool,
+    pub mine: std::collections::HashSet<BlockPos>,
 }
 
 pub fn name(s: &str) -> &'static str {
@@ -31,7 +34,7 @@ pub fn name(s: &str) -> &'static str {
 
 impl Fake {
     pub fn new(world: Synth, cell: Cell, items: &[(&'static str, i32)]) -> Self {
-        Fake { world, feet: cell_feet(cell), inv: items.iter().copied().collect(), sneaking: false }
+        Fake { world, feet: cell_feet(cell), inv: items.iter().copied().collect(), sneaking: false, mine: Default::default(), dry_water: false }
     }
 
     fn eye(&self) -> Vec3 {
@@ -71,6 +74,7 @@ impl Fake {
         }
         self.add(item, -1);
         self.world.set(at, name(item));
+        self.mine.insert(at);
         Ok(())
     }
 }
@@ -154,7 +158,7 @@ impl NetherBody for Fake {
         Ok(())
     }
     fn use_bucket(&mut self, item: &str, aim: Vec3) -> Result<()> {
-        if self.count(item) < 1 {
+        if self.count(item) < 1 || (self.dry_water && item == "water_bucket") {
             return fail(format!("no {item}"));
         }
         // a little past the aimed point, so the ray enters the block behind the face
@@ -193,6 +197,9 @@ impl NetherBody for Fake {
     }
     fn is_protected(&self, _at: BlockPos) -> bool {
         false
+    }
+    fn placed_by_me(&self, at: BlockPos) -> bool {
+        self.mine.contains(&at)
     }
     fn drops(&self, _item: &str) -> Vec<Vec3> {
         Vec::new()
