@@ -98,7 +98,6 @@ fn ladder_climb_and_swim() {
     let mut g = TestGrid::new();
     g.wall(1, 0, 1..=4, Blk::Solid);
     g.wall(0, 0, 1..=4, Blk::Climb);
-    g.wall(0, 0, 1..=0, Blk::Solid);
     let p = plan(&g, &cfg(), (0, 1, 0), &Goal::Y(4));
     assert!(p.complete);
     assert!(p.moves.iter().all(|m| m.kind == MoveKind::ClimbUp));
