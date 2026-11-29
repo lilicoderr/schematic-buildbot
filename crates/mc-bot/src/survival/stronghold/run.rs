@@ -235,7 +235,7 @@ pub fn dig_in(body: &mut dyn StrongBody) -> Result<()> {
         let (drop, aim) = match masonry {
             Some(m) => {
                 let toward = dir_toward(pos(here), m);
-                (i32::from(m.y < here.1 - 1), if toward == (0, 0) { dir } else { toward })
+                (i32::from(m.y < here.1), if toward == (0, 0) { dir } else { toward })
             }
             None => (1, dir),
         };
