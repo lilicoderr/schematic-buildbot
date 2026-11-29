@@ -54,6 +54,73 @@ pub fn jump_ticks(from: Vec3, to: Vec3, stride: f64) -> Vec<Vec3> {
     out
 }
 
+/// Most horizontal blocks one move packet may carry: sprint 0.28 plus a 0.8 knockback and slack.
+/// Vanilla rejects more than 10 blocks per server tick (docs/RE/movement.md section 2, step 6).
+pub const MAX_HORIZ: f64 = 1.2;
+/// Most blocks up in one packet (a jump starts at 0.42).
+pub const MAX_UP: f64 = 1.0;
+/// Most blocks down in one packet (terminal fall speed is 3.92 per tick).
+pub const MAX_DOWN: f64 = 3.92;
+/// A client tick. At most one move packet goes out per tick.
+pub const TICK_MS: u64 = 50;
+
+/// What the guard decided about one move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Admit {
+    /// Send this position now (possibly shortened to the per-tick limit).
+    Send(Vec3),
+    /// A move went out less than a tick ago: wait this many ms, then ask again.
+    Wait(u64),
+}
+
+/// Debug counters of the guard.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MoveStats {
+    pub sent: u64,
+    /// Moves cut down to the per-tick displacement limit (each one is a bug upstream).
+    pub clamped: u64,
+    /// Moves delayed to keep to one per tick.
+    pub deferred: u64,
+}
+
+/// The single choke point for position packets: one per tick, bounded displacement.
+#[derive(Debug, Default)]
+pub struct MoveGuard {
+    last: Option<(Vec3, u64)>,
+    pub stats: MoveStats,
+}
+
+impl MoveGuard {
+    /// The server set our position (teleport): later moves are measured from there.
+    pub fn reset(&mut self, at: Vec3, now_ms: u64) {
+        self.last = Some((at, now_ms));
+    }
+
+    pub fn admit(&mut self, to: Vec3, now_ms: u64) -> Admit {
+        let Some((from, at)) = self.last else {
+            self.last = Some((to, now_ms));
+            self.stats.sent += 1;
+            return Admit::Send(to);
+        };
+        let age = now_ms.saturating_sub(at);
+        if age < TICK_MS {
+            self.stats.deferred += 1;
+            return Admit::Wait(TICK_MS - age);
+        }
+        let (dx, dz) = (to.x - from.x, to.z - from.z);
+        let h = dx.hypot(dz);
+        let k = if h > MAX_HORIZ { MAX_HORIZ / h } else { 1.0 };
+        let dy = (to.y - from.y).clamp(-MAX_DOWN, MAX_UP);
+        let out = Vec3::new(from.x + dx * k, from.y + dy, from.z + dz * k);
+        if k < 1.0 || dy != to.y - from.y {
+            self.stats.clamped += 1;
+        }
+        self.last = Some((out, now_ms));
+        self.stats.sent += 1;
+        Admit::Send(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +160,104 @@ mod tests {
         }
         assert!((last.x - to.x).abs() < 1e-9 && last.y > to.y);
         assert_eq!(jump_ticks(from, to, WALK_STEP).len(), 6);
+    }
+
+    /// Vanilla handleMovePlayer model (docs/RE/movement.md section 2 step 6): distance from the
+    /// position at the start of the server tick, squared, against 100 per packet since that tick.
+    fn vanilla_violations(sent: &[(u64, Vec3)], start: Vec3) -> usize {
+        let (mut good, mut accepted, mut tick, mut n, mut bad) = (start, start, 0u64, 0u32, 0);
+        for &(t, p) in sent {
+            while t / TICK_MS > tick {
+                tick += 1;
+                good = accepted;
+                n = 0;
+            }
+            n += 1;
+            let k = if n > 5 { 1 } else { n };
+            let d2 = (p.x - good.x).powi(2) + (p.y - good.y).powi(2) + (p.z - good.z).powi(2);
+            if d2 > 100.0 * f64::from(k) {
+                bad += 1;
+            } else {
+                accepted = p;
+            }
+        }
+        bad
+    }
+
+    /// Feed wanted positions at the given times through the guard, waiting as the caller would.
+    fn replay(wants: &[(u64, Vec3)], start: Vec3) -> (Vec<(u64, Vec3)>, MoveGuard) {
+        let mut g = MoveGuard::default();
+        g.reset(start, 0);
+        let mut out: Vec<(u64, Vec3)> = Vec::new();
+        let mut clock = 0;
+        for &(t, want) in wants {
+            clock = clock.max(t);
+            loop {
+                match g.admit(want, clock) {
+                    Admit::Send(p) => {
+                        out.push((clock, p));
+                        break;
+                    }
+                    Admit::Wait(ms) => clock += ms,
+                }
+            }
+        }
+        (out, g)
+    }
+
+    fn assert_once_per_tick(sent: &[(u64, Vec3)]) {
+        for w in sent.windows(2) {
+            assert!(w[1].0 - w[0].0 >= TICK_MS, "two moves within one tick: {w:?}");
+        }
+    }
+
+    #[test]
+    fn a_300ms_lag_spike_never_sends_a_burst_or_a_jump() {
+        let start = p(0.0, 0.0);
+        // 10 ticks of sprinting, then the decision loop stalls 300 ms and wants 6 steps at once
+        let mut wants: Vec<(u64, Vec3)> = (1..=10).map(|i| (i * 50, p(f64::from(i as i32) * 0.28, 0.0))).collect();
+        wants.extend((11..=16).map(|i| (800, p(f64::from(i as i32) * 0.28, 0.0))));
+        let (sent, g) = replay(&wants, start);
+        assert_once_per_tick(&sent);
+        assert_eq!(vanilla_violations(&sent, start), 0);
+        assert!(g.stats.deferred >= 5, "burst was spread over ticks");
+    }
+
+    #[test]
+    fn sprint_jump_three_block_fall_and_knockback_pass_the_vanilla_check() {
+        let start = Vec3::new(0.0, 70.0, 0.0);
+        let mut wants = Vec::new();
+        let mut t = 50;
+        for dy in [0.42, 0.33, 0.25, 0.0] {
+            wants.push((t, Vec3::new(wants.len() as f64 * 0.35, 70.0 + dy, 0.0)));
+            t += 50;
+        }
+        // 3-block fall integrated with gravity
+        let (mut y, mut vy): (f64, f64) = (70.0, 0.0);
+        for _ in 0..8 {
+            vy = (vy - 0.08) * 0.98;
+            y = (y + vy).max(67.0);
+            wants.push((t, Vec3::new(1.4, y, 0.0)));
+            t += 50;
+        }
+        // knockback 0.8 plus sprint
+        wants.push((t, Vec3::new(1.4 + 1.08, 67.0, 0.0)));
+        let (sent, g) = replay(&wants, start);
+        assert_once_per_tick(&sent);
+        assert_eq!(vanilla_violations(&sent, start), 0);
+        assert_eq!(g.stats.clamped, 0, "legal moves are never cut");
+    }
+
+    #[test]
+    fn a_stale_position_after_a_teleport_is_cut_to_the_per_tick_limit() {
+        let start = p(100.0, 100.0);
+        let (sent, g) = replay(&[(50, p(0.0, 0.0)), (100, p(0.0, 0.0))], start);
+        for w in sent.windows(2) {
+            assert!(w[0].1.horiz_dist(w[1].1) <= MAX_HORIZ + 1e-9);
+        }
+        assert!(start.horiz_dist(sent[0].1) <= MAX_HORIZ + 1e-9);
+        assert_eq!(g.stats.clamped, 2);
+        assert_eq!(vanilla_violations(&sent, start), 0);
     }
 
     #[test]
