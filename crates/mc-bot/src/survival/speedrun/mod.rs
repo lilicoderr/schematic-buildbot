@@ -36,7 +36,7 @@ pub fn steps(have: &Inventory, seed_known: bool) -> Vec<Step> {
     let (rods, pearls) = route::fetch(want, n("ender_pearl"), n("blaze_rod"), n("blaze_powder"));
     let mut out = vec![Step::Portal];
     if rods > 0 {
-        out.push(Step::Rods((want + 1) / 2));
+        out.push(Step::Rods(want.div_ceil(2)));
     }
     if pearls > 0 {
         out.push(Step::Pearls(want));

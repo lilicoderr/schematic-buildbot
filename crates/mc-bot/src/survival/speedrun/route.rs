@@ -48,7 +48,7 @@ pub fn eyes_needed(seed_known: bool) -> u32 {
 /// (a rod makes two powder), minus what is carried. Frames that come already filled are not
 /// counted on, since they cannot be known before arriving.
 pub fn fetch(eyes: u32, pearls: u32, rods: u32, powder: u32) -> (u32, u32) {
-    let rods_total = ((eyes + 1) / 2).saturating_sub(powder / 2);
+    let rods_total = eyes.div_ceil(2).saturating_sub(powder / 2);
     (rods_total.saturating_sub(rods), eyes.saturating_sub(pearls))
 }
 
