@@ -219,7 +219,6 @@ fn swing_and_step_away_in_one_tick() {
 fn wounded_between_archers_trace() {
     let r = survived("wounded trace", || {
         let mut s = Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, 14.5, 0.5), (SKELETON, -10.5, 0.5)]);
-        s.trace = true;
         s
     });
     assert_eq!(r.end, End::Won, "{r:?}");
@@ -268,8 +267,7 @@ fn husks_and_silverfish_are_fought_like_melee_mobs() {
 fn three_skeletons_around_a_shelter() {
     const MOBS: &[(i32, f64, f64)] = &[(SKELETON, 9.5, 0.5), (SKELETON, -8.5, 3.5), (SKELETON, 0.5, -9.5)];
     let r = run("siege 3 skeletons bow", || {
-        let mut s = Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40);
-        s.trace = true;
+        let s = Sim::new(sheltered(), IRON, (0.5, 0.5), MOBS).with_bow(40);
         s
     });
     assert!(r.end == End::Won, "{r:?}");
