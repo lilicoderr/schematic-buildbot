@@ -65,7 +65,7 @@ pub struct Facts {
 
 /// How many hostiles the bot can take on: AltoClef's `canDealWith`.
 pub fn capacity(armor: u32, sword_damage: f32) -> u32 {
-    (armor as f32 * 3.6 / 20.0 + sword_damage * 0.8).ceil() as u32 + 1
+    (armor as f32 * 3.6 / 20.0 + sword_damage * 0.8 - 1e-4).ceil() as u32 + 1
 }
 
 /// Whether the bot is too weak for what is near. The third AltoClef rule (little armor, health

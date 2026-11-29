@@ -25,7 +25,7 @@ fn zombies(n: u32) -> impl FnOnce(&mut Facts) {
 fn capacity_follows_the_altoclef_formula() {
     assert_eq!(capacity(0, 1.0), 2);
     assert_eq!(capacity(10, 5.0), 7);
-    assert_eq!(capacity(20, 7.0), 10);
+    assert_eq!(capacity(20, 7.0), 11);
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn a_dying_starving_bot_runs_instead_of_eating() {
 #[test]
 fn a_hungry_bot_alone_eats() {
     assert_eq!(pick(&with(|f| f.hunger = 10)), (Duty::Eat, 55));
-    assert_eq!(pick(&with(|f| f.health = 10.0)).0, Duty::Eat, "hurt and not full");
+    assert_eq!(pick(&with(|f| (f.health, f.hunger) = (10.0, 18))).0, Duty::Eat, "hurt and not full");
 }
 
 /// Counts what the combat guard under the arbiter is asked.
