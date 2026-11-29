@@ -32,6 +32,10 @@ pub fn armor_points(h: &Hands) -> u32 {
     (5..9).filter_map(|i| name_at(h, i)).filter_map(armor_piece).map(|a| a.1).sum()
 }
 
+/// How long a fight waits for the server to confirm a placed block (a local round trip is a few
+/// ticks; a refusal must not freeze the bot for seconds).
+pub const PLACE_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+
 pub fn blocks(h: &Hands) -> i32 {
     FILLERS.iter().map(|f| h.count_of(f)).sum()
 }

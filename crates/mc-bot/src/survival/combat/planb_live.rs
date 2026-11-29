@@ -12,10 +12,15 @@ impl Fighter {
     pub(super) fn rise(&mut self, place: Option<BlockPos>) -> Result<()> {
         self.lower_shield()?;
         self.sprint(false)?;
+        if self.trace {
+            let f = self.body.feet;
+            eprintln!("rise y={:.3} og={} srv_y={:.3} place={:?} blocks={}", f.y, self.body.on_ground, self.hands.client.feet.y, place, kit::blocks(&self.hands));
+        }
         if let Some(at) = place {
             if let Some(item) = kit::FILLERS.iter().copied().find(|f| self.hands.count_of(f) > 0) {
-                if let Err(e) = self.hands.place_block(item, at) {
+                if let Err(e) = self.hands.place_block_within(item, at, super::kit::PLACE_WAIT) {
                     self.hands.alive()?;
+                    self.placing_failed();
                     if self.trace {
                         eprintln!("pillar block: {e}");
                     }

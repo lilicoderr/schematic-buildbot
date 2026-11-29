@@ -43,6 +43,12 @@ impl Hands {
 
     /// Place one `item` (a block with the same name) into the free cell `at`.
     pub fn place_block(&mut self, item: &str, at: BlockPos) -> Result<()> {
+        self.place_block_within(item, at, Duration::from_secs(3))
+    }
+
+    /// [`Hands::place_block`] that gives the server only `limit` to confirm: in a fight every
+    /// second spent waiting is a second of standing still under fire.
+    pub fn place_block_within(&mut self, item: &str, at: BlockPos, limit: Duration) -> Result<()> {
         self.idle(Duration::from_millis(60))?;
         if !self.block_name(at).is_some_and(is_passable) {
             return fail(format!("{at:?} is not free"));
@@ -61,7 +67,7 @@ impl Hands {
             self.client.set_sneak(true)?;
         }
         self.client.use_item_on(support, face, cursor(support, point))?;
-        let done = self.wait(Duration::from_secs(3), |h| h.block_name(at) == Some(item) && h.count_of(item) < before)?;
+        let done = self.wait(limit, |h| h.block_name(at) == Some(item) && h.count_of(item) < before)?;
         if sneak {
             self.client.set_sneak(false)?;
         }
