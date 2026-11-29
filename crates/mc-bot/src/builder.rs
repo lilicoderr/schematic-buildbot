@@ -250,8 +250,7 @@ impl PlayClient {
         let confirm = codec::accept_teleport(self.ver.layout, t.id, (self.feet, self.yaw, self.pitch));
         self.conn.send(p.sb_play_accept_teleportation, confirm.as_slice())?;
         self.teleports += 1;
-        // a resync follows at once, so it counts as a tick ago
-        self.guard.reset(self.feet, (self.epoch.elapsed().as_millis() as u64).saturating_sub(motion::TICK_MS));
+        self.guard.reset(self.feet);
         // Newer releases ignore movement and clicks until the client says it has loaded
         // (or 60 server ticks pass).
         if self.teleports == 1 && p.sb_play_player_loaded >= 0 {

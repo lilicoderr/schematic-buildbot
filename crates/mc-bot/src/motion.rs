@@ -106,8 +106,9 @@ pub struct MoveGuard {
 
 impl MoveGuard {
     /// The server set our position (teleport): later moves are measured from there.
-    pub fn reset(&mut self, at: Vec3, now_ms: u64) {
-        self.last = Some((at, now_ms));
+    pub fn reset(&mut self, at: Vec3) {
+        // no move sent yet from here: the next one (the resync) may go at once
+        self.last = Some((at, u64::MAX));
     }
 
     pub fn admit(&mut self, to: Vec3, now_ms: u64) -> Admit {
@@ -116,7 +117,7 @@ impl MoveGuard {
             self.stats.sent += 1;
             return Admit::Send(to);
         };
-        let age = now_ms.saturating_sub(at);
+        let age = if at == u64::MAX { TICK_MS } else { now_ms.saturating_sub(at) };
         if age < TICK_MS {
             self.stats.deferred += 1;
             return Admit::Wait(TICK_MS - age);
@@ -215,7 +216,7 @@ mod tests {
     /// Feed wanted positions at the given times through the guard, waiting as the caller would.
     fn replay(wants: &[(u64, Vec3)], start: Vec3) -> (Vec<(u64, Vec3)>, MoveGuard) {
         let mut g = MoveGuard::default();
-        g.reset(start, 0);
+        g.reset(start);
         let mut out: Vec<(u64, Vec3)> = Vec::new();
         let mut clock = 0;
         for &(t, want) in wants {
