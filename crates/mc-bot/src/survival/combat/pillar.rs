@@ -117,7 +117,9 @@ impl Pillar {
             }
             // knocked off the tower and falling beside it: nothing to place on within reach
             let ready = v.feet.y >= f64::from(top) + 1.0 + CLEAR && v.feet.y < f64::from(top) + 1.6;
-            let place = ready.then(|| BlockPos::new(c.0, top, c.2));
+            // a mob in the cell (a spider beside the bot) makes the placement impossible: wait
+            let cell = BlockPos::new(c.0, top, c.2);
+            let place = (ready && super::planb::in_cell(v, cell).is_empty()).then_some(cell);
             return Some(Decision::Rise { place });
         }
         if !grounded {

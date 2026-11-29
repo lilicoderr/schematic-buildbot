@@ -95,7 +95,7 @@ pub struct PlanMem {
 }
 
 /// Mobs that stand in the cell `at` (a block cannot be placed onto them).
-fn in_cell<'a>(v: &'a View, at: BlockPos) -> Vec<&'a Hostile> {
+pub fn in_cell<'a>(v: &'a View, at: BlockPos) -> Vec<&'a Hostile> {
     let c = Vec3::new(f64::from(at.x) + 0.5, 0.0, f64::from(at.z) + 0.5);
     v.mobs.iter().filter(|m| m.pos.horiz_dist(Vec3::new(c.x, m.pos.y, c.z)) < DOORSTEP && (m.pos.y - f64::from(at.y)).abs() < 2.0).collect()
 }
