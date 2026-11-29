@@ -205,7 +205,7 @@ pub fn find_spot(body: &mut dyn StrongBody, cfg: &Config) -> Result<(i32, i32)> 
 
 /// Stronghold masonry within `radius` of `c` (nearest first), as loaded.
 pub fn masonry_near(v: &dyn View, c: Cell, radius: i32) -> Vec<BlockPos> {
-    let mut found = scan(v, c, radius, (c.1 - radius, c.1 + radius), &|_, n| is_stronghold_block(n));
+    let mut found = scan(v, c, radius, (c.1 - radius, c.1 + radius), &|_, n| is_stronghold_block(n) && !n.starts_with("infested_"));
     found.sort_by_key(|p| (p.x - c.0).abs() + (p.y - c.1).abs() + (p.z - c.2).abs());
     found
 }
