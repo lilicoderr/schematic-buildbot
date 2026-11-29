@@ -72,7 +72,8 @@ fn cost(v: &View, path: &[Cell], d: (i32, i32)) -> Option<i32> {
             if blast && (m.swelling || dist < 9.0) {
                 return None;
             }
-            total += if cos > 0.3 { 20 } else { 0 };
+            // any way that is not clearly away from it (90 degrees or more) costs a lot
+            total += if cos > 0.0 { 100 } else { 0 };
         } else if dist < 6.0 && cos > 0.5 {
             total += 3;
         }
