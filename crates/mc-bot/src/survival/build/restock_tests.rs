@@ -30,7 +30,7 @@ fn shift(from: &mut Slots, i: usize, to: &mut Slots) -> u32 {
         *free = Some((item.clone(), left));
         left = 0;
     }
-    from[i] = (left > 0).then(|| (item, left));
+    from[i] = (left > 0).then_some((item, left));
     before - left
 }
 
