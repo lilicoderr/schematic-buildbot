@@ -29,16 +29,26 @@ pub fn choose_food<'a>(carried: &[&'a str], missing: i32) -> Option<&'a str> {
     fitting.or_else(|| valued.iter().min_by_key(|f| f.1)).map(|f| f.0)
 }
 
+/// In a fight: a golden apple (regeneration, absorption) when badly hurt, else the usual choice.
+pub fn choose_combat_food<'a>(carried: &[&'a str], missing: i32, health: f32) -> Option<&'a str> {
+    if health < 10.0 {
+        if let Some(apple) = carried.iter().copied().find(|n| *n == "golden_apple") {
+            return Some(apple);
+        }
+    }
+    choose_food(carried, missing)
+}
+
 impl Hands {
     pub fn food_available(&self) -> Option<&'static str> {
         let carried: Vec<&'static str> = self.inv.player.slots[9..45].iter().flatten().map(|s| self.item_name(s.item)).collect();
-        choose_food(&carried, FULL - self.vitals.food)
+        choose_combat_food(&carried, FULL - self.vitals.food, self.vitals.health)
     }
 
     /// Eat one piece of food; returns its name. Fails when not hungry or nothing edible.
     pub fn eat(&mut self) -> Result<&'static str> {
         self.apply();
-        if self.vitals.food >= FULL {
+        if self.vitals.food >= FULL && !(self.vitals.health < 10.0 && self.food_available() == Some("golden_apple")) {
             return fail("not hungry");
         }
         let Some(food) = self.food_available() else { return fail("no food in the inventory") };
@@ -78,6 +88,14 @@ mod tests {
         assert_eq!(choose_food(&bag, 5), Some("apple"));
         assert_eq!(choose_food(&bag, 1), Some("apple"));
         assert_eq!(choose_food(&["rotten_flesh", "stick"], 10), None);
+    }
+
+    #[test]
+    fn a_golden_apple_when_badly_hurt() {
+        let bag = ["cooked_beef", "golden_apple"];
+        assert_eq!(choose_combat_food(&bag, 10, 6.0), Some("golden_apple"));
+        assert_eq!(choose_combat_food(&bag, 10, 15.0), Some("cooked_beef"));
+        assert_eq!(choose_combat_food(&["rotten_flesh"], 10, 4.0), None);
     }
 
     #[test]

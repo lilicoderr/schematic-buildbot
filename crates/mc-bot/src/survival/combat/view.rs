@@ -77,6 +77,8 @@ pub struct Memory {
     pub ring_ticks: u32,
     /// Blocks placed against archers in this fight.
     pub placed_count: u32,
+    /// The cell in which the funnel (lane blocks) was started.
+    pub funnel: Option<crate::nav::Cell>,
     /// The cells of the shelter door while it is open or being opened (foot, head).
     pub gap: Vec<BlockPos>,
     /// Ticks the shield stays up for an arrow that was loosed but has not landed yet.

@@ -90,6 +90,7 @@ use super::escape::{dark, passable};
 use super::field::{ledge, Flood};
 use super::mobs::{Hostile, MobKind};
 use super::survive::{archers_on, needs_food, safe_to_eat};
+use super::threat::{estimate, Verdict};
 use super::view::{Decision, Memory, View, Why};
 use crate::nav::{cell_feet, feet_cell};
 use crate::world::Vec3;
@@ -171,4 +172,31 @@ pub fn fire_cover(v: &View, mem: &mut Memory) -> Option<Decision> {
 pub fn in_body(feet: Vec3, p: BlockPos) -> bool {
     let over = |v: f64, c: i32| v + 0.3 > f64::from(c) && v - 0.3 < f64::from(c) + 1.0;
     over(feet.x, p.x) && over(feet.z, p.z) && feet.y + 1.8 > f64::from(p.y) && feet.y < f64::from(p.y) + 1.0
+}
+
+/// Blocks of a funnel: both sides and the back of the cell, so that melee mobs come one lane.
+const FUNNEL_BLOCKS: u32 = 3;
+
+/// Outnumbered by zombies that are still on their way: close the two sides and the back at foot
+/// height (zombies cannot climb a block), which leaves one lane to the front.
+pub fn funnel(v: &View, mem: &mut Memory) -> Option<Decision> {
+    let from = feet_cell(v.feet);
+    if v.blocks < 3 || v.me.health < 10.0 || estimate(v.me, v.mobs, v.feet) != Verdict::Careful || mem.funnel.is_some_and(|c| c != from) || mem.placed_count >= FUNNEL_BLOCKS + 1 {
+        return None;
+    }
+    let zombies: Vec<&Hostile> = v.mobs.iter().filter(|m| m.kind() == MobKind::Zombie && v.feet.dist(m.pos) < 14.0).collect();
+    let others = v.mobs.iter().any(|m| m.kind() != MobKind::Zombie && v.feet.dist(m.pos) < 16.0);
+    if others || zombies.len() < 3 || zombies.iter().any(|m| v.feet.dist(m.pos) < 4.5) {
+        return None;
+    }
+    let n = zombies.len() as f64;
+    let (dx, dz) = (zombies.iter().map(|m| m.pos.x).sum::<f64>() / n - v.feet.x, zombies.iter().map(|m| m.pos.z).sum::<f64>() / n - v.feet.z);
+    let (front, side) = if dx.abs() >= dz.abs() { ((dx.signum() as i32, 0), (0, 1)) } else { ((0, dz.signum() as i32), (1, 0)) };
+    let cells = [(side.0, side.1), (-side.0, -side.1), (-front.0, -front.1)];
+    let at = cells.iter().map(|d| BlockPos::new(from.0 + d.0, from.1, from.2 + d.1)).find(|p| {
+        v.grid.kind(*p) == super::grid::Kind::Air && v.grid.kind(p.below()).is_solid() && !in_body(v.feet, *p) && v.mobs.iter().all(|m| m.pos.horiz_dist(Vec3::new(f64::from(p.x) + 0.5, m.pos.y, f64::from(p.z) + 0.5)) > 1.5)
+    })?;
+    mem.funnel = Some(from);
+    mem.placed_count += 1;
+    Some(Decision::Place { at })
 }

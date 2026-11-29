@@ -223,3 +223,11 @@ fn wounded_between_archers_trace() {
     });
     assert_eq!(r.end, End::Won, "{r:?}");
 }
+
+/// Three zombies against stone gear: blocks close the sides and the back, one lane is left.
+#[test]
+fn a_funnel_against_three_zombies() {
+    let r = run("funnel 3 zombies", open(STONE, &[(ZOMBIE, 10.5, 0.5), (ZOMBIE, 11.5, 3.5), (ZOMBIE, 9.5, -4.5)]));
+    assert!(r.placed >= 1, "no lane block: {r:?}");
+    assert!(r.end == End::Won && r.kills == 3, "{r:?}");
+}
