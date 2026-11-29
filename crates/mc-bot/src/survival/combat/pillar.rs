@@ -30,7 +30,31 @@ pub struct Pillar {
     pub boxed: bool,
     /// The box gets a roof (spiders about).
     pub roof: bool,
+    /// The support height at the last height gain, and the rising ticks and separate place
+    /// attempts since then (the safety valve: a climb that stalls is given up).
+    pub last_top: Option<i32>,
+    pub stall: u32,
+    pub tries: u32,
+    /// The column and support height at the last place attempt, until the next tick shows whether
+    /// the block came.
+    pub pending: Option<((i32, i32), i32)>,
+    /// The column of the climb and the times a knock sideways restarted the count (a bounded few).
+    pub col: Option<(i32, i32)>,
+    pub restarts: u32,
+    /// The climb stalled: the caller drops the plan and keeps the pillar away for a while.
+    pub abandoned: bool,
 }
+
+/// Rising ticks with no gain of height before the climb is given up.
+pub const STALL_TICKS: u32 = 24;
+/// The same with nothing close (arrows knock the bot about; only waiting is lost).
+pub const STALL_FAR: u32 = 90;
+/// Refused place attempts with no gain of height before the climb is given up.
+pub const MAX_TRIES: u32 = 3;
+/// Sideways knocks that restart the stall count.
+pub const MAX_RESTARTS: u32 = 6;
+/// Ticks (10 s) the pillar is not chosen again after a stalled climb.
+pub const BAN_TICKS: u32 = 200;
 
 /// The cells of the air box around a bot standing in `c`, in an order in which each has a
 /// neighbour to be placed against.
@@ -98,7 +122,7 @@ impl Pillar {
     /// and spiders climb it.
     pub fn new(archers: bool, spiders: bool) -> Pillar {
         let boxed = archers || spiders;
-        Pillar { base: None, rise: if boxed { RISE_ARCHERS } else { RISE_MELEE }, boxed, roof: spiders }
+        Pillar { base: None, rise: if boxed { RISE_ARCHERS } else { RISE_MELEE }, boxed, roof: spiders, ..Pillar::default() }
     }
 
     /// The next tick of the climb or of the box; `None` when there is nothing left to do.
@@ -107,9 +131,27 @@ impl Pillar {
         let top = support_top(v.grid, v.feet)?;
         let base = *self.base.get_or_insert(top);
         let height = top - base;
+        if self.col.is_some_and(|k| k != (c.0, c.2)) && self.restarts < MAX_RESTARTS {
+            // knocked off the tower into another column: a new climb, not a stalled one
+            self.restarts += 1;
+            (self.last_top, self.stall, self.tries) = (None, 0, 0);
+        }
+        self.col = Some((c.0, c.2));
+        // a place attempt whose block did not show under the feet is a refused one
+        if let Some((col, was)) = self.pending.take() {
+            if col == (c.0, c.2) && top <= was {
+                self.tries += 1;
+            }
+        }
+        if self.last_top.is_none_or(|t| top > t) {
+            (self.last_top, self.stall, self.tries) = (Some(top), 0, 0);
+        }
         let grounded = v.feet.y - f64::from(top) < 0.01;
         if height < self.rise {
             if v.blocks <= 0 {
+                return None;
+            }
+            if self.stalled(v.mobs.iter().any(|m| !matches!(m.kind(), super::mobs::MobKind::Skeleton | super::mobs::MobKind::Creeper) && v.feet.dist(m.pos) < 3.5)) {
                 return None;
             }
             if grounded {
@@ -120,6 +162,9 @@ impl Pillar {
             // a mob in the cell (a spider beside the bot) makes the placement impossible: wait
             let cell = BlockPos::new(c.0, top, c.2);
             let place = (ready && super::planb::in_cell(v, cell).is_empty()).then_some(cell);
+            if place.is_some() {
+                self.pending = Some(((c.0, c.2), top));
+            }
             return Some(Decision::Rise { place });
         }
         if !grounded {
@@ -131,6 +176,15 @@ impl Pillar {
             }
         }
         None
+    }
+
+    /// Count a rising tick; true (and `abandoned`) when the climb makes no height.
+    fn stalled(&mut self, pressed: bool) -> bool {
+        self.stall += 1;
+        if self.stall > if pressed { STALL_TICKS } else { STALL_FAR } || self.tries >= MAX_TRIES {
+            self.abandoned = true;
+        }
+        self.abandoned
     }
 
     /// Climbed and (when needed) walled in: nothing more to build.
@@ -161,5 +215,38 @@ mod tests {
             });
             assert!(ok, "{p:?} has nothing to be placed against");
         }
+    }
+
+    fn stuck_view<'a>(g: &'a TestGrid, mobs: &'a [crate::survival::combat::mobs::Hostile], y: f64) -> View<'a> {
+        View { grid: g, feet: Vec3::new(0.5, y, 0.5), mobs, bystanders: &[], projectiles: &[], me: crate::survival::combat::threat::Strength { weapon_damage: 6.0, armor_points: 15, shield: true, health: 20.0, food: 20 }, since_swing: 0, charge: 13, sweeping: true, has_food: false, blocks: 32, bow: Default::default(), wear: Default::default(), eating: 0 }
+    }
+
+    #[test]
+    fn a_climb_that_makes_no_height_is_given_up_after_twenty_ticks() {
+        let g = TestGrid::flat(64);
+        let mut p = Pillar::new(false, false);
+        let mut ticks = 0;
+        let z = [crate::survival::combat::mobs::Hostile::new(1, 124, Vec3::new(1.5, 64.0, 0.5)).unwrap()];
+        while p.step(&stuck_view(&g, &z, 64.0)).is_some() {
+            ticks += 1;
+            assert!(ticks < 100);
+        }
+        assert!(p.abandoned && ticks <= STALL_TICKS as usize, "{ticks}");
+    }
+
+    #[test]
+    fn three_refused_placements_end_the_climb() {
+        let g = TestGrid::flat(64);
+        let mut p = Pillar::new(false, false);
+        let mut n = 0;
+        for i in 0..30 {
+            // alternate: a tick on the ground, then a tick high enough to place
+            let y = if i % 2 == 0 { 64.0 } else { 65.2 };
+            if p.step(&stuck_view(&g, &[], y)).is_none() {
+                break;
+            }
+            n += 1;
+        }
+        assert!(p.abandoned && p.tries >= MAX_TRIES && n < 12, "n={n} {p:?}");
     }
 }

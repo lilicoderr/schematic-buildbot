@@ -92,6 +92,8 @@ pub struct PlanMem {
     pub descending: bool,
     /// Decisions left before a pillar may start after a breakout (the mobs are on its heels).
     pub cool: u32,
+    /// Ticks the pillar stays unchosen after a stalled climb.
+    pub ban: u32,
 }
 
 /// Mobs that stand in the cell `at` (a block cannot be placed onto them).
@@ -136,6 +138,7 @@ fn counts(v: &View) -> (usize, usize, usize) {
 /// The hook: `None` leaves the decision to the normal fight logic.
 pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
     let (melee, archers, spiders) = counts(v);
+    pm.ban = pm.ban.saturating_sub(1);
     let ring = super::breakout::surrounded(v);
     if ring && pm.plan != Some(Plan::Pillar) {
         pm.plan = Some(Plan::BreakOut);
@@ -156,7 +159,7 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
         // not while a mob is already on the bot: the rise takes a second, and the way out is then a breakout
         let close = v.mobs.iter().any(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && v.feet.horiz_dist(m.pos) < 2.5);
         pm.cool = pm.cool.saturating_sub(1);
-        let crowd = (melee >= CROWD || archers >= ARCHER_CROWD) && !close && pm.cool == 0;
+        let crowd = (melee >= CROWD || archers >= ARCHER_CROWD) && !close && pm.cool == 0 && pm.ban == 0;
         let facts = Facts { melee, archers, spiders, blocks: v.blocks, ..Facts::default() };
         if crowd && choose(&facts) == Some(Plan::Pillar) {
             pm.plan = Some(Plan::Pillar);
@@ -178,6 +181,11 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
     if pm.plan == Some(Plan::Pillar) {
         if let Some(d) = pm.pillar.step(v) {
             return Some(d);
+        }
+        if pm.pillar.abandoned {
+            // the climb is stuck (mobs in the cell, blocks refused): fight or break out instead
+            (pm.plan, pm.ban, pm.pillar) = (None, super::pillar::BAN_TICKS, Pillar::default());
+            return None;
         }
         if pm.pillar.done(v) {
             let near = v.mobs.iter().min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))?;

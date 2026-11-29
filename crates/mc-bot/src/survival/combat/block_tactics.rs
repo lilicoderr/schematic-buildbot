@@ -18,14 +18,16 @@ impl Fighter {
         let Some(item) = kit::FILLERS.iter().copied().find(|f| self.hands.count_of(f) > 0) else {
             return self.hands.idle(std::time::Duration::from_millis(50));
         };
-        match self.hands.place_block(item, at) {
+        match self.hands.place_block_within(item, at, super::kit::PLACE_WAIT) {
             Ok(()) => {
+                self.place_fails = 0;
                 if self.wall_blocks.len() < 32 {
                     self.wall_blocks.push(at);
                 }
             }
             Err(e) => {
                 self.hands.alive()?;
+                self.placing_failed();
                 if self.trace {
                     eprintln!("tactical block: {e}");
                 }

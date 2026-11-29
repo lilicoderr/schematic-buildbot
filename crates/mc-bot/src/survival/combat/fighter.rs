@@ -53,16 +53,27 @@ pub struct Fighter {
     pub slowest: std::time::Duration,
     teleports: u32,
     health: f32,
+    /// Block placing is off until this tick count (the server refused one; every try costs a
+    /// tick or more under fire) and the refusals in a row.
+    pub place_ban_until: u32,
+    pub place_fails: u32,
     in_dead_end: bool,
     last_why: Option<Why>,
 }
 
 impl Fighter {
+    /// A block was refused: no block tactic is chosen for a while (longer after each refusal in
+    /// a row), so the bot fights instead of standing still trying again.
+    pub(super) fn placing_failed(&mut self) {
+        self.place_fails += 1;
+        self.place_ban_until = self.stats.ticks + 40 * self.place_fails.min(10);
+    }
+
     pub fn join(addr: &str, host: &str, port: u16, name: &str) -> Result<Fighter> {
         let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None })
     }
 
     /// Take the server's position as the body's: after a teleport (death, rubber-band) or when
@@ -132,7 +143,7 @@ impl Fighter {
             charge: charge_ticks(weapon),
             sweeping: weapon.is_some_and(|w| w.ends_with("_sword")),
             has_food: h.food_available().is_some(),
-            blocks: kit::blocks(h),
+            blocks: if self.stats.ticks < self.place_ban_until { 0 } else { kit::blocks(h) },
             bow: kit::bow(h, self.drawn),
             eating: self.eating,
             wear: super::supply_live::wear(h),

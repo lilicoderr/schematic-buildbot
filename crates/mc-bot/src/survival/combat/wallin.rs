@@ -33,9 +33,14 @@ impl Fighter {
                 continue;
             }
             let Some(item) = kit::FILLERS.iter().copied().find(|f| self.hands.count_of(f) > 0) else { break };
-            if let Err(e) = self.hands.place_block(item, at) {
+            if let Err(e) = self.hands.place_block_within(item, at, super::kit::PLACE_WAIT) {
                 self.hands.alive()?;
                 missing += 1;
+                self.placing_failed();
+                if missing >= 2 {
+                    // the server keeps refusing (a mob in the cell, no face): fight on instead
+                    break;
+                }
                 if self.trace {
                     eprintln!("wall in: {e}");
                 }
