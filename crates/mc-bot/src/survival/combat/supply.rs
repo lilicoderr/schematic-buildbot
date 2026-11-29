@@ -48,6 +48,8 @@ pub struct Wear {
     /// Food points carried (nutrition of every edible stack), and the number of meals.
     pub carried_food: i32,
     pub meals: i32,
+    /// A lava bucket is carried (bucket.rs).
+    pub lava_bucket: bool,
 }
 
 /// What a tactic costs.

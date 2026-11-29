@@ -11,7 +11,7 @@ use crate::nav::{cell_feet, feet_cell, Cell};
 use std::collections::HashMap;
 
 /// Archers that see a cell within bow range.
-fn seen_by(v: &View, c: Cell) -> u32 {
+pub fn seen_by(v: &View, c: Cell) -> u32 {
     let feet = cell_feet(c);
     v.mobs.iter().filter(|m| m.kind() == MobKind::Skeleton && feet.dist(m.pos) < BOW_RANGE + 3.0 && mob_sees(v.grid, m, feet)).count() as u32
 }

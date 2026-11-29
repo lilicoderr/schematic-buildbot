@@ -43,6 +43,7 @@ pub fn wear(h: &Hands) -> Wear {
         pickaxe: of(&|n| n.ends_with("_pickaxe")),
         carried_food: counted,
         meals,
+        lava_bucket: h.count_of("lava_bucket") > 0,
     }
 }
 

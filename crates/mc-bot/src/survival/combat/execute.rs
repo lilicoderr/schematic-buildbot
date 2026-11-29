@@ -191,6 +191,8 @@ impl Fighter {
             }
             Decision::Eat => self.eat_tick(),
             Decision::StopEat => self.stop_eating(),
+            Decision::Rise { place } => self.rise(place),
+            Decision::Pour { at } => self.pour(at),
             Decision::WallIn => self.wall_in(),
             Decision::Place { at } => self.place_tactical(at),
             Decision::Open { at } => self.open_tactical(at),

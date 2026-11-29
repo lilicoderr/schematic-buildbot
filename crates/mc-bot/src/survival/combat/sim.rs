@@ -119,6 +119,12 @@ impl Sim {
         self
     }
 
+    /// Give the bot a lava bucket.
+    pub fn with_lava(mut self) -> Sim {
+        self.wear.lava_bucket = true;
+        self
+    }
+
     /// Give the bot worn gear (and the food items it carries).
     pub fn with_wear(mut self, wear: Wear) -> Sim {
         self.wear = wear;
@@ -227,6 +233,7 @@ impl Sim {
             let mut path = Vec::new();
             let mut stride = 0.0;
             let mut blocking = false;
+            let mut rising = false;
             match decision {
                 Decision::Strike { id, aim, sprint, path: p } => {
                     assert!(since_swing >= 13, "swung before the charge was full");
@@ -288,6 +295,25 @@ impl Sim {
                         }
                     }
                 }
+                Decision::Rise { place } => {
+                    rising = true;
+                    if let Some(at) = place {
+                        self.place(at, tick, &mut last_place);
+                        placed += 1;
+                    }
+                }
+                Decision::Pour { at } => {
+                    assert!(self.wear.lava_bucket, "poured with no lava bucket");
+                    assert!(eye(self.body.feet).dist(Vec3::new(f64::from(at.x) + 0.5, f64::from(at.y) + 0.5, f64::from(at.z) + 0.5)) <= 4.5, "bucket out of reach");
+                    assert!(self.grid.kind(at) == Kind::Air, "lava into {at:?}, which is not air");
+                    let cells = super::bucket::flow(&self.grid, at);
+                    for c in cells {
+                        let d = (f64::from(c.x) + 0.5 - self.body.feet.x).hypot(f64::from(c.z) + 0.5 - self.body.feet.z);
+                        assert!(d >= 1.5 || (c.y - feet_cell(self.body.feet).1).abs() > 1, "lava flows to the bot at {c:?}");
+                        self.grid.set.insert(c, Kind::Hazard);
+                    }
+                    self.wear.lava_bucket = false;
+                }
                 Decision::Hold { face } => self.face(face),
                 Decision::WallIn => {
                     let here = feet_cell(self.body.feet);
@@ -328,11 +354,11 @@ impl Sim {
             self.shield_ticks = if blocking { self.shield_ticks + 1 } else { 0 };
             let (walk, jump) = self.body.follow(&mut path, stride);
             assert!(walk.0.hypot(walk.1) <= SPRINT_STEP + 1e-9, "faster than a sprint");
-            self.body.step(&self.grid, walk, jump);
+            self.body.step(&self.grid, walk, jump || rising);
             let cell = feet_cell(self.body.feet);
             let under = self.grid.kind(BlockPos::new(cell.0, cell.1, cell.2));
             assert!(!matches!(under, Kind::Hazard | Kind::Water), "walked into {under:?} at {cell:?}");
-            assert!(self.body.feet.y < f64::from(self.grid.floor) + 2.5, "flying: {:?}", self.body.feet);
+            assert!(self.body.feet.y < f64::from(self.grid.floor) + 2.5 + f64::from(placed), "flying: {:?}", self.body.feet);
             if self.me.food >= 18 && tick % 80 == 0 {
                 self.health = (self.health + 1.0).min(20.0);
             }

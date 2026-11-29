@@ -273,6 +273,11 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         return super::special::decide_special(v).unwrap_or(Decision::Done);
     };
     let (verdict, from, side) = track_arrows(v, mem);
+    if let Some(d) = super::planb::step(v, &mut mem.planb) {
+        mem.spot = None;
+        mem.phase = "planb";
+        return d;
+    }
     if let Some(d) = guard(v, mem, &targets) {
         mem.spot = None;
         return d;
