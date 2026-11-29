@@ -94,6 +94,8 @@ pub struct PlanMem {
     pub cool: u32,
     /// Ticks the pillar stays unchosen after a stalled climb.
     pub ban: u32,
+    /// Progress watch of the breakout.
+    pub stall: super::breakout::Stall,
 }
 
 /// Mobs that stand in the cell `at` (a block cannot be placed onto them).
@@ -143,11 +145,17 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
     if ring && pm.plan != Some(Plan::Pillar) {
         pm.plan = Some(Plan::BreakOut);
         pm.cool = BREAKOUT_COOL;
+        if let Some(d) = pm.stall.check(v) {
+            return Some(d);
+        }
         return super::breakout::step(v, &mut pm.dir);
     }
     if pm.plan == Some(Plan::BreakOut) {
         pm.plan = None;
         pm.dir = None;
+    }
+    if pm.plan != Some(Plan::BreakOut) && !ring {
+        pm.stall.reset();
     }
     if pm.plan.is_none() {
         let keep = super::escape::retreat_path(v.grid, crate::nav::feet_cell(v.feet), v.mobs, 8).unwrap_or_default();
@@ -199,7 +207,7 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
                 if let Some(d) = super::bowplay::shoot(v, &below) {
                     return Some(d);
                 }
-                if melee <= DESCEND_AT {
+                if melee <= DESCEND_AT && threat_near(v) < TOWER_HOLD {
                     pm.descending = true;
                 }
             }
@@ -208,9 +216,23 @@ pub fn step(v: &View, pm: &mut PlanMem) -> Option<Decision> {
             }
             return Some(Decision::Hold { face: near.center() });
         }
+        // a tower is kept while the threat stands round it (a refused block must not drive the
+        // bot down into the crowd)
+        if threat_near(v) >= TOWER_HOLD && super::pillar::support_top(v.grid, v.feet).zip(pm.pillar.base).is_some_and(|(top, base)| top > base) {
+            let near = v.mobs.iter().min_by(|a, b| v.feet.dist(a.pos).total_cmp(&v.feet.dist(b.pos)))?;
+            return Some(Decision::Hold { face: near.center() });
+        }
         pm.plan = None;
     }
     None
+}
+
+/// Melee mobs this many within `TOWER_NEAR` blocks keep the bot on its tower.
+pub const TOWER_HOLD: usize = 3;
+pub const TOWER_NEAR: f64 = 6.0;
+
+fn threat_near(v: &View) -> usize {
+    v.mobs.iter().filter(|m| !matches!(m.kind(), MobKind::Skeleton | MobKind::Creeper) && v.feet.horiz_dist(m.pos) < TOWER_NEAR).count()
 }
 
 #[cfg(test)]
