@@ -4,7 +4,7 @@ use super::grid::Grid;
 use super::mobs::Hostile;
 use super::threat::Strength;
 use crate::nav::Cell;
-use crate::world::Vec3;
+use crate::world::{BlockPos, Vec3};
 
 pub struct View<'a> {
     pub grid: &'a dyn Grid,
@@ -40,6 +40,8 @@ pub enum Decision {
     /// Stand and watch `face`.
     Hold { face: Vec3 },
     Eat,
+    /// Put one block of the hotbar into the free cell `at` (block_tactics.rs).
+    Place { at: BlockPos },
     /// No way out: close the cell with blocks.
     WallIn,
     /// No mob left nearby.

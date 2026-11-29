@@ -124,3 +124,40 @@ fn a_dead_end_arena() {
     });
     assert_eq!(r.dead_end_entries, 0, "{r:?}");
 }
+
+const HURT: Strength = Strength { weapon_damage: 5.0, armor_points: 0, shield: true, health: 9.0, food: 12 };
+
+/// A meal is 1.6 seconds: an archer must be out of range AND out of sight, or too far to arrive.
+#[test]
+fn eats_only_outside_bow_range() {
+    let r = survived("eat far skeleton", || Sim::new(TestGrid::flat(64), HURT, (0.5, 0.5), &[(SKELETON, 19.5, 0.5)]).with_food());
+    assert_eq!(r.exposed_ticks, 0, "ate in an archer's sight and range: {r:?}");
+    assert!(r.ate >= 1, "never healed: {r:?}");
+}
+
+/// Hide behind terrain first, then heal; never heal in plain sight.
+#[test]
+fn hides_before_healing() {
+    let r = survived("hide then eat", || {
+        let mut g = TestGrid::flat(64);
+        g.fill((-5, 64, -3), (-5, 66, 3), Kind::Solid);
+        Sim::new(g, HURT, (0.5, 0.5), &[(SKELETON, 10.5, 0.5)]).with_food()
+    });
+    assert_eq!(r.exposed_ticks, 0, "healed in sight: {r:?}");
+    assert!(r.ate >= 1, "never healed: {r:?}");
+}
+
+/// Two archers from both sides in the open: one or two blocks cut their fire.
+#[test]
+fn places_a_wall_against_two_skeletons() {
+    let mut deaths = 0;
+    let mut placed = 0;
+    for (a, b) in [(12.5, -12.5), (14.5, -10.5), (10.5, -14.5), (13.5, -13.5)] {
+        let r = run("2 skeletons wall", move || Sim::new(TestGrid::flat(64), STONE, (0.5, 0.5), &[(SKELETON, a, 0.5), (SKELETON, b, 0.5)]));
+        deaths += u32::from(r.end == End::Died);
+        placed += r.placed;
+    }
+    println!("SIM wall summary: deaths {deaths}, blocks {placed}");
+    assert!(placed >= 2, "never used a block: {placed}");
+    assert_eq!(deaths, 0);
+}

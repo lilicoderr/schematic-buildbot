@@ -5,8 +5,8 @@ use super::body::{Body, BLOCKING_STEP};
 use super::deadend::is_dead_end;
 use super::field::standable;
 use super::grid::{Grid, Kind, TestGrid};
-use super::mobs::Hostile;
-use super::sight::{eye, eye_distance, hit_point, ray_entry, REACH};
+use super::mobs::{Hostile, MobKind, BOW_RANGE};
+use super::sight::{eye, eye_distance, hit_point, mob_sees, ray_entry, REACH};
 use super::sim_mobs::{act, Actor};
 use super::tactics::{decide, ENGAGE};
 use super::threat::Strength;
@@ -53,6 +53,11 @@ pub struct Outcome {
     pub nearest: f64,
     pub worst_lookups: u64,
     pub feet: Vec3,
+    /// Meals started, ticks of eating spent in an archer's sight within bow range or with a
+    /// melee mob close, and blocks placed.
+    pub ate: u32,
+    pub exposed_ticks: u32,
+    pub placed: u32,
 }
 
 pub struct Sim {
@@ -64,6 +69,10 @@ pub struct Sim {
     pub shield_ticks: u32,
     pub mobs: Vec<Actor>,
     pub blasts: u32,
+    /// The bot carries food (a meal heals 6 and feeds 6).
+    pub food: bool,
+    /// Blocks the bot may place (cobblestone in the hotbar).
+    pub blocks: i32,
 }
 
 impl Sim {
@@ -75,7 +84,47 @@ impl Sim {
             .map(|(i, m)| Actor::new(Hostile::new(i as i32 + 1, m.0, Vec3::new(m.1, floor, m.2)).unwrap()))
             .collect();
         let body = Body::at(Vec3::new(feet.0, floor, feet.1));
-        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0 }
+        Sim { grid, body, yaw: 0.0, health: f64::from(me.health), me, shield_ticks: 0, mobs, blasts: 0, food: false, blocks: 32 }
+    }
+
+    /// The bot has food and the given strength.
+    pub fn with_food(mut self) -> Sim {
+        self.food = true;
+        self
+    }
+
+    /// Exposure while eating: seen by an archer inside bow range, or a melee mob within reach
+    /// of a swing.
+    fn exposed(&self) -> bool {
+        self.mobs.iter().any(|a| {
+            let (m, d) = (&a.mob, a.mob.pos.dist(self.body.feet));
+            match m.kind() {
+                MobKind::Skeleton => d < BOW_RANGE && mob_sees(&self.grid, m, self.body.feet),
+                _ => d < 3.0,
+            }
+        })
+    }
+
+    /// A vanilla-legal placement: free cell, supported, within reach, not in a body, 4 ticks
+    /// after the last one.
+    fn place(&mut self, at: BlockPos, tick: u32, last: &mut u32) {
+        assert!(self.grid.kind(at) == Kind::Air, "placed into {at:?}, which is not air");
+        assert!(self.blocks > 0, "placed with no block");
+        assert!(tick - *last >= 4 || *last == 0, "placed twice within 4 ticks");
+        let centre = Vec3::new(f64::from(at.x) + 0.5, f64::from(at.y) + 0.5, f64::from(at.z) + 0.5);
+        assert!(eye(self.body.feet).dist(centre) <= 4.5, "placement out of reach: {at:?}");
+        let f = self.body.feet;
+        let in_body = f.x + 0.3 > f64::from(at.x) && f.x - 0.3 < f64::from(at.x + 1) && f.z + 0.3 > f64::from(at.z) && f.z - 0.3 < f64::from(at.z + 1) && f.y + 1.8 > f64::from(at.y) && f.y < f64::from(at.y + 1);
+        assert!(!in_body, "placed into the bot's own body at {at:?}");
+        for a in &self.mobs {
+            assert!(a.mob.pos.horiz_dist(centre) > 0.9 || (a.mob.pos.y - centre.y).abs() > 2.0, "placed onto a mob at {at:?}");
+        }
+        let (x, y, z) = (at.x, at.y, at.z);
+        let near = [(x + 1, y, z), (x - 1, y, z), (x, y + 1, z), (x, y - 1, z), (x, y, z + 1), (x, y, z - 1)];
+        assert!(near.iter().any(|p| self.grid.kind(BlockPos::new(p.0, p.1, p.2)).is_solid()), "nothing to place {at:?} against");
+        self.grid.set.insert(at, Kind::Build);
+        self.blocks -= 1;
+        *last = tick;
     }
 
     pub fn run(mut self, limit: u32) -> Outcome {
@@ -83,18 +132,27 @@ impl Sim {
         let (mut since_swing, mut swings, mut kills) = (100, 0, 0);
         let (mut entries, mut inside, mut worst) = (0, false, 0);
         let (mut eating, mut walled) = (0u32, false);
-        let (mut tick, mut quiet) = (0, true);
+        let (mut tick, mut quiet) = (0u32, true);
+        let (mut ate, mut exposed_ticks, mut placed, mut last_place) = (0u32, 0u32, 0u32, 0u32);
         while tick < limit && self.health > 0.0 && !self.mobs.is_empty() && !walled {
             tick += 1;
             let seen: Vec<Hostile> = self.mobs.iter().map(|a| a.mob.clone()).collect();
             let me = Strength { health: self.health as f32, ..self.me };
             let counted = Counted(&self.grid, Default::default());
-            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: false, blocks: 32 };
+            let view = View { grid: &counted, feet: self.body.feet, mobs: &seen, bystanders: &[], me, since_swing, charge: 13, sweeping: true, has_food: self.food, blocks: self.blocks };
             let mut decision = decide(&view, &mut memory);
             worst = worst.max(counted.1.get());
-            if eating > 0 {
+            let continuing = eating > 0;
+            if continuing {
                 eating -= 1;
                 decision = Decision::Eat;
+            }
+            if decision == Decision::Eat {
+                exposed_ticks += u32::from(self.exposed());
+                if continuing && eating == 0 {
+                    self.health = (self.health + 6.0).min(20.0);
+                    self.me.food = (self.me.food + 6).min(20);
+                }
             }
             quiet = decision == Decision::Done;
             let mut path = Vec::new();
@@ -146,7 +204,16 @@ impl Sim {
                     }
                     walled = true;
                 }
-                Decision::Eat | Decision::Done => {}
+                Decision::Place { at } => {
+                    self.place(at, tick, &mut last_place);
+                    placed += 1;
+                }
+                Decision::Eat => {
+                    if !continuing {
+                        (ate, eating) = (ate + 1, 31);
+                    }
+                }
+                Decision::Done => {}
             }
             self.shield_ticks = if blocking { self.shield_ticks + 1 } else { 0 };
             let (walk, jump) = self.body.follow(&mut path, stride);
@@ -176,7 +243,7 @@ impl Sim {
         } else {
             End::TimeUp
         };
-        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet }
+        Outcome { end, health: self.health.max(0.0), kills, swings, ticks: tick, blasts: self.blasts, dead_end_entries: entries, nearest, worst_lookups: worst, feet: self.body.feet, ate, exposed_ticks, placed }
     }
 
     fn face(&mut self, point: Vec3) {

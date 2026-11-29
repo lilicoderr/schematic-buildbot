@@ -72,6 +72,10 @@ impl Fighter {
                 break Outcome::Walled;
             }
         };
+        if outcome == Outcome::Won {
+            // hook: block_tactics takes its own blocks down again
+            let _ = self.clean_up_blocks();
+        }
         if outcome != Outcome::Died {
             self.lower_shield()?;
         }
