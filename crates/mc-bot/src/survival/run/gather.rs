@@ -9,6 +9,8 @@ use std::collections::HashSet;
 
 /// Explore rounds without one more item before the task is given up.
 const PATIENCE: u32 = 120;
+/// Rounds one gather task may take at all; the runner then plans again or gives up.
+const MAX_ROUNDS: u32 = 1500;
 pub(super) const DROPS: f64 = 7.0;
 /// A chest is arranged while there is still room to gather its wood.
 const FULL_AT: usize = 4;
@@ -44,7 +46,13 @@ impl<B: Body> Run<B> {
         let mut misses = 0;
         let mut best = self.tally(quarry);
         let item = quarry.items.first().copied().unwrap_or("?");
-        while self.tally(quarry) < quarry.total {
+        for round in 0.. {
+            if self.tally(quarry) >= quarry.total {
+                break;
+            }
+            if round >= MAX_ROUNDS {
+                return soft(format!("gathering {item} took too many rounds"));
+            }
             self.upkeep()?;
             if self.body.free_slots() <= if self.squeeze { 0 } else { FULL_AT } {
                 return soft("inventory full");

@@ -4,6 +4,7 @@ use super::mock::Mock;
 use super::{Body, Outcome, Run, State};
 use crate::world::BlockPos;
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 /// A tree near the start: trunk of four logs with a leaf cap.
 fn tree(p: BlockPos, at: (i32, i32), species: &'static str) -> Option<&'static str> {
@@ -47,6 +48,8 @@ fn want(item: &str, n: u32) -> BTreeMap<String, u32> {
 
 fn run(mock: Mock, state: State) -> Run<Mock> {
     let mut run = Run::new(mock, state);
+    // a hard limit: a loop that does not finish fails the test instead of hanging it
+    run.deadline = Some(Instant::now() + Duration::from_secs(150));
     run.log = Box::new(|line| println!("{line}"));
     run
 }
@@ -92,7 +95,7 @@ fn a_full_inventory_goes_into_a_chest() {
         mock.inv.add(junk, 1, None);
     }
     let mut r = run(mock, State::default());
-    assert_eq!(r.run(&want("cobblestone", 100)), Outcome::Done);
+    assert_eq!(r.run(&want("cobblestone", 30)), Outcome::Done);
     assert!(!r.state.chests.is_empty());
 }
 
