@@ -7,7 +7,6 @@ use crate::plan::{Plan, Step};
 use crate::schematic::split_state;
 use crate::sim::{self, World};
 use crate::sim_rules::full_top;
-use crate::world::BlockPos;
 use std::collections::HashSet;
 
 /// How far (horizontally) and how long the way to the chests is searched, offline here and live
