@@ -32,7 +32,10 @@ pub fn nether_ready<B: Body>(run: &mut Run<B>) -> Outcome {
 
 /// Stage 3: `n` blaze rods in the inventory. Owner: `nether/fortress.rs` and `nether/blaze.rs`.
 pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
-    crate::survival::nether::blaze_run::blaze_rods(run, n, &[])
+    let f = run.body.feet();
+    let mut targets: Vec<_> = run.fortresses.iter().map(|&(x, z)| crate::survival::nether::fortress::Target { x, z, distance: (x - f.0).abs() + (z - f.2).abs() }).collect();
+    targets.sort_by_key(|t| t.distance);
+    crate::survival::nether::blaze_run::blaze_rods(run, n, &targets)
 }
 
 /// Stage 3: `n` ender pearls (piglin bartering first, endermen as backup).
@@ -55,4 +58,23 @@ pub fn stronghold_portal<B: Body>(_run: &mut Run<B>) -> Outcome {
 /// Stages 5-6: fill the frame, enter the End, kill the dragon. Owner: `survival/end/*`.
 pub fn kill_dragon<B: Body>(_run: &mut Run<B>) -> Outcome {
     pending("KillDragon", "survival/end")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::survival::run::mock::Mock;
+    use crate::survival::run::state::State;
+
+    #[test]
+    fn the_blaze_stage_walks_to_the_seed_fortress_first() {
+        fn nether(p: crate::world::BlockPos) -> &'static str {
+            if p.y <= 63 { "netherrack" } else { "air" }
+        }
+        let mut run = Run::new(Mock::new(nether), State::default());
+        run.fortresses = vec![(300, 0), (20, 0)];
+        // no spawner anywhere: it stops Stuck, having walked to the nearest point
+        assert!(matches!(blaze_rods(&mut run, 3), Outcome::Stuck(_)));
+        assert!(run.body.feet.0 >= 10, "it went toward the fortress: {:?}", run.body.feet);
+    }
 }
