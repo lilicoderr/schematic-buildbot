@@ -2,8 +2,7 @@
 
 use super::deadend::is_dead_end;
 use super::escape::{dark, escape_path, nearest, passable};
-use super::field::ledge;
-use super::field::Flood;
+use super::field::{near_drop, Flood};
 use super::mobs::{Hostile, MobKind};
 use super::sight::{hit_point, mob_sees};
 use super::spot::{allowed, choose, cover, creeper_trap};
@@ -16,8 +15,18 @@ const SPOT_LIFE: u32 = 60;
 
 /// A route to the nearest cell the target can be hit from, past no other mob and into no trap.
 pub fn approach(v: &View, target: &Hostile) -> Option<Vec<Cell>> {
+    approach_past(v, target, &|_| true)
+}
+
+/// As [`approach`], but only creepers are given a berth on the way: for a crowd so tight that
+/// no way to any of them keeps clear of the others.
+pub fn approach_through(v: &View, target: &Hostile) -> Option<Vec<Cell>> {
+    approach_past(v, target, &|m| m.kind() == MobKind::Creeper)
+}
+
+fn approach_past(v: &View, target: &Hostile, avoid: &dyn Fn(&Hostile) -> bool) -> Option<Vec<Cell>> {
     let from = feet_cell(v.feet);
-    let others: Vec<Hostile> = v.mobs.iter().filter(|m| m.id() != target.id()).cloned().collect();
+    let others: Vec<Hostile> = v.mobs.iter().filter(|m| m.id() != target.id() && avoid(m)).cloned().collect();
     let flood = Flood::run(v.grid, from, 28, &|c| passable(from, c, &others));
     let floor = if target.kind() == MobKind::Creeper { 3.15 } else { 1.8 };
     let reaches = |c: Cell| {
@@ -93,7 +102,7 @@ pub fn break_out(v: &View) -> Option<Vec<Cell>> {
         .order
         .iter()
         .copied()
-        .filter(|&c| !sides(cell_feet(c), v.mobs, SIDE_RANGE).1 && nearest(c, v.mobs) >= 3.0 && !ledge(v.grid, c))
+        .filter(|&c| !sides(cell_feet(c), v.mobs, SIDE_RANGE).1 && nearest(c, v.mobs) >= 3.0 && !near_drop(v.grid, c))
         .take(8)
         .find(|&c| !dark(v.grid, from, c) && !is_dead_end(v.grid, c) && escape_path(v.grid, c, v.mobs).is_some());
     goal.map(|c| flood.path(c)).filter(|p| p.len() > 1)

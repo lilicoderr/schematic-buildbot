@@ -2,7 +2,7 @@
 
 use super::body::Body;
 use super::deadend::is_dead_end;
-use super::gear::{charge_ticks, weapon_stats};
+use super::gear::{best_weapon, charge_ticks, weapon_stats};
 use super::world_grid::WorldGrid;
 use super::kit;
 use super::tactics::{decide, ENGAGE};
@@ -100,6 +100,7 @@ impl Fighter {
             since_swing: self.since_swing,
             charge: charge_ticks(weapon),
             sweeping: weapon.is_some_and(|w| w.ends_with("_sword")),
+            spare: best_weapon(&kit::carried(h), false).is_some(),
             has_food: h.food_available().is_some(),
             blocks: kit::blocks(h),
         };
@@ -122,7 +123,7 @@ impl Fighter {
             self.stats.blasts_fled += u32::from(why == Some(Why::Blast));
         }
         self.last_why = why;
-        if self.trace && self.stats.ticks.is_multiple_of(10) {
+        if self.trace && self.stats.ticks.is_multiple_of(5) {
             let near: Vec<String> = mobs.iter().map(|m| format!("{:?}@{:.1}", m.kind(), m.pos.dist(self.body.feet))).collect();
             let short: String = format!("{decision:?}").chars().take(70).collect();
             eprintln!("{}ms t{} hp{:.0} feet({:.1},{:.1},{:.1}) {} | {short}", decided.as_millis(), self.stats.ticks, self.health, self.body.feet.x, self.body.feet.y, self.body.feet.z, near.join(" "));

@@ -9,6 +9,8 @@ pub mod mobs;
 pub mod sight;
 pub mod spot;
 pub mod gear;
+#[cfg(test)]
+mod hazard_tests;
 pub mod position;
 #[cfg(test)]
 mod sim;

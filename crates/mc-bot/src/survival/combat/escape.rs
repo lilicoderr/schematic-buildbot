@@ -2,7 +2,7 @@
 //! pass next to a mob, does not end in a pocket and does not lead into the dark.
 
 use super::deadend::is_dead_end;
-use super::field::{ledge, roofed, Flood};
+use super::field::{ledge, near_drop, roofed, Flood};
 use super::grid::Grid;
 use super::mobs::{Hostile, MobKind};
 use crate::nav::{cell_feet, Cell};
@@ -71,7 +71,7 @@ pub fn retreat_path(grid: &dyn Grid, from: Cell, mobs: &[Hostile], max_steps: u3
         let open = super::field::steps(grid, c).len() as f64;
         nearest(c, mobs).min(16.0) + 0.4 * open - 0.15 * f64::from(flood.dist(c).unwrap_or(0))
     };
-    let mut cells: Vec<(f64, Cell)> = flood.order.iter().copied().filter(|&c| c != from && !ledge(grid, c)).map(|c| (score(c), c)).collect();
+    let mut cells: Vec<(f64, Cell)> = flood.order.iter().copied().filter(|&c| c != from && !near_drop(grid, c)).map(|c| (score(c), c)).collect();
     cells.sort_by(|a, b| b.0.total_cmp(&a.0));
     cells
         .into_iter()

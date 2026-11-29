@@ -3,7 +3,7 @@
 
 use super::deadend::is_dead_end;
 use super::escape::{dark, escape_path, passable};
-use super::field::{at, ledge, near_build, Flood};
+use super::field::{at, near_build, near_drop, Flood};
 use super::grid::{Grid, Kind};
 use super::mobs::{Hostile, MobKind};
 use super::sight::mob_sees;
@@ -62,7 +62,7 @@ fn score(grid: &dyn Grid, c: Cell, mobs: &[Hostile], walk: u32) -> f64 {
 
 /// Whether the bot may make a stand at `c`.
 pub fn allowed(grid: &dyn Grid, from: Cell, c: Cell, mobs: &[Hostile]) -> bool {
-    if ledge(grid, c) || dark(grid, from, c) {
+    if near_drop(grid, c) || dark(grid, from, c) {
         return false;
     }
     if creeper_trap(grid, c, mobs) {

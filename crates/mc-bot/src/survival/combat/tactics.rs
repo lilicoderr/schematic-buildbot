@@ -3,10 +3,10 @@
 use super::escape::{nearest, retreat_path};
 use super::gear::sweep_safe;
 use super::mobs::{Hostile, MobKind};
-use super::position::{approach, break_out, cover_from_archers, take_spot};
+use super::position::{approach, approach_through, break_out, cover_from_archers, take_spot};
 use super::sight::{hit_point, mob_sees};
 use super::spot::{backed, choose};
-use super::survive::{archers_on, blast, eat, flee};
+use super::survive::{archers_on, blast, eat, flee, off_edge};
 use super::threat::{estimate, priority, Verdict};
 use super::view::{Decision, Memory, View, Why};
 use crate::nav::feet_cell;
@@ -22,6 +22,9 @@ const CROWD_CLOSE: f64 = 4.0;
 const COVER_PATIENCE: u32 = 80;
 /// The same for running out of a ring: after this, they are fought where they are.
 const RING_PATIENCE: u32 = 100;
+/// Decisions of waiting for mobs that do not come (they are busy with someone else, or stuck)
+/// before going to them.
+const WAIT_PATIENCE: u32 = 100;
 
 /// The mobs of the fight, most urgent first.
 pub fn ranked<'a>(v: &'a View) -> Vec<&'a Hostile> {
@@ -41,11 +44,14 @@ fn strike(v: &View, targets: &[&Hostile]) -> Option<Decision> {
     if !v.charged() {
         return None;
     }
-    let hittable: Vec<(&Hostile, crate::world::Vec3)> = targets
-        .iter()
-        .filter(|m| !v.sweeping || sweep_safe(m.pos, v.bystanders))
-        .filter_map(|m| hit_point(v.grid, v.feet, m).map(|aim| (*m, aim)))
-        .collect();
+    let safe = |m: &Hostile| !v.sweeping || sweep_safe(m.pos, v.bystanders);
+    let mut hittable: Vec<(&Hostile, crate::world::Vec3)> =
+        targets.iter().filter_map(|m| hit_point(v.grid, v.feet, m).map(|aim| (*m, aim))).collect();
+    // with only mobs beside a bystander in reach, asking to strike one makes the hands change to
+    // the weapon that does not sweep (the sword is never swung there)
+    if hittable.iter().any(|h| safe(h.0)) || !v.spare {
+        hittable.retain(|h| safe(h.0));
+    }
     let kind = hittable.first()?.0.kind();
     let (m, aim) = hittable.into_iter().filter(|h| h.0.kind() == kind).min_by(|a, b| a.0.health.total_cmp(&b.0.health))?;
     // a sprinting hit throws a creeper back out of its swelling range
@@ -128,7 +134,11 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         return d;
     }
     if let Some(d) = strike(v, &targets) {
-        (mem.cover_ticks, mem.ring_ticks) = (0, 0);
+        (mem.cover_ticks, mem.ring_ticks, mem.idle_ticks) = (0, 0, 0);
+        return d;
+    }
+    if let Some(d) = off_edge(v) {
+        mem.spot = None;
         return d;
     }
     if let Some(d) = archery(v, mem) {
@@ -152,6 +162,7 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     }
     // too close with the weapon still charging: shield up, or step back without one
     if let Some(m) = targets.iter().find(|m| m.in_melee_of(v.feet, 0.9)) {
+        mem.idle_ticks = 0;
         if v.me.shield {
             return Decision::Block { face: m.center(), path: Vec::new() };
         }
@@ -161,20 +172,24 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
             }
         }
     }
-    if defend {
+    let waited = mem.idle_ticks > WAIT_PATIENCE;
+    if defend && !waited {
         if let Some(path) = take_spot(v, mem) {
             if path.len() > 1 {
                 let sprint = nearest(from, v.mobs) > 3.0;
                 return Decision::Move { path, face: None, sprint, why: Why::TakeSpot };
             }
             // let them come to the wall
+            mem.idle_ticks += 1;
             return Decision::Hold { face: top.center() };
         }
     }
     if v.charged() || v.feet.dist(top.pos) > 5.0 {
-        if let Some(path) = approach(v, top) {
+        let path = approach(v, top).or_else(|| if waited { approach_through(v, top) } else { None });
+        if let Some(path) = path {
             return Decision::Move { path, face: None, sprint: false, why: Why::Approach };
         }
     }
+    mem.idle_ticks += 1;
     Decision::Hold { face: top.center() }
 }
