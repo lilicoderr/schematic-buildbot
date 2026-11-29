@@ -27,7 +27,14 @@ impl<B: Body> Run<B> {
             d.map_or(0, |d| (d - 4).max(0) as u32 * 8)
         };
         let Some(way) = self.plan_way(&goal, &near, &HashSet::new(), NEAR) else {
-            banned.extend(found);
+            if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                let near: Vec<_> = found.iter().take(4).map(|t| (t.x, t.y, t.z)).collect();
+                self.say(format!("DIAG {} targets {near:?}, {} work cells, feet {:?}", found.len(), cells.len(), self.body.feet()));
+                let diag = self.surroundings();
+                self.say(diag);
+            }
+            // only the nearest are given up: the others may be reachable from elsewhere
+            banned.extend(found.into_iter().take(6));
             return soft("no safe way to any of those in sight");
         };
         let end = way.last().map_or_else(|| self.body.feet(), |m| m.to);

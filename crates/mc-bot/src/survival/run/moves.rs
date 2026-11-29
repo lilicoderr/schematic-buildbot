@@ -11,6 +11,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 const MAX_DROP: i32 = 3;
+/// From a tree top there is often no other way down: this fall costs at most 3 health.
+const CANOPY_DROP: i32 = 6;
 const MAX_DIG_TICKS: u32 = 400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +22,8 @@ pub enum Kind {
     Down,
     Bridge,
     Pillar,
+    /// One block up through water the bot is already in.
+    Swim,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,11 +59,11 @@ impl Gear {
     }
 
     /// Adds to `digs` what must go so that the cells are free; the cost, or `None` if blocked.
-    fn clear(&self, view: &View, cells: &[BlockPos], digs: &mut Vec<BlockPos>) -> Option<u32> {
+    fn clear(&self, view: &View, cells: &[BlockPos], wet: bool, digs: &mut Vec<BlockPos>) -> Option<u32> {
         let mut cost = 0;
         for &p in cells {
             let name = view(p)?;
-            if passable(name) {
+            if passable(name) || (wet && name == "water") {
                 continue;
             }
             if !self.may_dig || !self.diggable(view, p) {
@@ -72,13 +76,25 @@ impl Gear {
     }
 }
 
+fn pos_below(c: Cell) -> BlockPos {
+    BlockPos::new(c.0, c.1 - 1, c.2)
+}
+
+/// A water cell with air above: the bot can swim there with its head out.
+fn surface(view: &View, c: Cell) -> bool {
+    view(at(c)) == Some("water") && view(at((c.0, c.1 + 1, c.2))).is_some_and(passable)
+}
+
 fn floor_ok(view: &View, c: Cell) -> bool {
     view(at((c.0, c.1 - 1, c.2))).is_some_and(carries)
 }
 
 pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
     let (x, y, z) = from;
+    // a bot already in water may wade through it to get out; it never walks in by itself
+    let wet = view(at(from)) == Some("water");
     let mut out = Vec::new();
+    let on_leaves = view(pos_below(from)).is_some_and(|n| n.ends_with("leaves"));
     let mut push = |to: Cell, kind: Kind, digs: Vec<BlockPos>, cost: u32| {
         if no_lava_near(view, to) {
             out.push(Move { to, kind, digs, cost });
@@ -89,40 +105,53 @@ pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
         let (nx, nz) = (x + dx, z + dz);
         let level = (nx, y, nz);
         let mut digs = Vec::new();
-        if let Some(c) = gear.clear(view, &[pos(nx, y + 1, nz), pos(nx, y, nz)], &mut digs) {
-            if floor_ok(view, level) {
+        let swims = surface(view, level);
+        if let Some(c) = gear.clear(view, &[pos(nx, y + 1, nz), pos(nx, y, nz)], wet || swims, &mut digs) {
+            // swimming at the surface (or, once wet, through deeper water) costs extra
+            if swims || (wet && view(at(level)) == Some("water")) {
+                push(level, Kind::Walk, digs, 60 + c);
+            } else if floor_ok(view, level) {
                 push(level, Kind::Walk, digs, 10 + c);
-            } else if gear.scaffold > 0 && !gear.rules.protected(pos(nx, y - 1, nz)) && view(pos(nx, y - 1, nz)).is_some_and(|n| passable(n) && !liquid(n)) {
+            } else if !wet && gear.scaffold > 0 && !gear.rules.protected(pos(nx, y - 1, nz)) && view(pos(nx, y - 1, nz)).is_some_and(|n| passable(n) && !liquid(n)) {
                 push(level, Kind::Bridge, digs, 70 + c);
             }
         }
         let up = (nx, y + 1, nz);
         let mut digs = Vec::new();
         if floor_ok(view, up) {
-            if let Some(c) = gear.clear(view, &[pos(x, y + 2, z), pos(nx, y + 2, nz), pos(nx, y + 1, nz)], &mut digs) {
+            if let Some(c) = gear.clear(view, &[pos(x, y + 2, z), pos(nx, y + 2, nz), pos(nx, y + 1, nz)], wet, &mut digs) {
                 push(up, Kind::Up, digs, 14 + c);
             }
         }
-        for drop in 1..=MAX_DROP {
+        let deepest = if on_leaves { CANOPY_DROP } else { MAX_DROP };
+        for drop in 1..=deepest {
             let down = (nx, y - drop, nz);
-            if !floor_ok(view, down) {
+            let splash = surface(view, down);
+            if !splash && !floor_ok(view, down) {
                 continue;
             }
             let column: Vec<BlockPos> = (y - drop..=y + 1).rev().map(|yy| pos(nx, yy, nz)).collect();
             let mut digs = Vec::new();
-            if let Some(c) = gear.clear(view, &column, &mut digs) {
+            if let Some(c) = gear.clear(view, &column, wet || splash, &mut digs) {
                 // longer drops are only taken through open air
                 if drop == 1 || digs.is_empty() {
-                    push(down, Kind::Down, digs, 12 + c);
+                    // the hurt from a long fall makes it the last choice
+                    let hurt = 60 * (drop - MAX_DROP).max(0) as u32;
+                    let wade = if splash { 50 } else { hurt };
+                    push(down, Kind::Down, digs, 12 + wade + c);
                 }
             }
             break;
         }
     }
+    // up toward the surface, as far as the water goes
+    if wet && view(pos(x, y + 1, z)) == Some("water") && view(pos(x, y + 2, z)).is_some_and(|n| passable(n) || n == "water") {
+        push((x, y + 1, z), Kind::Swim, Vec::new(), 20);
+    }
     let mut digs = Vec::new();
     let above_falls = view(pos(x, y + 2, z)).is_some_and(falls);
-    if gear.scaffold > 0 && !above_falls && !gear.rules.protected(pos(x, y, z)) {
-        if let Some(c) = gear.clear(view, &[pos(x, y + 2, z)], &mut digs) {
+    if !wet && gear.scaffold > 0 && !above_falls && !gear.rules.protected(pos(x, y, z)) {
+        if let Some(c) = gear.clear(view, &[pos(x, y + 2, z)], wet, &mut digs) {
             push((x, y + 1, z), Kind::Pillar, digs, 80 + c);
         }
     }

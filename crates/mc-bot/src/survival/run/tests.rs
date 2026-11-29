@@ -107,6 +107,50 @@ fn a_full_inventory_goes_into_a_chest() {
     }
 }
 
+/// The start is the bottom of a pond two deep.
+fn pond(p: BlockPos) -> &'static str {
+    let inside = p.x.abs() <= 3 && p.z.abs() <= 3;
+    match p.y {
+        62 | 63 if inside => "water",
+        61 if inside => "dirt",
+        _ => oaks(p),
+    }
+}
+
+#[test]
+fn gets_out_of_water_and_carries_on() {
+    let mut mock = Mock::new(pond);
+    mock.feet = (0, 62, 0);
+    let mut r = run(mock, State::default());
+    assert_eq!(r.run(&want("wooden_pickaxe", 1)), Outcome::Done);
+}
+
+/// The start is a stump in the middle of a wide pond.
+fn stump(p: BlockPos) -> &'static str {
+    let (x, z) = (p.x.abs(), p.z.abs());
+    match p.y {
+        62 | 63 if x == 0 && z == 0 => "stone",
+        62 | 63 if x <= 4 && z <= 4 => "water",
+        _ => oaks(p),
+    }
+}
+
+#[test]
+fn swims_from_a_stump_in_a_pond() {
+    let mut r = run(Mock::new(stump), State::default());
+    assert_eq!(r.run(&want("wooden_pickaxe", 1)), Outcome::Done);
+}
+
+#[test]
+fn comes_down_from_a_tree_top() {
+    let mut mock = Mock::new(oaks);
+    // a lone leaf block five above the ground
+    mock.changed.insert(BlockPos::new(0, 68, 0), "oak_leaves");
+    mock.feet = (0, 69, 0);
+    let mut r = run(mock, State::default());
+    assert_eq!(r.run(&want("wooden_pickaxe", 1)), Outcome::Done);
+}
+
 #[test]
 fn what_needs_a_person_is_reported() {
     let mut r = run(Mock::new(oaks), State::default());

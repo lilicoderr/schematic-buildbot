@@ -22,12 +22,39 @@ impl Hands {
         self.client.walk_cells(&[from, to])?;
         self.apply();
         self.alive()?;
-        self.settle()?;
+        // in water the bot floats where it is: settling would sink it
+        if !self.in_water(from) && !self.in_water(to) {
+            self.settle()?;
+        }
         self.idle(Duration::from_millis(30))?;
         if self.cell() != to {
             return fail(format!("the step to {to:?} ended at {:?}", self.cell()));
         }
         Ok(())
+    }
+
+    fn in_water(&self, c: Cell) -> bool {
+        self.block_name(BlockPos::new(c.0, c.1, c.2)) == Some("water")
+    }
+
+    /// Rise one block in small steps, like holding jump in water.
+    pub(super) fn swim_step(&mut self) -> Result<()> {
+        let start = self.cell();
+        if !self.in_water(start) {
+            return fail("not in water");
+        }
+        let centre = cell_feet(start);
+        self.client.walk_to(centre.x, centre.z)?;
+        let target = f64::from(start.1 + 1);
+        for _ in 0..20 {
+            if self.client.feet.y >= target - 1e-9 {
+                break;
+            }
+            self.client.feet.y = (self.client.feet.y + 0.12).min(target);
+            self.client.send_pos_look(false)?;
+            self.tick()?;
+        }
+        self.alive()
     }
 
     pub(super) fn bridge_with(&mut self, item: &str, floor: BlockPos) -> Result<()> {

@@ -57,6 +57,10 @@ impl Body for Hands {
         let r = self.step_to(to);
         sorted(self, r)
     }
+    fn swim_up(&mut self) -> Res<()> {
+        let r = self.swim_step();
+        sorted(self, r)
+    }
     fn dig(&mut self, p: BlockPos) -> Res<()> {
         let r = self.dig_block(p);
         sorted(self, r).map(drop)

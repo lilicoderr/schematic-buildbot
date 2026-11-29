@@ -17,7 +17,7 @@ pub fn falls(name: &str) -> bool {
 
 /// Whether the body may be on top of it.
 pub fn carries(name: &str) -> bool {
-    !passable(name) && !is_hazard(name) && !matches!(name, "magma_block" | "cactus" | "campfire" | "soul_campfire")
+    !passable(name) && !is_hazard(name) && !matches!(name, "lily_pad" | "magma_block" | "cactus" | "campfire" | "soul_campfire")
         && crate::nav::is_standable_surface(name, None)
 }
 
