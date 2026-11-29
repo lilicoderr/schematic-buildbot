@@ -2,10 +2,12 @@
 //! [`Body`] until every material is carried or stored. See docs/SURVIVAL.md.
 
 pub mod arbiter;
+pub mod barter_live;
 pub mod body;
 pub mod care;
 mod care_run;
 pub mod creeper;
+pub mod endermen;
 pub mod ctx;
 mod explore;
 mod explore_land;
@@ -74,3 +76,5 @@ mod hunt_tests;
 mod care_run_tests;
 #[cfg(test)]
 mod gates_tests;
+#[cfg(test)]
+mod endermen_tests;
