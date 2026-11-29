@@ -125,6 +125,68 @@ fn a_dead_end_arena() {
     assert_eq!(r.dead_end_entries, 0, "{r:?}");
 }
 
+const HURT: Strength = Strength { weapon_damage: 5.0, armor_points: 0, shield: true, health: 9.0, food: 12 };
+
+/// A meal is 1.6 seconds: an archer must be out of range AND out of sight, or too far to arrive.
+#[test]
+fn eats_only_outside_bow_range() {
+    let r = survived("eat far skeleton", || Sim::new(TestGrid::flat(64), HURT, (0.5, 0.5), &[(SKELETON, 19.5, 0.5)]).with_food());
+    assert_eq!(r.exposed_ticks, 0, "ate in an archer's sight and range: {r:?}");
+    assert!(r.ate >= 1, "never healed: {r:?}");
+}
+
+/// Hide behind terrain first, then heal; never heal in plain sight.
+#[test]
+fn hides_before_healing() {
+    let r = survived("hide then eat", || {
+        let mut g = TestGrid::flat(64);
+        g.fill((-5, 64, -3), (-5, 66, 3), Kind::Solid);
+        Sim::new(g, HURT, (0.5, 0.5), &[(SKELETON, 10.5, 0.5)]).with_food()
+    });
+    assert_eq!(r.exposed_ticks, 0, "healed in sight: {r:?}");
+    assert!(r.ate >= 1, "never healed: {r:?}");
+}
+
+/// A wounded bot between two archers in the open: one or two blocks cut their fire.
+#[test]
+fn places_a_wall_against_two_skeletons() {
+    let mut deaths = 0;
+    let mut placed = 0;
+    for (a, b) in [(12.5, -12.5), (14.5, -10.5), (10.5, -14.5), (13.5, -13.5)] {
+        let r = run("2 skeletons wall", move || Sim::new(TestGrid::flat(64), Strength { health: 11.0, ..STONE }, (0.5, 0.5), &[(SKELETON, a, 0.5), (SKELETON, b, 0.5)]));
+        deaths += u32::from(r.end == End::Died);
+        placed += r.placed;
+    }
+    println!("SIM wall summary: deaths {deaths}, blocks {placed}");
+    assert!(placed >= 2, "never used a block: {placed}");
+    // without walls the same four fights end in 2 deaths
+    assert!(deaths <= 1, "{deaths} deaths");
+}
+
+fn sheltered() -> TestGrid {
+    let mut g = TestGrid::flat(64);
+    for at in super::wallin::shell((0, 64, 0)) {
+        g.set.insert(at, Kind::Build);
+    }
+    g
+}
+
+/// Walled in and hurt: heal behind the walls, then open a door and kill them one by one.
+#[test]
+fn heals_in_the_shelter_then_fights_at_the_door() {
+    let r = run("shelter zombies", || Sim::new(sheltered(), HURT, (0.5, 0.5), &[(ZOMBIE, 7.5, 0.5), (ZOMBIE, -6.5, 2.5)]).with_food());
+    assert!(r.end != End::Died && r.kills >= 1, "{r:?}");
+    assert_eq!(r.exposed_ticks, 0, "{r:?}");
+    assert!(r.ate >= 1, "{r:?}");
+}
+
+/// A creeper and an archer outside: the shell stays shut.
+#[test]
+fn the_shelter_stays_shut_against_ranged_mobs() {
+    let r = survived("shelter creeper skeleton", || Sim::new(sheltered(), STONE, (0.5, 0.5), &[(CREEPER, 6.5, 0.5), (SKELETON, -9.5, 0.5)]));
+    assert!(r.health >= 19.0, "{r:?}");
+}
+
 /// Hit and run: the bot swings when charged and walks out of reach in that same tick, so a lone
 /// zombie never gets more than one blow in.
 #[test]

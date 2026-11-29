@@ -38,6 +38,8 @@ pub struct Fighter {
     pub blocking: bool,
     pub sprinting: bool,
     pub trace: bool,
+    /// Blocks block_tactics placed and may take down again (never any others).
+    pub wall_blocks: Vec<crate::world::BlockPos>,
     /// The longest a single decision took.
     pub slowest: std::time::Duration,
     teleports: u32,
@@ -51,7 +53,7 @@ impl Fighter {
         let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, sprinting: false, trace: false, slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, sprinting: false, trace: false, wall_blocks: Vec::new(), slowest: Default::default(), teleports, health, in_dead_end: false, last_why: None })
     }
 
     /// Feed the new packets to the tracker and take over what the server did to the bot.
@@ -83,6 +85,19 @@ impl Fighter {
         if std::mem::take(&mut self.tracker.shield_disabled) {
             self.blocking = false;
         }
+    }
+
+    /// One tick of standing still: gravity and the server's pushes still act on the body and the
+    /// resulting position goes to the server. A server never drops a player by itself, so a
+    /// bot that only reads packets between fights would hover over a removed floor.
+    pub fn hold(&mut self) -> Result<()> {
+        self.sense();
+        let h = &mut self.hands;
+        let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
+        self.body.step(&grid, (0.0, 0.0), false);
+        h.client.feet = self.body.feet;
+        h.client.send_pos_look(self.body.on_ground)?;
+        self.hands.tick()
     }
 
     /// Decide on what the server has shown so far.

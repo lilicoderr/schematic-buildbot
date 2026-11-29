@@ -9,7 +9,7 @@ use super::mobs::{Hostile, MobKind, BOW_DRAW_TICKS, FUSE_TICKS};
 use super::position::{approach, break_out, cover_from_archers, take_spot};
 use super::sight::{hit_point, mob_sees};
 use super::spot::{backed, choose};
-use super::survive::{archers_on, blast, eat, flee};
+use super::survive::{archers_on, blast, flee};
 use super::threat::{estimate, priority, Verdict};
 use super::view::{Decision, Memory, View, Why};
 use crate::nav::feet_cell;
@@ -242,15 +242,21 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
     if let Some(d) = evade(v, mem, verdict, from, side) {
         return d;
     }
+    if let Some(d) = super::shelter::step(v, mem) {
+        return d;
+    }
     if let Some(d) = flee(v, mem) {
         mem.spot = None;
         return d;
     }
-    if let Some(d) = eat(v) {
+    if let Some(d) = super::block_tactics::heal(v, mem) {
         return d;
     }
     if let Some(d) = strike(v, &targets) {
         (mem.cover_ticks, mem.ring_ticks) = (0, 0);
+        return d;
+    }
+    if let Some(d) = super::block_tactics::fire_cover(v, mem) {
         return d;
     }
     if let Some(d) = archery(v, mem) {
