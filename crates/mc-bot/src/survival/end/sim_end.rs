@@ -325,7 +325,7 @@ impl Sim {
             self.dragon_hp = (self.dragon_hp + 1.0).min(200.0);
         }
         let c = self.tick % CYCLE;
-        if self.crystals.is_empty() && c >= FLY + LAND && c < FLY + LAND + PERCH && self.tick % 100 == 0 {
+        if self.crystals.is_empty() && (FLY + LAND..FLY + LAND + PERCH).contains(&c) && self.tick % 100 == 0 {
             self.clouds.push((Cloud { pos: Vec3::new(0.5, 64.0, 11.0), radius: 3.0 }, 600));
         }
         for cl in &mut self.clouds {
@@ -390,5 +390,17 @@ impl super::driver::EndBody for Sim {
     fn tick(&mut self) -> Result<(), crate::survival::run::Fail> {
         self.advance();
         Ok(())
+    }
+}
+
+impl Default for Sim {
+    fn default() -> Self {
+        Sim::new()
+    }
+}
+
+impl Default for EndGrid {
+    fn default() -> Self {
+        EndGrid::new()
     }
 }
