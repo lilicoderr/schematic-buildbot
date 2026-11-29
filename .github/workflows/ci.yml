@@ -6,7 +6,7 @@ jobs:
   # mc-seed compiles vendored C (cubiomes): check MSVC too, not only gcc
   seed-windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -24,8 +24,17 @@ jobs:
           components: clippy
       - name: Clippy (warnings are errors)
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Build & test
-        run: cargo test --workspace
+      - uses: taiki-e/install-action@nextest
+      - name: Build tests
+        timeout-minutes: 12
+        run: cargo nextest run --workspace --no-run
+      # every test is killed after a hard limit (.config/nextest.toml), so a hang fails fast
+      - name: Test
+        timeout-minutes: 20
+        run: cargo nextest run --workspace --profile ci
+      - name: Doc tests
+        timeout-minutes: 5
+        run: cargo test --workspace --doc
       - name: Dry-run smoke test (en + ko)
         run: |
           cargo run -q --bin build-bot -- x x blueprints/cottage.txt --dry-run

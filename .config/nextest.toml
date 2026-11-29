@@ -1,0 +1,17 @@
+# Hard per-test bounds (CI uses --profile ci): a test that hangs is killed, not waited for.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 3 }
+
+[profile.ci]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 3 }
+
+# Slices and joint-checks the small factory for 2 and 4 bots: minutes in a debug build
+# (about 40 s in release), not a hang.
+[[profile.default.overrides]]
+filter = 'test(small_factory_splits_between_two_and_four_bots_and_is_exact)'
+slow-timeout = { period = "60s", terminate-after = 15 }
+
+[[profile.ci.overrides]]
+filter = 'test(small_factory_splits_between_two_and_four_bots_and_is_exact)'
+slow-timeout = { period = "60s", terminate-after = 15 }
