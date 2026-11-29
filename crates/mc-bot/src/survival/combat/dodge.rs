@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn every_arrow_is_blocked_only_just_before_it_lands() {
-        assert_eq!(dodge_or_block(&[LOOSED], true), Evade::Wait);
+        assert_eq!(dodge_or_block(&[Arrow { arrival: RAISE_LEAD + 1, flight: 8 }], true), Evade::Wait);
         assert_eq!(dodge_or_block(&[Arrow { arrival: RAISE_LEAD, flight: 8 }], true), Evade::Block);
         assert_eq!(dodge_or_block(&[LOOSED, Arrow { arrival: 6, flight: 9 }], true), Evade::Block);
         assert_eq!(dodge_or_block(&[Arrow { arrival: 15, flight: 3 }], true), Evade::Wait);
