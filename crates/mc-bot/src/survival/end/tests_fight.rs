@@ -57,7 +57,7 @@ fn the_dragon_dies_to_sword_and_bow_without_a_void_death() {
     assert!(sim.dragon_dead, "dragon hp {} at tick {end}", sim.dragon_hp);
     assert_eq!(sim.void_deaths, 0);
     assert!(end < 45 * MINUTE, "too slow: {end}");
-    assert!(sim.deaths <= 1, "deaths {}", sim.deaths);
+    assert_eq!(sim.deaths, 0, "deaths");
 }
 
 #[test]
@@ -67,4 +67,23 @@ fn the_driver_runs_the_fight_to_a_dead_dragon() {
     let mut sim = Sim::new();
     assert_eq!(drive(&mut sim, Exit::Stay, MAX_TICKS), Outcome::Done);
     assert_eq!(sim.void_deaths, 0);
+}
+
+#[test]
+fn after_the_kill_the_bot_walks_into_the_exit_portal_without_a_void_death() {
+    let mut sim = Sim::new();
+    let mut fight = Fight::new(Exit::Portal);
+    let end = run(&mut sim, &mut fight, 60 * MINUTE, |s| s.exited);
+    assert!(sim.dragon_dead && sim.exited, "tick {end}, dragon hp {}", sim.dragon_hp);
+    assert_eq!((sim.void_deaths, sim.deaths), (0, 0));
+    assert!(sim.feet.y >= 60.0);
+}
+
+#[test]
+fn the_driver_leaves_through_the_portal() {
+    use super::driver::{drive, MAX_TICKS};
+    use crate::survival::run::Outcome;
+    let mut sim = Sim::new();
+    assert_eq!(drive(&mut sim, Exit::Portal, MAX_TICKS), Outcome::Done);
+    assert!(sim.exited);
 }

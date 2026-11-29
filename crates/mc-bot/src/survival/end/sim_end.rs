@@ -2,7 +2,10 @@
 //! crystals (two caged), a scripted dragon (circle, land, perch, take off), breath clouds,
 //! endermen and a bot body. Not the real server; enough to check the decisions end to end.
 
-use super::crystals::{spikes, Spike};
+use super::crystals::{spikes_with, Spike};
+
+/// A shuffled height assignment, as a real world has (the server randomises it).
+pub const ORDER: [i32; 10] = [3, 8, 0, 5, 9, 1, 6, 2, 7, 4];
 use super::{endermen, Cloud, Crystal, DragonSeen, EndAct, Obs};
 use crate::survival::combat::grid::{Grid, Kind};
 use crate::survival::combat::projectile::Projectile;
@@ -22,7 +25,7 @@ pub struct EndGrid {
 
 impl EndGrid {
     pub fn new() -> EndGrid {
-        EndGrid { spikes: spikes(), edits: HashMap::new() }
+        EndGrid { spikes: spikes_with(ORDER), edits: HashMap::new() }
     }
 
     fn natural(&self, p: BlockPos) -> Kind {
@@ -78,12 +81,13 @@ pub struct Sim {
     pub dragon_immune: i32,
     pub dragon_dead: bool,
     pub pending: Option<BlockPos>,
+    pub exited: bool,
     pub deaths: i32,
 }
 
 impl Sim {
     pub fn new() -> Sim {
-        let crystals = spikes()
+        let crystals = spikes_with(ORDER)
             .iter()
             .enumerate()
             .map(|(i, s)| Crystal { id: i as i32 + 1, pos: s.crystal_pos(), caged: s.caged })
@@ -111,6 +115,7 @@ impl Sim {
             dragon_immune: 0,
             dragon_dead: false,
             pending: None,
+            exited: false,
             deaths: 0,
         }
     }
@@ -162,6 +167,8 @@ impl Sim {
             vel_y: self.vel_y,
             on_ground: self.on_ground,
             helmet: self.helmet,
+            phase: None,
+            portal: self.portal(),
         };
         f(&o)
     }
@@ -357,6 +364,9 @@ impl Sim {
         } else if self.health <= 0.0 {
             self.respawn();
         }
+        if let Some(p) = self.portal() {
+            self.exited |= self.feet.horiz_dist(p) < 0.4 && self.feet.y < p.y + 0.5;
+        }
         if self.dragon_hp <= 0.0 {
             self.dragon_dead = true;
         }
@@ -373,8 +383,8 @@ impl Sim {
 }
 
 impl super::driver::EndBody for Sim {
-    fn grid(&self) -> &dyn Grid {
-        &self.grid
+    fn grid(&self) -> Box<dyn Grid + '_> {
+        Box::new(&self.grid)
     }
     fn snap(&self) -> super::driver::Snap {
         super::driver::Snap {
@@ -392,6 +402,9 @@ impl super::driver::EndBody for Sim {
             vel_y: self.vel_y,
             on_ground: self.on_ground,
             helmet: self.helmet,
+            phase: None,
+            portal: self.portal(),
+            exited: self.exited,
             charged: self.swing_cooldown == 0,
             dragon_dead: self.dragon_dead,
         }
@@ -415,5 +428,12 @@ impl Default for Sim {
 impl Default for EndGrid {
     fn default() -> Self {
         EndGrid::new()
+    }
+}
+
+impl Sim {
+    /// The exit portal opens where the dragon died.
+    pub fn portal(&self) -> Option<Vec3> {
+        self.dragon_dead.then(|| Vec3::new(3.5, f64::from(GROUND), 0.5))
     }
 }

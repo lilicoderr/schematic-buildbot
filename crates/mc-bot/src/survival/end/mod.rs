@@ -11,6 +11,7 @@ pub mod endermen;
 pub mod fight;
 pub mod sim_end;
 pub mod void;
+pub mod world;
 
 #[cfg(test)]
 mod tests_end;
@@ -88,6 +89,10 @@ pub struct Obs<'a> {
     pub projectiles: &'a [crate::survival::combat::projectile::Projectile],
     pub vel_y: f64,
     pub on_ground: bool,
+    /// The phase the server reported (entity data), if it did.
+    pub phase: Option<dragon::Phase>,
+    /// The nearest exit portal cell (centre), once it exists.
+    pub portal: Option<Vec3>,
     /// A carved pumpkin is on the head.
     pub helmet: bool,
 }

@@ -67,7 +67,7 @@ impl CageJob {
     }
 
     fn gone(&self, o: &Obs) -> bool {
-        !o.crystals.iter().any(|c| Spike::of(c.pos) == Some(self.spike))
+        !o.crystals.iter().any(|c| Spike::of(c.pos).is_some_and(|s| s.same_site(&self.spike)))
     }
 
     /// The crystal is gone and the bot is back on the ground.

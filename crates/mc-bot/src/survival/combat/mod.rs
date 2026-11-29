@@ -38,6 +38,7 @@ pub mod body;
 pub mod bowplay;
 pub mod ready;
 pub mod special;
+pub mod end_live;
 pub mod execute;
 pub mod fighter;
 pub mod kit;

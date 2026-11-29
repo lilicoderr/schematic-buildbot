@@ -59,7 +59,7 @@ impl Grid for TestGrid {
 /// Classify a block by name.
 pub fn kind_of(name: &str) -> Kind {
     const HURT: [&str; 9] = ["lava", "fire", "soul_fire", "magma_block", "cactus", "campfire", "soul_campfire", "sweet_berry_bush", "powder_snow"];
-    const PASS: [&str; 13] = ["air", "cave_air", "void_air", "short_grass", "tall_grass", "fern", "large_fern", "dead_bush", "dandelion", "poppy", "torch", "wall_torch", "snow"];
+    const PASS: [&str; 14] = ["air", "cave_air", "void_air", "short_grass", "tall_grass", "fern", "large_fern", "dead_bush", "dandelion", "poppy", "torch", "wall_torch", "snow", "end_portal"];
     const BUILT: [&str; 12] = ["_planks", "glass", "_door", "chest", "_bed", "furnace", "crafting_table", "_fence", "_stairs", "bricks", "_wool", "_slab"];
     if HURT.contains(&name) {
         Kind::Hazard
