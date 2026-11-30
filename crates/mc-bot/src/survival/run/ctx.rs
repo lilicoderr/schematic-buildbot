@@ -36,6 +36,8 @@ pub struct Run<B: Body> {
     pub strongholds: Vec<(i32, i32)>,
     /// The bed strike on the perched dragon: `None` is the default (on for a speedrun with 5 beds).
     pub bed_strike: Option<bool>,
+    /// Where the portal stands in each dimension the bot has used one in (the way back).
+    pub portal_in: std::collections::HashMap<crate::survival::nether::dimension::Dim, crate::nav::Cell>,
     pub log: Box<dyn FnMut(&str)>,
     /// The run stops (resumably) once this passes.
     pub deadline: Option<Instant>,
@@ -82,6 +84,7 @@ impl<B: Body> Run<B> {
             fortresses: Vec::new(),
             strongholds: Vec::new(),
             bed_strike: None,
+            portal_in: std::collections::HashMap::new(),
             log: Box::new(|_| {}),
             deadline: None,
             keep_stations: Vec::new(),
@@ -100,6 +103,16 @@ impl<B: Body> Run<B> {
             gates: Default::default(),
             dig_ok: std::collections::HashMap::new(),
         }
+    }
+
+    /// The bot came out of a portal: every remembered place belongs to the other dimension
+    /// (the surface, the sealed niche, the farm, the vein being followed, cached dig verdicts).
+    pub fn dimension_changed(&mut self) {
+        self.surface = None;
+        self.niche = None;
+        self.farm = None;
+        self.vein.clear();
+        self.dig_ok.clear();
     }
 
     pub fn say(&mut self, text: impl AsRef<str>) {

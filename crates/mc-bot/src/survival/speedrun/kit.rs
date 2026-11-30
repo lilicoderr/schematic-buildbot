@@ -18,9 +18,14 @@ fn item(list: &[(&str, u32)]) -> BTreeMap<String, u32> {
     list.iter().map(|(n, c)| (n.to_string(), *c)).collect()
 }
 
+/// Cobblestone the cast-frame portal needs in the pack: its plan builds a platform around the
+/// frame (about 270 blocks, see `nether::cast_frame`) and refuses to start with fewer. The
+/// reserve's 64 blocks are not enough; the e2e mock found it.
+pub const CAST_BLOCKS: u32 = 320;
+
 /// Everything the kit holds at the end.
 pub fn wanted() -> BTreeMap<String, u32> {
-    item(&[("iron_pickaxe", 1), ("bucket", 2), ("flint_and_steel", 1), ("shield", 1)])
+    item(&[("iron_pickaxe", 1), ("bucket", 2), ("flint_and_steel", 1), ("shield", 1), ("cobblestone", CAST_BLOCKS)])
 }
 
 /// Two stages: first what the portal needs (pickaxe, one bucket), then the rest. Each holds the

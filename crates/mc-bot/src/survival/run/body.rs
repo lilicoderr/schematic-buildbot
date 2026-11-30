@@ -189,6 +189,16 @@ pub trait Body {
     fn barter_pearls(&mut self, _want: u32, _max_ingots: u32) -> Res<u32> {
         soft("this body cannot barter")
     }
+    /// The dimension the body stands in, when it knows (`None`: the stage hooks assume they were
+    /// started in the right one, as the per-stage live tests do).
+    fn dimension(&self) -> Option<crate::survival::nether::dimension::Dim> {
+        None
+    }
+    /// Step into the lit portal (Nether or End) the bot stands at, and arrive on the other side
+    /// (the server scales the position: x and z are 8 times larger in the Overworld).
+    fn use_portal(&mut self) -> Res<()> {
+        soft("this body cannot step through a portal")
+    }
     /// Let time pass while answering the server.
     fn rest(&mut self, millis: u64) -> Res<()>;
 
