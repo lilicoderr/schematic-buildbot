@@ -21,6 +21,12 @@ pub const MELEE_RANGE: f64 = 3.0;
 pub const STRIKE_REACH: f64 = 2.9;
 /// The highest a blaze may hang over my feet for a walk-up to put it in reach.
 const LOW_BLAZE: f64 = 2.5;
+/// Blazes within this many blocks count toward the wave size.
+const COUNT_RADIUS: f64 = 10.0;
+/// More than this many near blazes: no walking out of the cover.
+pub const CROWD_COUNT: usize = 4;
+/// More than this many near blazes: seal the cover for a while.
+pub const FLEE_COUNT: usize = 6;
 /// Health needed to leave the cover for a blaze while fireballs fly.
 const STEP_UP_HEALTH: f32 = 18.0;
 /// A low blaze this close (feet to feet) is walked up to for the sword.
@@ -56,13 +62,20 @@ pub struct Spot {
     pub open: (i32, i32),
 }
 
-/// The stand near a spawner: 4 to 8 blocks away, as close to 6 as possible, open toward it.
+/// The stand next to a spawner: 1 to 3 blocks away (blazes appear within 4 of it, so they
+/// start inside the sword's reach), as close to 2 as possible, open toward it. A fortress that
+/// leaves no such cell gets the old far stand (4 to 8 blocks).
 pub fn choose_spot(v: &dyn View, spawner: BlockPos) -> Option<Spot> {
+    spot_between(v, spawner, 1, 9, 4).or_else(|| spot_between(v, spawner, 16, 64, 36))
+}
+
+/// The best stand with squared distance (sideways) in `lo..=hi`, nearest to `want`.
+fn spot_between(v: &dyn View, spawner: BlockPos, lo: i32, hi: i32, want: i32) -> Option<Spot> {
     let mut best: Option<(i32, Spot)> = None;
     for dx in -8..=8 {
         for dz in -8..=8 {
             let d2 = dx * dx + dz * dz;
-            if !(16..=64).contains(&d2) {
+            if !(lo..=hi).contains(&d2) {
                 continue;
             }
             for dy in -1..=1 {
@@ -71,7 +84,7 @@ pub fn choose_spot(v: &dyn View, spawner: BlockPos) -> Option<Spot> {
                     continue;
                 }
                 let open = if dx.abs() >= dz.abs() { (-dx.signum(), 0) } else { (0, -dz.signum()) };
-                let score = (d2 - 36).abs() * 4 + dy.abs();
+                let score = (d2 - want).abs() * 4 + dy.abs();
                 if best.is_none_or(|b| score < b.0) {
                     best = Some((score, Spot { feet, open }));
                 }
@@ -143,6 +156,8 @@ pub struct Camp {
     pub hold_shield: bool,
     /// A walk out of cover ended a moment ago: no new one yet.
     pub cooling: bool,
+    /// A retreat ended a moment ago: no new one yet.
+    pub hide_cooling: bool,
     /// Nothing hit me and nothing died for a while: the blazes keep their distance.
     pub idle: bool,
     pub blazes: Vec<BlazeView>,
@@ -154,6 +169,8 @@ pub enum Act {
     Done,
     /// Seal the open side and rest in cover until healthy.
     Recover,
+    /// Seal the open side for a while: too many blazes at once.
+    Hide,
     StepOutOfFire,
     /// Raise the shield toward blaze `i`.
     Shield(usize),
@@ -176,14 +193,19 @@ pub fn decide(c: &Camp) -> Act {
     if c.in_fire {
         return Act::StepOutOfFire;
     }
+    // a wave: past the cap the sword cannot keep up; past the lower one it stays in the cover
+    let near = c.blazes.iter().filter(|b| b.distance <= COUNT_RADIUS).count();
     let reachable = nearest(c, |b| b.in_reach() && b.sees_me);
     if let Some(i) = reachable.filter(|_| c.swing_ready) {
         return Act::Strike(i);
     }
+    if near > FLEE_COUNT && !c.hide_cooling {
+        return Act::Hide;
+    }
     // a blaze that hangs low and close is cheaper to cut down than to shoot (a swing is a
     // sure 6, a draw takes a second and a lull between volleys): step up to it (with health to spare, even through a barrage: the walk is
     // committed and the shield comes back at the next swing)
-    if reachable.is_none() && !c.cooling && c.health >= STEP_UP_HEALTH {
+    if reachable.is_none() && !c.cooling && near <= CROWD_COUNT && c.health >= STEP_UP_HEALTH {
         if let Some(i) = nearest(c, |b| b.sees_me && !b.in_reach() && b.distance <= NEAR_ADVANCE && b.dy <= LOW_BLAZE) {
             return Act::Advance(i);
         }
@@ -212,7 +234,7 @@ pub fn decide(c: &Camp) -> Act {
     }
     // nobody sees me (they hover behind the cover) or there are no arrows: after a quiet while
     // walk out toward the nearest, a blaze without a bow only if it hangs low enough to reach
-    if c.idle && !c.cooling && c.health >= RESUME_HEALTH && (c.arrows == 0 || !c.blazes.iter().any(|b| b.line)) {
+    if c.idle && !c.cooling && near <= CROWD_COUNT && c.health >= RESUME_HEALTH && (c.arrows == 0 || !c.blazes.iter().any(|b| b.line)) {
         if let Some(i) = nearest(c, |b| !b.in_reach() && b.distance <= ADVANCE_RANGE && (c.arrows > 0 || (b.sees_me && b.dy <= LOW_BLAZE))) {
             return Act::Advance(i);
         }
@@ -265,7 +287,7 @@ mod tests {
     use crate::survival::nether::world::synth::Synth;
 
     fn camp() -> Camp {
-        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, incoming: false, hold_shield: false, cooling: false, idle: false, blazes: vec![] }
+        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, incoming: false, hold_shield: false, cooling: false, hide_cooling: false, idle: false, blazes: vec![] }
     }
     /// A blaze `distance` away at my level (eye distance a little under it).
     fn blaze(distance: f64, sees_me: bool, volley: bool) -> BlazeView {
@@ -387,6 +409,35 @@ mod tests {
     }
 
     #[test]
+    fn more_than_four_near_blazes_keep_the_bot_in_the_cover_more_than_six_make_it_hide() {
+        let mut c = camp();
+        c.idle = true;
+        c.health = 20.0;
+        c.blazes = (0..5).map(|_| blaze(5.0, true, false)).collect();
+        assert_ne!(decide(&c), Act::Advance(0), "a crowd: no walk out of the cover");
+        c.blazes.push(blaze(5.0, true, false));
+        c.blazes.push(blaze(5.0, true, false));
+        assert_eq!(c.blazes.len(), 7);
+        assert_eq!(decide(&c), Act::Hide);
+        c.hide_cooling = true;
+        assert_ne!(decide(&c), Act::Hide, "no hiding twice in a row");
+        c.hide_cooling = false;
+        c.blazes.iter_mut().for_each(|b| b.distance = 30.0);
+        assert_ne!(decide(&c), Act::Hide, "far ones are not counted");
+    }
+
+    #[test]
+    fn a_crowd_in_reach_is_cut_down_nearest_first() {
+        let mut c = camp();
+        c.blazes = vec![blaze(4.0, true, false), blaze(2.0, true, false), blaze(3.0, true, false), blaze(5.0, true, false), blaze(6.0, true, false)];
+        assert_eq!(decide(&c), Act::Strike(1));
+        c.incoming = true;
+        assert_eq!(decide(&c), Act::Strike(1), "the sword is ready: the swing comes before the shield");
+        c.swing_ready = false;
+        assert_eq!(decide(&c), Act::Shield(1));
+    }
+
+    #[test]
     fn health_and_fire_come_first() {
         let mut c = camp();
         c.blazes = vec![blaze(5.0, true, true)];
@@ -420,11 +471,11 @@ mod tests {
     }
 
     #[test]
-    fn the_stand_is_six_blocks_from_the_spawner_open_toward_it() {
+    fn the_stand_is_two_blocks_from_the_spawner_open_toward_it() {
         let w = room();
         let s = choose_spot(&w, BlockPos::new(0, 64, 0)).expect("a spot");
         let d = (s.feet.x * s.feet.x + s.feet.z * s.feet.z) as f64;
-        assert!((d.sqrt() - 6.0).abs() < 1.0, "{s:?}");
+        assert!((d.sqrt() - 2.0).abs() < 1.0, "{s:?}");
         assert_eq!(s.open.0.abs() + s.open.1.abs(), 1);
         // the open side faces the spawner
         assert!(s.feet.x * s.open.0 + s.feet.z * s.open.1 < 0);
