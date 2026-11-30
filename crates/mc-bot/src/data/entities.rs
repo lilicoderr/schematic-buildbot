@@ -118,8 +118,10 @@ mod tests {
     #[test]
     fn data_indices_follow_class_layout() {
         // entity 0-7, living 8-14, mob 15; monsters start their own fields at 16
-        assert!(DATA_MOB_FLAGS == 15 && DATA_ZOMBIE_BABY == 16 && DATA_PIGLIN_BABY == DATA_ZOMBIE_BABY + 1);
-        assert_eq!(DATA_ENDERMAN_STARED, DATA_ENDERMAN_SCREAMING + 1);
-        assert_eq!(DATA_ITEM, 8);
+        const _: () = {
+            const { assert!(DATA_MOB_FLAGS == 15 && DATA_ZOMBIE_BABY == 16 && DATA_PIGLIN_BABY == DATA_ZOMBIE_BABY + 1) };
+            assert!(DATA_ENDERMAN_STARED == DATA_ENDERMAN_SCREAMING + 1);
+            assert!(DATA_ITEM == 8);
+        };
     }
 }
