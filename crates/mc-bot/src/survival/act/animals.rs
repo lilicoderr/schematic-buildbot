@@ -27,8 +27,9 @@ const LIFELESS: [i32; 3] = [ENTITY_ITEM, crate::data::entities::EXPERIENCE_ORB, 
 const SB_INTERACT: i32 = 22;
 /// Furthest an animal may be (horizontally) for a hit.
 const HIT_REACH: f64 = 3.0;
-/// Another creature this close to the target is in the way of a sword sweep.
-const SWEEP: f64 = 3.5;
+/// Another creature this close to the target is in the way of a sword sweep (vanilla: the target's
+/// box grown by 1 block, so about 0.9 + 1 + 0.9 between centres on one axis, 2.7 on a diagonal).
+const SWEEP: f64 = 2.7;
 
 pub fn species_of(type_id: i32) -> Option<&'static str> {
     Some(match type_id {
@@ -200,6 +201,19 @@ fn attack(entity: i32) -> PacketBuf {
     b
 }
 
+/// The weapon to swing and whether to sprint for the hit: a sword is kept off crowded animals by
+/// sprinting (a knockback hit never sweeps), an axe never sweeps at all.
+pub fn swing_plan<'a>(carried: &[&'a str], crowded: bool) -> (Option<&'a str>, bool) {
+    let sword = best_weapon(carried, true);
+    if !crowded {
+        return (sword, false);
+    }
+    if sword.is_some_and(|s| s.ends_with("_sword")) {
+        return (sword, true);
+    }
+    (best_weapon(carried, false), false)
+}
+
 impl Hands {
     /// The tracked animals within `radius` of the bot, nearest first.
     pub fn animals_near(&self, radius: f64) -> Vec<(i32, Beast)> {
@@ -228,15 +242,20 @@ impl Hands {
         }
         let crowded = self.animals.crowded(beast.pos, id);
         let carried = self.weapons();
-        let weapon = best_weapon(&carried, !crowded);
-        if crowded && weapon.is_none() && carried.iter().any(|n| n.ends_with("_sword")) {
-            return fail("something stands next to the animal: no sword sweep");
-        }
+        let (weapon, sprint) = swing_plan(&carried, crowded);
         if let Some(w) = weapon {
             self.equip(w)?;
         }
         self.look(Vec3::new(beast.pos.x, beast.pos.y + 0.5, beast.pos.z))?;
-        self.client.conn.send(SB_INTERACT, attack(id).as_slice())?;
+        // a sprinting full-charge hit is a knockback hit, and vanilla never sweeps on those
+        if sprint {
+            self.client.set_sprint(true)?;
+        }
+        let sent = self.client.conn.send(SB_INTERACT, attack(id).as_slice());
+        if sprint {
+            self.client.set_sprint(false)?;
+        }
+        sent?;
         self.client.swing()?;
         self.idle(Duration::from_millis(u64::from(charge_ticks(weapon).max(4).unsigned_abs()) * 50))
     }
@@ -279,5 +298,27 @@ impl Hands {
     pub fn age_at(&self, p: BlockPos) -> Option<u8> {
         let (_, props) = self.client.chunks.state(p).and_then(crate::state_ids::state_of)?;
         props.get("age")?.parse().ok()
+    }
+}
+
+#[cfg(test)]
+mod swing_tests {
+    use super::*;
+
+    #[test]
+    fn a_sword_is_swung_sprinting_when_animals_crowd_the_target() {
+        let bag = ["stone_axe", "iron_sword"];
+        assert_eq!(swing_plan(&bag, false), (Some("iron_sword"), false));
+        assert_eq!(swing_plan(&bag, true), (Some("iron_sword"), true));
+        assert_eq!(swing_plan(&["stone_axe"], true), (Some("stone_axe"), false));
+        assert_eq!(swing_plan(&[], true), (None, false));
+    }
+
+    #[test]
+    fn only_neighbours_inside_the_sweep_box_crowd() {
+        let mut a = Animals::default();
+        a.others.insert(1, Vec3::new(2.0, 64.0, 0.0));
+        assert!(a.crowded(Vec3::new(0.0, 64.0, 0.0), 9));
+        assert!(!a.crowded(Vec3::new(6.0, 64.0, 0.0), 9));
     }
 }

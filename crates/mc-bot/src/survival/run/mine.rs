@@ -16,6 +16,7 @@ impl<B: Body> Run<B> {
         let blocks = self.harvestable(&quarry.blocks)?;
         let gear = self.gear();
         gear.checked.replace(std::mem::take(&mut self.dig_ok));
+        gear.signs.replace(std::mem::take(&mut self.sign_ok));
         let found = {
             let body = &self.body;
             let view = |p| body.block(p);
@@ -26,6 +27,7 @@ impl<B: Body> Run<B> {
         let found = self.prefer_vein(found);
         if found.is_empty() {
             self.dig_ok = gear.checked.take();
+            self.sign_ok = gear.signs.take();
             return Ok(false);
         }
         // a target within reach of the spot the bot stands on is simply broken: no search
@@ -33,18 +35,20 @@ impl<B: Body> Run<B> {
         let direct = found.iter().copied().find(|t| !(t.x == here.0 && t.z == here.2 && t.y < here.1) && self.body.can_reach(*t));
         let target = if let Some(t) = direct {
             self.dig_ok = gear.checked.take();
+            self.sign_ok = gear.signs.take();
             t
         } else {
             let cells = work_cells(&|p| self.body.block(p), &found);
             let goal = |c| cells.contains_key(&c);
             let near = |c: (i32, i32, i32)| {
                 let d = found.iter().map(|t| (t.x - c.0).abs() + (t.y - c.1).abs() + (t.z - c.2).abs()).min();
-                d.map_or(0, |d| (d - 4).max(0) as u32 * 8)
+                d.map_or(0, |d| (d - 4).max(0) as u32 * 40)
             };
             #[cfg(test)]
             self.say(format!("LOOK cells done {}", super::mock::LOOKS.with(std::cell::Cell::get)));
             let planned = self.plan_way_with(&gear, &goal, &near, MINE);
             self.dig_ok = gear.checked.take();
+            self.sign_ok = gear.signs.take();
             let Some(way) = planned else {
                 if std::env::var_os("SURVIVAL_DIAG").is_some() {
                     let near: Vec<_> = found.iter().take(4).map(|t| (t.x, t.y, t.z)).collect();
@@ -52,8 +56,9 @@ impl<B: Body> Run<B> {
                     let diag = self.surroundings();
                     self.say(diag);
                 }
-                // only the nearest are given up: the others may be reachable from elsewhere
-                banned.extend(found.into_iter().take(6));
+                // the goal held a work cell of every one of them: none is in reach from here, so the
+                // next round must not search again for the very same blocks (each failure is a full search)
+                banned.extend(found);
                 return soft("no safe way to any of those in sight");
             };
             let end = way.last().map_or_else(|| self.body.feet(), |m| m.to);
