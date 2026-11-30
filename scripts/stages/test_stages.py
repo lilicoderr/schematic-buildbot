@@ -24,6 +24,11 @@ class LogParsing(unittest.TestCase):
         self.assertEqual(stages.streak_ok([1, 1, 0, 1, 1, 1]), (True, 3))
         self.assertEqual(stages.streak_ok([1, 1, 0, 1, 1]), (False, 2))
 
+    def test_rods_from_the_bots_final_inventory_line(self):
+        t = 'x "blaze_rod": 99' + chr(10) + 'done: y' + chr(10) + '  carried: {"arrow": 58, "blaze_rod": 7, "bow": 1}' + chr(10)
+        self.assertEqual(stages.carried_in_log(t, "blaze_rod"), 7)
+        self.assertEqual(stages.carried_in_log("no inventory line", "blaze_rod"), 0)
+
     def test_locate(self):
         self.assertEqual(stages.parse_locate("The nearest minecraft:fortress is at [-120, ~, 344] (50 blocks away)"), (-120, 344))
         self.assertIsNone(stages.parse_locate("Could not find"))

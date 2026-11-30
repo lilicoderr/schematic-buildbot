@@ -188,7 +188,12 @@ impl Tracker {
         for &(index, value) in values {
             match (index, value) {
                 // blaze: bit 0 of its flags is set while it charges and looses fireballs
-                (E::DATA_BLAZE_FLAGS, DataValue::Byte(f)) if m.kind() == MobKind::Other(E::BLAZE) => m.drawing = f & 1 != 0,
+                (E::DATA_BLAZE_FLAGS, DataValue::Byte(f)) if m.kind() == MobKind::Other(E::BLAZE) => {
+                    if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                        eprintln!("diag blaze-meta #{eid} idx16 byte {f:#04x}");
+                    }
+                    m.drawing = f & 1 != 0
+                }
                 (E::DATA_HAND_STATES, DataValue::Byte(f)) if m.kind() == MobKind::Skeleton => {
                     let drawing = f & 1 != 0;
                     if !drawing && m.drawing && m.draw_ticks >= 15 {

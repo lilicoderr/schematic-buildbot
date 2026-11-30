@@ -1,0 +1,179 @@
+//! The night policy on the mock world.
+
+use super::mock::Mock;
+use super::{Body, Run, State};
+use crate::world::BlockPos;
+
+fn flat(p: BlockPos) -> &'static str {
+    if p.y >= 64 { "air" } else { "stone" }
+}
+
+/// A hill to the east: solid from x 1 on.
+fn hill(p: BlockPos) -> &'static str {
+    if p.y >= 64 && p.x < 1 { "air" } else { "stone" }
+}
+
+fn run(terrain: fn(BlockPos) -> &'static str, time: i64, blocks: u32) -> Run<Mock> {
+    let mut m = Mock::new(terrain);
+    m.time = Some(time);
+    m.inv.add("cobblestone", blocks, None);
+    Run::new(m, State::default())
+}
+
+#[test]
+fn a_weak_bot_digs_into_a_hill_before_dusk_and_waits_for_dawn() {
+    let mut r = run(hill, 11_700, 5);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn: {:?}", r.body.time);
+    assert_eq!(r.body.feet, (1, 64, 0), "slept inside the hill");
+    assert_eq!(r.body.get(BlockPos::new(2, 64, 0)), "stone");
+    assert_eq!(r.body.deaths, 0);
+}
+
+#[test]
+fn on_flat_ground_it_walls_and_roofs_itself_in() {
+    let mut r = run(flat, 12_100, 20);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(0));
+    let probe = seen.clone();
+    r.log = Box::new(move |l| if l.contains("sheltering") { *probe.borrow_mut() += 1 });
+    r.mind_night().unwrap();
+    assert_eq!(*seen.borrow(), 1);
+    assert!(r.body.time.unwrap() >= 23_000);
+    // the roof and the three walls that are not the door stay
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone");
+    assert_eq!(r.body.get(BlockPos::new(-1, 64, 0)), "cobblestone");
+    assert_eq!(r.body.get(BlockPos::new(0, 65, 1)), "cobblestone");
+    // at dawn the door was opened again
+    assert_eq!(r.body.get(BlockPos::new(1, 64, 0)), "air");
+}
+
+#[test]
+fn an_armored_bot_or_a_bright_day_does_not_shelter() {
+    let mut r = run(flat, 12_100, 20);
+    r.body.armor = 15;
+    r.mind_night().unwrap();
+    assert_eq!(r.body.time, Some(12_100));
+    let mut r = run(flat, 5_000, 20);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.time, Some(5_000));
+}
+
+#[test]
+fn respawning_into_the_night_shelters_at_once() {
+    let mut r = run(flat, 14_000, 0);
+    r.body.inv.add("cobblestone", 20, None);
+    r.body.spill = None;
+    r.body.feet = (3, 64, 3);
+    r.body.inv.add("cobblestone", 0, None);
+    r.body.respawn().unwrap();
+    r.body.inv.add("cobblestone", 20, None); // the respawn emptied the bag; the test stocks it
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000);
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone");
+}
+
+#[test]
+fn without_blocks_it_goes_on_and_does_not_retry_all_night() {
+    let mut r = run(flat, 13_000, 0);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.time, Some(13_000));
+    assert_eq!(r.shelter_failed, Some(0));
+}
+
+/// A hill to the east with coal in the rock beside a staircase going east and down.
+fn coal_hill(p: BlockPos) -> &'static str {
+    if p.y >= 64 && p.x < 1 {
+        "air"
+    } else if p.z == 1 && p.y <= 62 && p.x >= 3 && (p.x + p.y) % 2 == 0 {
+        "coal_ore"
+    } else {
+        "stone"
+    }
+}
+
+fn miner(hurt: f32, mob_at_dig: Option<u32>) -> Run<Mock> {
+    let mut r = run(coal_hill, 11_700, 5);
+    r.body.inv.add("wooden_pickaxe", 1, None);
+    r.body.inv.add("torch", 6, None);
+    r.body.health = hurt;
+    r.body.mob_at_dig = mob_at_dig;
+    r.wanted.insert("coal".into(), 4);
+    r
+}
+
+/// No dug cell below the hill touches the open air (the door and the shelter aside).
+fn sealed_from_the_sky(r: &Run<Mock>) -> bool {
+    r.body.changed.iter().filter(|(p, n)| **n == "air" && p.x >= 2).all(|(p, _)| {
+        crate::survival::run::safety::SIDES.iter().all(|&s| !(p.offset(s).y >= 64 && p.offset(s).x < 1))
+    })
+}
+
+#[test]
+fn a_night_in_the_hill_digs_a_staircase_and_mines_the_coal() {
+    let mut r = miner(20.0, None);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000);
+    assert!(r.body.dug >= 12, "dug {}", r.body.dug);
+    assert!(r.body.count("coal") >= 3, "coal {}", r.body.count("coal"));
+    assert!(r.body.count("cobblestone") > 5, "the stone came along");
+    assert!(sealed_from_the_sky(&r));
+    assert_eq!(r.body.deaths, 0);
+    // dawn: back at the shelter, the door open
+    assert_eq!(r.body.feet, (1, 64, 0));
+    assert_eq!(r.body.get(BlockPos::new(0, 64, 0)), "air");
+}
+
+#[test]
+fn the_staircase_never_goes_straight_down_and_stays_in_the_dry_rock() {
+    // the mock asserts on both: a straight dig or one next to liquid panics
+    fn wet(p: BlockPos) -> &'static str {
+        if p.y == 61 && p.x >= 4 { "water" } else { coal_hill(p) }
+    }
+    let mut m = Mock::new(wet);
+    m.time = Some(11_700);
+    m.inv.add("cobblestone", 5, None);
+    m.inv.add("wooden_pickaxe", 1, None);
+    let mut r = Run::new(m, State::default());
+    r.wanted.insert("coal".into(), 4);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000);
+    assert!(r.body.dug >= 3);
+}
+
+#[test]
+fn a_mob_in_the_tunnel_seals_the_bot_in_and_ends_the_digging() {
+    let mut r = miner(20.0, Some(8));
+    let said = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let probe = said.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push_str(l));
+    r.mind_night().unwrap();
+    assert!(said.borrow().contains("sealing in"), "{}", said.borrow());
+    assert!(r.body.dug <= 12, "no more digging after the mob: {}", r.body.dug);
+    assert!(r.body.time.unwrap() >= 23_000);
+    assert_eq!(r.body.deaths, 0);
+}
+
+#[test]
+fn a_hurt_bot_heals_sealed_in_and_then_goes_on() {
+    let mut r = miner(8.0, None);
+    r.mind_night().unwrap();
+    assert!(r.body.health >= 16.0);
+    assert!(r.body.dug >= 5, "worked after healing: {}", r.body.dug);
+    assert!(r.body.time.unwrap() >= 23_000);
+}
+
+#[test]
+fn a_torch_in_the_bag_makes_the_shelter_one_cell_bigger_and_is_placed() {
+    // hill
+    let mut r = run(hill, 11_700, 5);
+    r.body.inv.add("torch", 2, None);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.count("torch"), 1, "a torch stands in the hill");
+    // flat ground: a hut of two cells
+    let mut r = run(flat, 12_100, 30);
+    r.body.inv.add("torch", 2, None);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.count("torch"), 1, "a torch stands in the hut");
+    assert_eq!(r.body.get(BlockPos::new(1, 66, 0)), "cobblestone");
+    assert_eq!(r.body.get(BlockPos::new(2, 64, 0)), "air", "door opened at dawn");
+}

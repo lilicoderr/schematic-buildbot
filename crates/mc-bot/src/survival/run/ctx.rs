@@ -63,15 +63,27 @@ pub struct Run<B: Body> {
     pub(super) dark: u32,
     /// Hurt: no risky work until healed (see `care`).
     pub(super) hurt: bool,
+    /// How water on the way is treated (set per crossing by `cross_water`).
+    pub water: super::moves::WaterMode,
+    /// The (x, z) a long walk is heading to, for telling why no way was found.
+    pub(super) toward: Option<(i32, i32)>,
+    /// Breath, tracked from the time spent with the head under water.
+    pub breath: crate::swim::Breath,
     /// The last cell seen under the open sky: the way out of a cave.
     pub(super) surface: Option<crate::nav::Cell>,
     /// The cell whose sides were sealed for the rest, and what the last death cost (items).
     pub(super) niche: Option<crate::nav::Cell>,
     pub(super) lost_items: u32,
+    /// The night (day number) in which no shelter could be made.
+    pub(super) shelter_failed: Option<i64>,
+    /// What the run is after (the night work looks in the plan of it for stone, coal and iron).
+    pub(super) wanted: std::collections::BTreeMap<String, u32>,
     /// Food and readiness gates (off in `new`, on in `survive_until`).
     pub gates: super::readiness::Gates,
     /// Answers of the dig rules for one gather task (the bot's own tunnels change nothing in them).
     pub(super) dig_ok: std::collections::HashMap<crate::world::BlockPos, bool>,
+    /// The sign-of-people answers kept alongside `dig_ok` (a block of space is scanned once per task).
+    pub(super) sign_ok: std::collections::HashMap<(i32, i32, i32), bool>,
 }
 
 impl<B: Body> Run<B> {
@@ -82,6 +94,9 @@ impl<B: Body> Run<B> {
             state,
             woods: Woods::default(),
             squeeze: false,
+            water: Default::default(),
+            toward: None,
+            breath: Default::default(),
             protected: Vec::new(),
             within: None,
             wood_hint: None,
@@ -106,8 +121,11 @@ impl<B: Body> Run<B> {
             surface: None,
             niche: None,
             lost_items: 0,
+            shelter_failed: None,
+            wanted: Default::default(),
             gates: Default::default(),
             dig_ok: std::collections::HashMap::new(),
+            sign_ok: std::collections::HashMap::new(),
         }
     }
 
@@ -119,6 +137,7 @@ impl<B: Body> Run<B> {
         self.farm = None;
         self.vein.clear();
         self.dig_ok.clear();
+        self.sign_ok.clear();
     }
 
     pub fn say(&mut self, text: impl AsRef<str>) {
@@ -129,7 +148,7 @@ impl<B: Body> Run<B> {
         let inv = self.body.carried();
         let tools = inv.tools.iter().map(|t| t.0.clone()).collect();
         let scaffold = SCAFFOLD.iter().filter_map(|s| inv.items.get(*s)).sum();
-        Gear { tools, scaffold, may_dig: true, rules: self.rules(), checked: Default::default(), signs: Default::default() }
+        Gear { tools, scaffold, may_dig: true, water: self.water, rules: self.rules(), checked: Default::default(), signs: Default::default() }
     }
 
     /// What may not be damaged, and what is the bot's own.

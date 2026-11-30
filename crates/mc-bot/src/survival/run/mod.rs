@@ -6,6 +6,10 @@ pub mod barter_live;
 pub mod body;
 pub mod care;
 mod care_run;
+mod night;
+mod night_mine;
+#[cfg(test)]
+mod night_tests;
 pub mod creeper;
 pub mod endermen;
 pub mod endermen_live;
@@ -47,6 +51,10 @@ pub mod state;
 mod storage;
 mod task;
 mod travel;
+pub mod water;
+mod water_run;
+#[cfg(test)]
+mod water_tests;
 pub mod wood;
 
 pub use body::{Body, CraftJob, Fail, Res, SmeltJob};
@@ -66,6 +74,8 @@ mod mock_dig;
 mod safety_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod stall_tests;
 #[cfg(test)]
 mod residual_tests;
 #[cfg(test)]

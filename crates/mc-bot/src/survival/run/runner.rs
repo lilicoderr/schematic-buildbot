@@ -30,6 +30,7 @@ pub enum Outcome {
 impl<B: Body> Run<B> {
     pub fn run(&mut self, wanted: &BTreeMap<String, u32>) -> Outcome {
         self.woods = Woods::for_wanted(wanted);
+        self.wanted.clone_from(wanted);
         match self.rounds(wanted) {
             Ok(outcome) => outcome,
             Err(e) => {
@@ -69,6 +70,14 @@ impl<B: Body> Run<B> {
         for _ in 0..MAX_ROUNDS {
             self.state.save();
             match self.mind_health() {
+                Err(Fail::Died) => {
+                    self.recover()?;
+                    continue;
+                }
+                Err(Fail::Soft(_)) => {}
+                other => other?,
+            }
+            match self.mind_night() {
                 Err(Fail::Died) => {
                     self.recover()?;
                     continue;

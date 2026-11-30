@@ -36,7 +36,40 @@ impl Body for Mock {
             return soft(format!("cannot stand at {to:?}"));
         }
         self.feet = to;
+        self.breathe(if self.get(at(to)) == "water" { 10 } else { 4 });
         Ok(())
+    }
+    fn air(&self) -> Option<i32> {
+        Some(self.air)
+    }
+    fn boat_across(&mut self, x: i32, z: i32) -> Res<Cell> {
+        let planks = self
+            .inv
+            .items
+            .iter()
+            .find(|(k, n)| k.ends_with("_planks") && **n >= 5)
+            .map(|(k, _)| k.clone());
+        let Some(planks) = planks else {
+            return soft("no planks for a boat");
+        };
+        let (fx, fy, fz) = self.feet;
+        let n = (x - fx).abs().max((z - fz).abs()).max(1);
+        let mut last = self.feet;
+        for k in 1..=n {
+            let c = (fx + (x - fx) * k / n, fy, fz + (z - fz) * k / n);
+            if self.get(at(c)) != "water" {
+                break;
+            }
+            last = c;
+        }
+        if last == self.feet {
+            return soft("no water to row on");
+        }
+        self.take(&planks, 5)?;
+        self.rowed += 1;
+        self.feet = last;
+        self.air = 300;
+        Ok(last)
     }
     fn can_reach(&self, p: BlockPos) -> bool {
         let feet = cell_feet(self.feet);
@@ -47,6 +80,7 @@ impl Body for Mock {
     fn swim_up(&mut self) -> Res<()> {
         assert_eq!(self.get(at(self.feet)), "water", "swam in air");
         self.feet.1 += 1;
+        self.breathe(8);
         Ok(())
     }
     fn dig(&mut self, p: BlockPos) -> Res<()> {
@@ -81,6 +115,7 @@ impl Body for Mock {
         }
         self.put(item, under)?;
         self.feet.1 += 1;
+        self.breathe(10);
         Ok(())
     }
     fn place_nearby(&mut self, item: &str) -> Res<BlockPos> {
@@ -151,7 +186,7 @@ impl Body for Mock {
         Ok(())
     }
     fn blazes(&self) -> Vec<super::body::BlazeSeen> {
-        self.blazes.iter().map(|b| super::body::BlazeSeen { id: b.0, distance: 2.5, sees_me: true, volley: false, at: (0, 0) }).collect()
+        self.blazes.iter().map(|b| super::body::BlazeSeen { id: b.0, distance: 2.5, sees_me: true, volley: false, eye_dist: 2.0, dy: 0.0, health: 20.0, line: true, incoming: false, at: (0, 0) }).collect()
     }
     fn place_at(&mut self, item: &str, p: BlockPos) -> Res<()> {
         self.put(item, p)
@@ -172,6 +207,9 @@ impl Body for Mock {
     fn health(&self) -> f32 {
         self.health
     }
+    fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
+        self.hostiles
+    }
     fn armor_points(&self) -> u32 {
         self.armor
     }
@@ -190,10 +228,13 @@ impl Body for Mock {
     fn wall_off(&mut self, toward: Cell) -> Res<()> {
         let item = super::ctx::SCAFFOLD.iter().copied().find(|s| self.inv.items.get(*s).is_some_and(|n| *n > 0));
         let Some(item) = item else { return soft("no block") };
+        self.hostiles = 0;
         let cells = super::care::wall_cells(self.feet, toward);
-        let free = cells.into_iter().find(|p| passable(self.get(*p)));
-        let Some(p) = free else { return Ok(()) };
-        self.put(item, p)
+        let free: Vec<_> = cells.into_iter().filter(|p| passable(self.get(*p))).collect();
+        for p in free {
+            self.put(item, p)?;
+        }
+        Ok(())
     }
     fn respawn(&mut self) -> Res<()> {
         let died = self.feet;
@@ -277,7 +318,16 @@ impl Body for Mock {
     fn crop_age(&self, p: BlockPos) -> Option<u8> {
         matches!(self.get(p), "wheat" | "carrots" | "potatoes" | "beetroots").then(|| self.ages.get(&p).copied().unwrap_or(0))
     }
-    fn rest(&mut self, _millis: u64) -> Res<()> {
+    fn day_time(&self) -> Option<i64> {
+        self.time
+    }
+    fn is_night(&self) -> bool {
+        self.time.is_some_and(crate::survival::act::wear::night)
+    }
+    fn rest(&mut self, millis: u64) -> Res<()> {
+        if let Some(t) = self.time.as_mut() {
+            *t += (millis / 50) as i64;
+        }
         if self.hunger >= 18 {
             self.health = (self.health + 1.0).min(20.0);
         }

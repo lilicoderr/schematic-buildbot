@@ -227,9 +227,8 @@ impl PlayClient {
                     }
                     x if x == p.cb_play_set_health => {
                         let health = body.read_f32().unwrap_or(20.0);
-                        if health <= 0.0 {
+                        if self.guard.on_health(health) {
                             self.kicked = Some(tr!("died", "사망"));
-                            self.guard.died();
                         }
                     }
                     _ => {}
@@ -259,6 +258,9 @@ impl PlayClient {
         let confirm = codec::accept_teleport(self.ver.layout, t.id, (self.feet, self.yaw, self.pitch));
         self.conn.send(p.sb_play_accept_teleportation, confirm.as_slice())?;
         self.teleports += 1;
+        if self.guard.is_dead() && self.kicked.as_deref() == Some(tr!("died", "사망").as_str()) {
+            self.kicked = None;
+        }
         self.guard.teleported();
         // Newer releases ignore movement and clicks until the client says it has loaded
         // (or 60 server ticks pass).
@@ -484,6 +486,43 @@ impl PlayClient {
             }
         }
         Ok(())
+    }
+
+    /// Swim to the middle of `target` (a feet position in or at water): up first, down last, at
+    /// the vanilla swimming pace. Returns the ticks it took.
+    pub fn swim_to(&mut self, target: Vec3) -> io::Result<u32> {
+        let teleports = self.teleports;
+        let mut ticks = 0;
+        for _ in 0..600 {
+            let flat = self.feet.horiz_dist(target);
+            let dy = target.y - self.feet.y;
+            if (flat <= 0.05 && dy.abs() <= 1e-9)
+                || self.kicked.is_some()
+                || self.teleports != teleports
+            {
+                break;
+            }
+            let go_up = dy > 1e-9;
+            if go_up || (flat <= 0.05 && dy < 0.0) {
+                self.feet.y = if go_up {
+                    (self.feet.y + crate::swim::RISE_STEP).min(target.y)
+                } else {
+                    (self.feet.y - crate::swim::RISE_STEP).max(target.y)
+                };
+            } else {
+                self.feet = motion::advance(
+                    self.feet,
+                    &[Vec3::new(target.x, self.feet.y, target.z)],
+                    &mut 0,
+                    crate::swim::SWIM_STEP,
+                );
+            }
+            self.send_pos(false)?;
+            self.tick()?;
+            ticks += 1;
+        }
+        self.send_pos(false)?;
+        Ok(ticks)
     }
 
     /// Jump the vanilla arc ([`motion::jump_ticks`]) onto `target`, one block up and one over.

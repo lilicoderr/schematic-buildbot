@@ -31,3 +31,7 @@ evoker_fangs 36, armor_stand 3, and every id in `combat/mobdata.rs` (test `profi
 - Entity-data indices are derived from the wiki class tables for ~1.20.5, not from a 1.21.1 server report.
 - Files owned by another agent were checked read-only and hold correct ids: nether/barter.rs (piglin 78, brute 79),
   stronghold/eyes.rs (eye_of_ender 39).
+
+## Boats (rowing)
+
+Entity type `boat` = 10 (chest_boat = 17), from `entities_1_21_1.txt`. Packet ids checked against the 1.21.1 server report `packets.json` (mc-re-cache `work/reports/reports/`): serverbound interact 22, move_vehicle 30, paddle_boat 31, player_input 38, use_item 57; clientbound set_passengers 95. Field layouts (move_vehicle f64x3 + f32x2, paddle_boat bool x2, player_input f32 f32 flags) are from memory of 1.21.1, not yet live-checked.

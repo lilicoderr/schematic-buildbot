@@ -88,6 +88,19 @@ pub trait Body {
     fn is_night(&self) -> bool {
         false
     }
+    /// Game time of day in ticks (the world-time packet), when known.
+    fn day_time(&self) -> Option<i64> {
+        None
+    }
+    /// Breath left in ticks (300 is full), when the body knows it; `None`: the loop keeps count.
+    fn air(&self) -> Option<i32> {
+        None
+    }
+    /// Make a boat from carried planks, board it and row straight toward (x, z) while there is
+    /// water ahead; returns where the bot is put ashore (or the last water it reached).
+    fn boat_across(&mut self, _x: i32, _z: i32) -> Res<Cell> {
+        soft("this body cannot row a boat")
+    }
     fn health(&self) -> f32 {
         20.0
     }
@@ -231,6 +244,16 @@ pub struct BlazeSeen {
     pub distance: f64,
     pub sees_me: bool,
     pub volley: bool,
+    /// Eye to the nearest point of its hitbox (the sword's reach is measured from here).
+    pub eye_dist: f64,
+    /// Its feet minus mine.
+    pub dy: f64,
+    /// Its health as the tracker knows it (shots are focused on the weakest).
+    pub health: f32,
+    /// An arrow loosed from here along its arc reaches it (no wall of the cover in the way).
+    pub line: bool,
+    /// A fireball is predicted to reach me within a few ticks (same for every blaze).
+    pub incoming: bool,
     /// Where it hovers (block x and z).
     pub at: (i32, i32),
 }

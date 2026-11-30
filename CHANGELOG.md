@@ -9,6 +9,9 @@
 - `build-bot survival-plan <schematic> [--have file]`: offline plan of what to mine, craft and smelt (tools, durability,
   fuel, Nether materials, hand-work and unobtainable items reported). Task graph in docs/SURVIVAL.md.
 
+### Blaze camp (live stage 3a)
+- Fixed: the sword was not always in hand when a strike fired (cobblestone or the bow stayed selected). Strikes now need the blaze inside 2.9 blocks eye to hitbox, otherwise the bow (lead and gravity, only along an arc free of the cover, the weakest blaze first). The shield goes up for a tracked fireball about to arrive and stays for 8 ticks; a low blaze within 6.5 blocks is walked up to with the sword (cooldown, never far from the cover). A quiet stall just under the walk-up health is eaten back. `SURVIVAL_DIAG=1` traces Strike, Shoot and Shield (held item, eye distance, height offset) and the blaze flag byte. Stage harness: the in-world check reads the bot's final `carried:` line, since `clear` needs the player online.
+
 ### Safety
 - Site survey before building: loaded chunks around the footprint (plus 2 blocks) are decoded and checked; blocks in the
   way, non-natural blocks nearby or missing ground stop the build with a bilingual report. `--force` overrides.

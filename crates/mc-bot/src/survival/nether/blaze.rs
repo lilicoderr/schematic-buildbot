@@ -17,8 +17,20 @@ pub const VOLLEY_GAP_SECS: f64 = 2.5;
 pub const EAT_HEALTH: f32 = 14.0;
 /// Close enough for the sword.
 pub const MELEE_RANGE: f64 = 3.0;
-/// Blazes this close get the shield between sword swings.
-const CLOSE: f64 = 4.0;
+/// Eye to hitbox distance within which a swing is sent (a little under the 3.0 the server allows).
+pub const STRIKE_REACH: f64 = 2.9;
+/// The highest a blaze may hang over my feet for a walk-up to put it in reach.
+const LOW_BLAZE: f64 = 2.5;
+/// Blazes within this many blocks count toward the wave size.
+const COUNT_RADIUS: f64 = 10.0;
+/// More than this many near blazes: no walking out of the cover.
+pub const CROWD_COUNT: usize = 4;
+/// More than this many near blazes: seal the cover for a while.
+pub const FLEE_COUNT: usize = 6;
+/// Health needed to leave the cover for a blaze while fireballs fly.
+const STEP_UP_HEALTH: f32 = 18.0;
+/// A low blaze this close (feet to feet) is walked up to for the sword.
+const NEAR_ADVANCE: f64 = 6.5;
 /// Blazes that keep out of reach and out of fire are walked up to when closer than this.
 pub const ADVANCE_RANGE: f64 = 12.0;
 /// Seconds without a hit, a kill or a volley before the bot goes out to them.
@@ -50,13 +62,20 @@ pub struct Spot {
     pub open: (i32, i32),
 }
 
-/// The stand near a spawner: 4 to 8 blocks away, as close to 6 as possible, open toward it.
+/// The stand next to a spawner: 1 to 3 blocks away (blazes appear within 4 of it, so they
+/// start inside the sword's reach), as close to 2 as possible, open toward it. A fortress that
+/// leaves no such cell gets the old far stand (4 to 8 blocks).
 pub fn choose_spot(v: &dyn View, spawner: BlockPos) -> Option<Spot> {
+    spot_between(v, spawner, 1, 9, 4).or_else(|| spot_between(v, spawner, 16, 64, 36))
+}
+
+/// The best stand with squared distance (sideways) in `lo..=hi`, nearest to `want`.
+fn spot_between(v: &dyn View, spawner: BlockPos, lo: i32, hi: i32, want: i32) -> Option<Spot> {
     let mut best: Option<(i32, Spot)> = None;
     for dx in -8..=8 {
         for dz in -8..=8 {
             let d2 = dx * dx + dz * dz;
-            if !(16..=64).contains(&d2) {
+            if !(lo..=hi).contains(&d2) {
                 continue;
             }
             for dy in -1..=1 {
@@ -65,7 +84,7 @@ pub fn choose_spot(v: &dyn View, spawner: BlockPos) -> Option<Spot> {
                     continue;
                 }
                 let open = if dx.abs() >= dz.abs() { (-dx.signum(), 0) } else { (0, -dz.signum()) };
-                let score = (d2 - 36).abs() * 4 + dy.abs();
+                let score = (d2 - want).abs() * 4 + dy.abs();
                 if best.is_none_or(|b| score < b.0) {
                     best = Some((score, Spot { feet, open }));
                 }
@@ -100,10 +119,26 @@ pub fn cover_cells(v: &dyn View, spot: Spot) -> Vec<BlockPos> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlazeView {
+    /// Feet to feet.
     pub distance: f64,
     pub sees_me: bool,
     /// In a volley: charging or its fireballs are in the air.
     pub volley: bool,
+    /// Eye to the nearest point of its hitbox: what the sword's reach is measured against.
+    pub eye_dist: f64,
+    /// Its feet minus mine: blazes hover above the sword's reach.
+    pub dy: f64,
+    /// Hit points left: a wounded blaze is finished before a fresh one is started.
+    pub health: f32,
+    /// An arrow from the stand reaches it: in sight and nothing of the cover in the arc.
+    pub line: bool,
+}
+
+impl BlazeView {
+    /// A sword swing would land.
+    pub fn in_reach(&self) -> bool {
+        self.eye_dist <= STRIKE_REACH
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -115,9 +150,15 @@ pub struct Camp {
     pub has_food: bool,
     pub arrows: i32,
     pub swing_ready: bool,
-    /// A blaze sees me and the gap since the last volley is over: the next one is about to start.
-    pub volley_soon: bool,
-    /// Nothing hit, nothing died and no volley for a while: the blazes keep their distance.
+    /// A fireball is predicted to arrive within a few ticks (tracked small fireballs).
+    pub incoming: bool,
+    /// The shield was raised a moment ago: keep it up for the committed ticks.
+    pub hold_shield: bool,
+    /// A walk out of cover ended a moment ago: no new one yet.
+    pub cooling: bool,
+    /// A retreat ended a moment ago: no new one yet.
+    pub hide_cooling: bool,
+    /// Nothing hit me and nothing died for a while: the blazes keep their distance.
     pub idle: bool,
     pub blazes: Vec<BlazeView>,
 }
@@ -128,11 +169,13 @@ pub enum Act {
     Done,
     /// Seal the open side and rest in cover until healthy.
     Recover,
+    /// Seal the open side for a while: too many blazes at once.
+    Hide,
     StepOutOfFire,
     /// Raise the shield toward blaze `i`.
     Shield(usize),
     Strike(usize),
-    /// Walk out of cover toward blaze `i` to get it in sword range.
+    /// Walk out of cover toward blaze `i` to get it in sword range (only without a bow).
     Advance(usize),
     Shoot(usize),
     Eat,
@@ -150,41 +193,58 @@ pub fn decide(c: &Camp) -> Act {
     if c.in_fire {
         return Act::StepOutOfFire;
     }
-    if c.shield {
-        if let Some(i) = nearest(c, |b| b.volley) {
-            return Act::Shield(i);
-        }
-    }
-    if let Some(i) = nearest(c, |b| b.distance <= MELEE_RANGE && b.sees_me).filter(|_| c.swing_ready) {
+    // a wave: past the cap the sword cannot keep up; past the lower one it stays in the cover
+    let near = c.blazes.iter().filter(|b| b.distance <= COUNT_RADIUS).count();
+    let reachable = nearest(c, |b| b.in_reach() && b.sees_me);
+    if let Some(i) = reachable.filter(|_| c.swing_ready) {
         return Act::Strike(i);
     }
-    // between sword swings the shield stays up against anything close
-    if c.shield {
-        if let Some(i) = nearest(c, |b| b.sees_me && b.distance <= CLOSE) {
-            return Act::Shield(i);
-        }
+    if near > FLEE_COUNT && !c.hide_cooling {
+        return Act::Hide;
     }
-    // no bow while one is near: swapping to it resets the sword's swing; so walk up instead
-    let crowded = c.blazes.iter().any(|b| b.sees_me && b.distance < CLOSE + 2.0);
-    if (c.idle || crowded) && c.health >= RESUME_HEALTH {
-        if let Some(i) = nearest(c, |b| b.sees_me && b.distance > MELEE_RANGE && b.distance <= ADVANCE_RANGE) {
+    // a blaze that hangs low and close is cheaper to cut down than to shoot (a swing is a
+    // sure 6, a draw takes a second and a lull between volleys): step up to it (with health to spare, even through a barrage: the walk is
+    // committed and the shield comes back at the next swing)
+    if reachable.is_none() && !c.cooling && near <= CROWD_COUNT && c.health >= STEP_UP_HEALTH {
+        if let Some(i) = nearest(c, |b| b.sees_me && !b.in_reach() && b.distance <= NEAR_ADVANCE && b.dy <= LOW_BLAZE) {
             return Act::Advance(i);
         }
     }
-    if c.shield && c.volley_soon {
-        if let Some(i) = nearest(c, |b| b.sees_me) {
+    // the shield answers a fireball that is on its way (not the metadata bit, which says only
+    // that a blaze charges), and stays up for its committed ticks instead of flickering
+    if c.shield && (c.incoming || c.hold_shield) {
+        if let Some(i) = nearest(c, |b| b.sees_me).or_else(|| nearest(c, |_| true)) {
             return Act::Shield(i);
         }
     }
-    if c.arrows > 0 && !crowded {
-        if let Some(i) = nearest(c, |b| b.sees_me && b.distance > MELEE_RANGE) {
+    // between sword swings the shield stays up against anything in reach
+    if c.shield {
+        if let Some(i) = reachable {
+            return Act::Shield(i);
+        }
+    }
+    // the bow is the weapon for a blaze beyond reach or hovering above it; never swap to it
+    // with one in reach (that resets the sword's swing)
+    if c.arrows > 0 && reachable.is_none() {
+        let shootable = |b: &BlazeView| b.line && !b.in_reach();
+        let weakest = c.blazes.iter().enumerate().filter(|b| shootable(b.1)).min_by(|a, b| a.1.health.total_cmp(&b.1.health).then(a.1.distance.total_cmp(&b.1.distance))).map(|b| b.0);
+        if let Some(i) = weakest {
             return Act::Shoot(i);
+        }
+    }
+    // nobody sees me (they hover behind the cover) or there are no arrows: after a quiet while
+    // walk out toward the nearest, a blaze without a bow only if it hangs low enough to reach
+    if c.idle && !c.cooling && near <= CROWD_COUNT && c.health >= RESUME_HEALTH && (c.arrows == 0 || !c.blazes.iter().any(|b| b.line)) {
+        if let Some(i) = nearest(c, |b| !b.in_reach() && b.distance <= ADVANCE_RANGE && (c.arrows > 0 || (b.sees_me && b.dy <= LOW_BLAZE))) {
+            return Act::Advance(i);
         }
     }
     if c.rods >= RODS_WANTED && c.blazes.is_empty() {
         return Act::Done;
     }
-    if c.health <= EAT_HEALTH && c.has_food && !c.blazes.iter().any(|b| b.sees_me) {
+    // a quiet while below the walk-up health: a meal gets it back instead of waiting forever
+    let stalled = c.idle && c.health < RESUME_HEALTH;
+    if c.has_food && ((c.health <= EAT_HEALTH && !c.blazes.iter().any(|b| b.sees_me)) || stalled) {
         return Act::Eat;
     }
     Act::Wait
@@ -227,27 +287,154 @@ mod tests {
     use crate::survival::nether::world::synth::Synth;
 
     fn camp() -> Camp {
-        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, volley_soon: false, idle: false, blazes: vec![] }
+        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, incoming: false, hold_shield: false, cooling: false, hide_cooling: false, idle: false, blazes: vec![] }
     }
+    /// A blaze `distance` away at my level (eye distance a little under it).
     fn blaze(distance: f64, sees_me: bool, volley: bool) -> BlazeView {
-        BlazeView { distance, sees_me, volley }
+        BlazeView { distance, sees_me, volley, eye_dist: (distance - 0.5).max(0.0), dy: 0.0, health: 20.0, line: sees_me }
+    }
+    /// A blaze hovering `dy` above my feet, `flat` blocks away horizontally.
+    fn hover(flat: f64, dy: f64) -> BlazeView {
+        let eye_dist = ((flat - 0.3).max(0.0)).hypot((dy - 1.62).max(0.0));
+        BlazeView { distance: flat.hypot(dy), sees_me: true, volley: false, eye_dist, dy, health: 20.0, line: true }
     }
 
     #[test]
-    fn shield_first_then_sword_then_bow() {
+    fn sword_in_reach_bow_beyond_and_shield_only_for_a_fireball_on_its_way() {
         let mut c = camp();
         c.blazes = vec![blaze(2.0, true, false), blaze(6.0, true, true)];
-        assert_eq!(decide(&c), Act::Shield(1));
-        c.blazes[1].volley = false;
         assert_eq!(decide(&c), Act::Strike(0));
         c.swing_ready = false;
-        assert_eq!(decide(&c), Act::Shield(0), "between swings the shield stays up against the close one");
+        assert_eq!(decide(&c), Act::Shield(0), "between swings the shield stays up against the one in reach");
         c.shield = false;
-        assert_eq!(decide(&c), Act::Advance(1), "no bow with one close (swapping resets the sword): walk up");
+        assert_eq!(decide(&c), Act::Wait, "no bow swap with one in reach");
         c.blazes = vec![blaze(12.0, true, false)];
         assert_eq!(decide(&c), Act::Shoot(0));
         c.arrows = 0;
         assert_eq!(decide(&c), Act::Wait);
+        let mut c = camp();
+        c.blazes = vec![BlazeView { volley: true, ..hover(6.0, 4.0) }];
+        assert_eq!(decide(&c), Act::Shoot(0), "a charging blaze alone does not raise the shield");
+        c.incoming = true;
+        assert_eq!(decide(&c), Act::Shield(0));
+    }
+
+    #[test]
+    fn a_hovering_blaze_above_reach_is_shot_not_walked_to() {
+        let mut c = camp();
+        c.idle = true;
+        c.blazes = vec![hover(2.0, 4.5)];
+        assert!(!c.blazes[0].in_reach(), "2 blocks out and 4.5 up is beyond the 3.0 reach");
+        assert_eq!(decide(&c), Act::Shoot(0));
+        c.blazes = vec![hover(1.0, 2.5)];
+        assert!(c.blazes[0].in_reach());
+        assert_eq!(decide(&c), Act::Strike(0));
+    }
+
+    #[test]
+    fn the_shield_commits_and_does_not_flicker_with_advance() {
+        let mut c = camp();
+        c.blazes = vec![blaze(8.0, true, false)];
+        c.hold_shield = true;
+        assert_eq!(decide(&c), Act::Shield(0), "committed ticks keep it up with nothing in the air");
+        c.hold_shield = false;
+        c.idle = true;
+        c.arrows = 0;
+        c.cooling = true;
+        assert_eq!(decide(&c), Act::Wait, "no new walk-up right after one");
+        c.cooling = false;
+        assert_eq!(decide(&c), Act::Advance(0), "bowless and idle: walk up to a low blaze");
+        c.blazes = vec![hover(5.0, 6.0)];
+        assert_ne!(decide(&c), Act::Advance(0), "too high to ever reach");
+    }
+
+    #[test]
+    fn blazes_that_hide_behind_the_cover_are_walked_out_to_after_a_quiet_while() {
+        let mut c = camp();
+        c.blazes = vec![blaze(7.0, false, false)];
+        assert_eq!(decide(&c), Act::Wait, "not idle yet");
+        c.idle = true;
+        assert_eq!(decide(&c), Act::Advance(0), "nobody sees me: step out to get a line for the bow");
+        c.blazes.push(blaze(9.0, true, false));
+        assert_eq!(decide(&c), Act::Shoot(1), "one in sight: shoot it from the cover");
+    }
+
+    #[test]
+    fn a_blaze_in_sight_behind_a_cover_wall_is_not_shot_at() {
+        let mut c = camp();
+        c.blazes = vec![BlazeView { line: false, ..blaze(7.0, true, false) }];
+        assert_eq!(decide(&c), Act::Wait, "the arrow would hit the wall");
+        c.idle = true;
+        assert_eq!(decide(&c), Act::Advance(0));
+    }
+
+    #[test]
+    fn a_low_close_blaze_is_cut_down_a_high_one_is_shot() {
+        let mut c = camp();
+        c.blazes = vec![blaze(5.0, true, false)];
+        assert_eq!(decide(&c), Act::Advance(0));
+        c.cooling = true;
+        assert_eq!(decide(&c), Act::Shoot(0), "right after a walk-up the bow does the work");
+        c.cooling = false;
+        c.blazes = vec![hover(3.0, 4.5)];
+        assert_eq!(decide(&c), Act::Shoot(0), "hovering above the sword's reach");
+        c.blazes = vec![blaze(5.0, true, false)];
+        c.incoming = true;
+        assert_eq!(decide(&c), Act::Advance(0), "healthy: the walk-up wins over the shield");
+        c.health = 17.0;
+        assert_eq!(decide(&c), Act::Shield(0), "less healthy: shield first");
+        c.health = 14.0;
+        assert_ne!(decide(&c), Act::Advance(0), "hurt: stay in cover");
+    }
+
+    #[test]
+    fn a_stalled_health_just_under_the_walk_up_level_is_eaten_back() {
+        let mut c = camp();
+        c.arrows = 0;
+        c.shield = false;
+        c.health = 15.0;
+        c.blazes = vec![hover(5.0, 6.0)];
+        assert_eq!(decide(&c), Act::Wait);
+        c.idle = true;
+        assert_eq!(decide(&c), Act::Eat, "nothing happens and health does not rise: eat");
+    }
+
+    #[test]
+    fn shots_finish_the_wounded_blaze_first() {
+        let mut c = camp();
+        c.blazes = vec![hover(6.0, 4.0), hover(9.0, 4.0)];
+        assert_eq!(decide(&c), Act::Shoot(0), "equal health: the nearer");
+        c.blazes[1].health = 7.0;
+        assert_eq!(decide(&c), Act::Shoot(1));
+    }
+
+    #[test]
+    fn more_than_four_near_blazes_keep_the_bot_in_the_cover_more_than_six_make_it_hide() {
+        let mut c = camp();
+        c.idle = true;
+        c.health = 20.0;
+        c.blazes = (0..5).map(|_| blaze(5.0, true, false)).collect();
+        assert_ne!(decide(&c), Act::Advance(0), "a crowd: no walk out of the cover");
+        c.blazes.push(blaze(5.0, true, false));
+        c.blazes.push(blaze(5.0, true, false));
+        assert_eq!(c.blazes.len(), 7);
+        assert_eq!(decide(&c), Act::Hide);
+        c.hide_cooling = true;
+        assert_ne!(decide(&c), Act::Hide, "no hiding twice in a row");
+        c.hide_cooling = false;
+        c.blazes.iter_mut().for_each(|b| b.distance = 30.0);
+        assert_ne!(decide(&c), Act::Hide, "far ones are not counted");
+    }
+
+    #[test]
+    fn a_crowd_in_reach_is_cut_down_nearest_first() {
+        let mut c = camp();
+        c.blazes = vec![blaze(4.0, true, false), blaze(2.0, true, false), blaze(3.0, true, false), blaze(5.0, true, false), blaze(6.0, true, false)];
+        assert_eq!(decide(&c), Act::Strike(1));
+        c.incoming = true;
+        assert_eq!(decide(&c), Act::Strike(1), "the sword is ready: the swing comes before the shield");
+        c.swing_ready = false;
+        assert_eq!(decide(&c), Act::Shield(1));
     }
 
     #[test]
@@ -259,23 +446,6 @@ mod tests {
         c.health = 15.0;
         c.in_fire = true;
         assert_eq!(decide(&c), Act::StepOutOfFire);
-    }
-
-    #[test]
-    fn the_shield_goes_up_before_the_next_volley_but_a_ready_sword_comes_first() {
-        let mut c = camp();
-        c.blazes = vec![blaze(8.0, true, false)];
-        c.volley_soon = true;
-        assert_eq!(decide(&c), Act::Shield(0));
-        c.volley_soon = false;
-        assert_eq!(decide(&c), Act::Shoot(0));
-        c.volley_soon = true;
-        c.blazes = vec![blaze(2.0, true, false)];
-        assert_eq!(decide(&c), Act::Strike(0));
-        c.swing_ready = false;
-        assert_eq!(decide(&c), Act::Shield(0));
-        c.blazes = vec![blaze(8.0, false, false)];
-        assert_ne!(decide(&c), Act::Shield(0), "nothing sees me: no shield");
     }
 
     #[test]
@@ -301,11 +471,11 @@ mod tests {
     }
 
     #[test]
-    fn the_stand_is_six_blocks_from_the_spawner_open_toward_it() {
+    fn the_stand_is_two_blocks_from_the_spawner_open_toward_it() {
         let w = room();
         let s = choose_spot(&w, BlockPos::new(0, 64, 0)).expect("a spot");
         let d = (s.feet.x * s.feet.x + s.feet.z * s.feet.z) as f64;
-        assert!((d.sqrt() - 6.0).abs() < 1.0, "{s:?}");
+        assert!((d.sqrt() - 2.0).abs() < 1.0, "{s:?}");
         assert_eq!(s.open.0.abs() + s.open.1.abs(), 1);
         // the open side faces the spawner
         assert!(s.feet.x * s.open.0 + s.feet.z * s.open.1 < 0);
@@ -352,9 +522,10 @@ mod tests {
     }
 
     #[test]
-    fn idle_and_healthy_it_walks_up_to_a_blaze_that_keeps_its_distance() {
+    fn bowless_and_idle_it_walks_up_to_a_blaze_that_keeps_its_distance() {
         let mut c = camp();
-        c.blazes = vec![BlazeView { distance: 7.0, sees_me: true, volley: false }];
+        c.arrows = 0;
+        c.blazes = vec![blaze(7.0, true, false)];
         c.idle = true;
         assert_eq!(decide(&c), Act::Advance(0));
         c.health = 12.0;
