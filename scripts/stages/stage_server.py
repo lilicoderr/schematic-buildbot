@@ -29,7 +29,7 @@ def properties(port, rcon_port, password, extra=None):
         "server-port": port, "enable-rcon": "true", "rcon.port": rcon_port,
         "rcon.password": password, "online-mode": "false", "white-list": "false",
         "difficulty": "normal", "spawn-protection": 0, "view-distance": 6,
-        "simulation-distance": 5, "max-players": 4, "motd": "stage-test",
+        "simulation-distance": 4, "max-players": 4, "motd": "stage-test",
         "enable-command-block": "false", "level-name": "world",
     }
     props.update(extra or {})

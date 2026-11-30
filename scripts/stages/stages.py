@@ -169,7 +169,10 @@ def setup3a(r, p, c):
     if not loc:
         raise RuntimeError("no fortress located")
     fx, fz = loc
-    r.cmd(f"execute in minecraft:the_nether run forceload add {fx-32} {fz-32} {fx+32} {fz+32}")
+    r.cmd(f"execute in minecraft:the_nether run forceload add {fx-32} {fz-32} {fx+48} {fz+64}")
+    # the bot's earlier covers (cobblestone; the fortress has none) would block the next run's stand
+    for y0 in range(36, 92, 8):
+        r.cmd(f"execute in minecraft:the_nether run fill {fx-10} {y0} {fz-10} {fx+40} {y0+7} {fz+60} minecraft:air replace minecraft:cobblestone")
     r.cmd(f"execute in minecraft:the_nether run tp {p} {fx} 70 {fz}")
     r.cmd(f"effect give {p} minecraft:slow_falling 20 0 true")
     r.cmd(f"effect give {p} minecraft:fire_resistance 1500 0 true")
@@ -185,9 +188,6 @@ def setup3b(r, p, c):
     r.cmd("kill @e[type=minecraft:piglin]")  # leftovers of earlier runs would swarm the bot
     r.cmd("kill @e[type=minecraft:item]")
     platform(r, "the_nether", x, y, z, 16, "netherrack")
-    for dx in (-12, 12):
-        for dz in (-12, 12):
-            r.cmd(f"execute in minecraft:the_nether run summon minecraft:piglin {x+dx} {y} {z+dz} {{PersistenceRequired:1b}}")
     give_kit(r, p)
     give(r, p, ["gold_ingot 32"])
     # worn already (piglins ignore a gold-helmeted player); the bot's own dressing is not under test
@@ -196,19 +196,30 @@ def setup3b(r, p, c):
         r.cmd(f"item replace entity {p} armor.{slot} with minecraft:{it}")
 
 
-def setup4(r, p, c):
+def late3b(r, p, c):
+    """After the throwaway session, just before the real one: the bot is already in its gold."""
     x, z, y = c["x"], c["z"], 100
-    reset(r, p, x, z, y=y)
-    platform(r, "overworld", x, y, z, 8, "stone_bricks")
-    ring = [(dx, -2, "south") for dx in (-1, 0, 1)] + [(dx, 2, "north") for dx in (-1, 0, 1)] \
-         + [(-2, dz, "east") for dz in (-1, 0, 1)] + [(2, dz, "west") for dz in (-1, 0, 1)]
-    for dx, dz, f in ring:
-        r.cmd(f"execute in minecraft:overworld run setblock {x+dx} {y} {z+dz} "
-              f"minecraft:end_portal_frame[eye=true,facing={f}]")
-    r.cmd(f"execute in minecraft:overworld run fill {x-1} {y} {z-1} {x+1} {y} {z+1} minecraft:end_portal")
+    r.cmd("kill @e[type=minecraft:piglin]")
+    for dx, dz in ((-6, 0), (6, 0), (0, 6)):
+        r.cmd(f"execute in minecraft:the_nether run summon minecraft:piglin {x+dx} {y} {z+dz} {{PersistenceRequired:1b}}")
+
+
+def setup4(r, p, c):
+    """14 eyes and a kit, dropped about 700 blocks east of the nearest stronghold; the bot has to
+    triangulate, walk there, dig down and light the portal itself (the --seed gives it the rings)."""
+    x, z = c["x"], c["z"]
+    reset(r, p, x, z, y=100)
+    loc = parse_locate(r.cmd("execute in minecraft:overworld run locate structure minecraft:stronghold"))
+    if not loc:
+        raise RuntimeError("no stronghold located")
+    sx, sz = loc
+    gx, gz = sx + 700, sz
+    r.cmd(f"execute in minecraft:overworld run forceload add {gx-16} {gz-16} {gx+16} {gz+16}")
+    r.cmd(f"execute in minecraft:overworld run tp {p} {gx} 250 {gz}")
+    r.cmd(f"effect give {p} minecraft:slow_falling 40 0 true")
     give_kit(r, p)
-    give(r, p, ["ender_eye 14"])
-    r.cmd(f"tp {p} {x+4} {y} {z}")
+    give(r, p, ["ender_eye 14", "water_bucket", "cooked_beef 32"])
+    print("stage 4 stronghold near", sx, sz, "start", gx, gz, flush=True)
 
 
 def setup5(r, p, c):
@@ -228,9 +239,9 @@ STAGES = {
     "1": dict(setup=setup1, goal="gear", minutes=20, check=lambda r, p: count_item(r, p, "diamond_pickaxe") > 0),
     "2": dict(setup=setup2, goal="nether-portal", minutes=15,
               check=lambda r, p: portal_lit(r, 6000, 6000)),
-    "3a": dict(setup=setup3a, goal="blaze-rods", minutes=25, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7),
-    "3b": dict(setup=setup3b, goal="ender-pearls", minutes=20, check=lambda r, p: count_item(r, p, "ender_pearl") >= 12),
-    "4": dict(setup=setup4, goal="enter-end", minutes=10, check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_end")),
+    "3a": dict(setup=setup3a, goal="blaze-rods", minutes=30, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7),
+    "3b": dict(setup=setup3b, late=late3b, goal="ender-pearls", minutes=20, check=lambda r, p: count_item(r, p, "ender_pearl") >= 12),
+    "4": dict(setup=setup4, goal="enter-end", minutes=40, check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_end")),
     "5": dict(setup=setup5, goal="kill-dragon", minutes=30, check=check_dragon),
     "6": dict(setup=setup0, goal="ender-dragon", minutes=120, check=check_dragon),
 }
@@ -257,7 +268,7 @@ def cleanup(rc):
         rc.cmd(f"kill @e[type=minecraft:{h}]")
 
 
-def run_bot(a, goal, minutes, log_path, rc=None, after_join=None):
+def run_bot(a, goal, minutes, log_path, rc=None, after_join=None, late=None):
     """The bot plans from its inventory at join and never re-reads it, so setup is done in a
     throwaway first session (player data is saved on disconnect); the real run is session two."""
     os.makedirs(a.out, exist_ok=True)
@@ -282,6 +293,9 @@ def run_bot(a, goal, minutes, log_path, rc=None, after_join=None):
             if a.player not in rc.cmd("list"):
                 break
             time.sleep(1)
+        if late:
+            late()
+        cleanup(rc) if not late else None  # blazes alive at join are never announced to the bot: let them respawn live
         time.sleep(3)
     with open(log_path, "w", encoding="utf-8") as lf:
         p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, cwd=a.out)
@@ -302,7 +316,8 @@ def run_stage(a, rc, name, spec):
         t0 = time.time()
         try:
             code, timed_out = run_bot(a, a.goal or spec["goal"], a.minutes or spec["minutes"], log, rc,
-                                      lambda: spec["setup"](rc, a.player, ctx))
+                                      lambda: spec["setup"](rc, a.player, ctx),
+                                      (lambda: spec["late"](rc, a.player, ctx)) if spec.get("late") else None)
             text = log.read_text(encoding="utf-8", errors="replace")
             info = parse_log(text, code)
             m = re.search(r"(\d+)", rc.cmd(f"scoreboard players get {a.player} deaths"))

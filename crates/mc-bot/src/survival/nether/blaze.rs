@@ -7,12 +7,22 @@ use super::world::{open, View};
 use crate::world::BlockPos;
 
 pub const RODS_WANTED: u32 = 7;
-/// Below this health the bot leaves.
-pub const RETREAT_HEALTH: f32 = 10.0;
+/// Below this health the bot seals the stand and rests in cover.
+pub const RETREAT_HEALTH: f32 = 12.0;
+/// Health at which it unseals and fights on.
+pub const RESUME_HEALTH: f32 = 16.0;
+/// Seconds after a volley when the next one is expected: the shield goes up before it starts.
+pub const VOLLEY_GAP_SECS: f64 = 2.5;
 /// Between waves it eats at or below this health.
 pub const EAT_HEALTH: f32 = 14.0;
 /// Close enough for the sword.
 pub const MELEE_RANGE: f64 = 3.0;
+/// Blazes this close get the shield between sword swings.
+const CLOSE: f64 = 4.0;
+/// Blazes that keep out of reach and out of fire are walked up to when closer than this.
+pub const ADVANCE_RANGE: f64 = 12.0;
+/// Seconds without a hit, a kill or a volley before the bot goes out to them.
+pub const IDLE_SECS: f64 = 12.0;
 
 fn is_fire(name: &str) -> bool {
     matches!(name, "fire" | "soul_fire" | "lava" | "magma_block")
@@ -105,6 +115,10 @@ pub struct Camp {
     pub has_food: bool,
     pub arrows: i32,
     pub swing_ready: bool,
+    /// A blaze sees me and the gap since the last volley is over: the next one is about to start.
+    pub volley_soon: bool,
+    /// Nothing hit, nothing died and no volley for a while: the blazes keep their distance.
+    pub idle: bool,
     pub blazes: Vec<BlazeView>,
 }
 
@@ -112,11 +126,14 @@ pub struct Camp {
 pub enum Act {
     /// Enough rods and nobody near.
     Done,
-    Retreat,
+    /// Seal the open side and rest in cover until healthy.
+    Recover,
     StepOutOfFire,
     /// Raise the shield toward blaze `i`.
     Shield(usize),
     Strike(usize),
+    /// Walk out of cover toward blaze `i` to get it in sword range.
+    Advance(usize),
     Shoot(usize),
     Eat,
     Wait,
@@ -128,20 +145,38 @@ fn nearest(c: &Camp, pick: impl Fn(&BlazeView) -> bool) -> Option<usize> {
 
 pub fn decide(c: &Camp) -> Act {
     if c.health < RETREAT_HEALTH {
-        return Act::Retreat;
+        return Act::Recover;
     }
     if c.in_fire {
         return Act::StepOutOfFire;
     }
     if c.shield {
-        if let Some(i) = nearest(c, |b| b.volley && b.sees_me) {
+        if let Some(i) = nearest(c, |b| b.volley) {
             return Act::Shield(i);
         }
     }
     if let Some(i) = nearest(c, |b| b.distance <= MELEE_RANGE && b.sees_me).filter(|_| c.swing_ready) {
         return Act::Strike(i);
     }
-    if c.arrows > 0 {
+    // between sword swings the shield stays up against anything close
+    if c.shield {
+        if let Some(i) = nearest(c, |b| b.sees_me && b.distance <= CLOSE) {
+            return Act::Shield(i);
+        }
+    }
+    // no bow while one is near: swapping to it resets the sword's swing; so walk up instead
+    let crowded = c.blazes.iter().any(|b| b.sees_me && b.distance < CLOSE + 2.0);
+    if (c.idle || crowded) && c.health >= RESUME_HEALTH {
+        if let Some(i) = nearest(c, |b| b.sees_me && b.distance > MELEE_RANGE && b.distance <= ADVANCE_RANGE) {
+            return Act::Advance(i);
+        }
+    }
+    if c.shield && c.volley_soon {
+        if let Some(i) = nearest(c, |b| b.sees_me) {
+            return Act::Shield(i);
+        }
+    }
+    if c.arrows > 0 && !crowded {
         if let Some(i) = nearest(c, |b| b.sees_me && b.distance > MELEE_RANGE) {
             return Act::Shoot(i);
         }
@@ -192,7 +227,7 @@ mod tests {
     use crate::survival::nether::world::synth::Synth;
 
     fn camp() -> Camp {
-        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, blazes: vec![] }
+        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, volley_soon: false, idle: false, blazes: vec![] }
     }
     fn blaze(distance: f64, sees_me: bool, volley: bool) -> BlazeView {
         BlazeView { distance, sees_me, volley }
@@ -206,7 +241,11 @@ mod tests {
         c.blazes[1].volley = false;
         assert_eq!(decide(&c), Act::Strike(0));
         c.swing_ready = false;
-        assert_eq!(decide(&c), Act::Shoot(1));
+        assert_eq!(decide(&c), Act::Shield(0), "between swings the shield stays up against the close one");
+        c.shield = false;
+        assert_eq!(decide(&c), Act::Advance(1), "no bow with one close (swapping resets the sword): walk up");
+        c.blazes = vec![blaze(12.0, true, false)];
+        assert_eq!(decide(&c), Act::Shoot(0));
         c.arrows = 0;
         assert_eq!(decide(&c), Act::Wait);
     }
@@ -216,10 +255,27 @@ mod tests {
         let mut c = camp();
         c.blazes = vec![blaze(5.0, true, true)];
         c.health = 9.5;
-        assert_eq!(decide(&c), Act::Retreat);
+        assert_eq!(decide(&c), Act::Recover);
         c.health = 15.0;
         c.in_fire = true;
         assert_eq!(decide(&c), Act::StepOutOfFire);
+    }
+
+    #[test]
+    fn the_shield_goes_up_before_the_next_volley_but_a_ready_sword_comes_first() {
+        let mut c = camp();
+        c.blazes = vec![blaze(8.0, true, false)];
+        c.volley_soon = true;
+        assert_eq!(decide(&c), Act::Shield(0));
+        c.volley_soon = false;
+        assert_eq!(decide(&c), Act::Shoot(0));
+        c.volley_soon = true;
+        c.blazes = vec![blaze(2.0, true, false)];
+        assert_eq!(decide(&c), Act::Strike(0));
+        c.swing_ready = false;
+        assert_eq!(decide(&c), Act::Shield(0));
+        c.blazes = vec![blaze(8.0, false, false)];
+        assert_ne!(decide(&c), Act::Shield(0), "nothing sees me: no shield");
     }
 
     #[test]
@@ -293,5 +349,18 @@ mod tests {
         assert_eq!(wither_skeletons(&strong, 1, true), Wither::Avoid);
         assert_eq!(wither_skeletons(&Me { armor_points: 8, ..strong }, 1, false), Wither::Avoid);
         assert_eq!(wither_skeletons(&Me { health: 12.0, ..strong }, 1, false), Wither::Leave);
+    }
+
+    #[test]
+    fn idle_and_healthy_it_walks_up_to_a_blaze_that_keeps_its_distance() {
+        let mut c = camp();
+        c.blazes = vec![BlazeView { distance: 7.0, sees_me: true, volley: false }];
+        c.idle = true;
+        assert_eq!(decide(&c), Act::Advance(0));
+        c.health = 12.0;
+        assert_ne!(decide(&c), Act::Advance(0), "hurt: stay in cover");
+        c.health = 20.0;
+        c.blazes[0].distance = 30.0;
+        assert_ne!(decide(&c), Act::Advance(0), "too far to walk to");
     }
 }

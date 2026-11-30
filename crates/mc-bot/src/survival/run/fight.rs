@@ -118,14 +118,25 @@ impl Body for Fighter {
         self.sense();
         Ok(())
     }
-    fn rest(&mut self, millis: u64) -> Res<()> { self.hands.rest(millis) }
+    fn rest(&mut self, millis: u64) -> Res<()> {
+        let r = self.hands.rest(millis);
+        // the tracker only learns of spawns when the packets are applied: a camp that only rests
+        // (waiting for blazes to show) must not stay blind to them
+        self.sense();
+        r
+    }
     fn is_night(&self) -> bool { self.hands.is_night() }
     fn health(&self) -> f32 { self.hands.vitals.health }
     fn hostiles_near(&self, at: Cell, radius: f64) -> u32 {
         let at = crate::nav::cell_feet(at);
         self.tracker.mobs().iter().filter(|m| m.pos.dist(at) <= radius).count() as u32
     }
-    fn wear_best(&mut self) -> Res<()> { Body::wear_best(&mut self.hands) }
+    fn wear_best(&mut self) -> Res<()> {
+        Body::wear_best(&mut self.hands)?;
+        // the shield into the off hand, the best weapon in the main hand (nothing else does)
+        let _ = crate::survival::combat::kit::equip_all(&mut self.hands);
+        Ok(())
+    }
     fn armor_points(&self) -> u32 { crate::survival::combat::kit::armor_points(&self.hands) }
     fn has_shield(&self) -> bool { crate::survival::combat::kit::has_shield(&self.hands) }
     fn has_bow(&self) -> bool { crate::survival::combat::kit::carried(&self.hands).contains(&"bow") }
@@ -168,12 +179,13 @@ impl Body for Fighter {
         let h = &self.hands;
         let grid = crate::survival::combat::world_grid::WorldGrid::new(h.client.ver.tables, &h.client.chunks, feet);
         let balls = self.tracker.projectiles();
-        let incoming = balls.iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball);
+        let incoming = balls.iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball && p.pos.dist(feet) < 12.0);
         self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Other(crate::data::entities::BLAZE)).map(|m| super::body::BlazeSeen {
             id: m.id(),
             distance: m.pos.dist(feet),
             sees_me: crate::survival::combat::sight::mob_sees(&grid, m, feet),
             volley: m.drawing || incoming,
+            at: (m.pos.x.floor() as i32, m.pos.z.floor() as i32),
         }).collect()
     }
     fn place_at(&mut self, item: &str, p: BlockPos) -> Res<()> {

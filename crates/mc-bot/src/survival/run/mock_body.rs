@@ -151,7 +151,7 @@ impl Body for Mock {
         Ok(())
     }
     fn blazes(&self) -> Vec<super::body::BlazeSeen> {
-        self.blazes.iter().map(|b| super::body::BlazeSeen { id: b.0, distance: 2.5, sees_me: true, volley: false }).collect()
+        self.blazes.iter().map(|b| super::body::BlazeSeen { id: b.0, distance: 2.5, sees_me: true, volley: false, at: (0, 0) }).collect()
     }
     fn place_at(&mut self, item: &str, p: BlockPos) -> Res<()> {
         self.put(item, p)
