@@ -175,3 +175,20 @@ fn a_warped_forest_is_found_by_its_nylium() {
     assert_eq!(warped_clue(&block, (0, 40, 0), 8, 48, 30), None);
     assert!(is_warped("warped_stem") && !is_warped("crimson_stem"));
 }
+
+#[test]
+fn a_sword_and_food_are_enough_without_armor_but_a_sword_is_not_optional() {
+    use super::endermen_live::{options, strong};
+    use super::mock::Mock;
+    let mut m = Mock::new(|p| if p.y < 64 { "stone" } else { "air" });
+    assert!(!strong(&m), "nothing carried");
+    m.inv.items.insert("stone_sword".into(), 1);
+    assert!(!strong(&m), "a sword but no food and no armor");
+    m.inv.items.insert("cooked_beef".into(), 4);
+    assert!(strong(&m), "cover protects: no armor needed");
+    assert!(options(&m).strong);
+    // the search never ends in 'no endermen about': the hunt looks for them
+    assert!(options(&m).endermen);
+    m.inv.items.remove("stone_sword");
+    assert!(!strong(&m), "food alone is not strong");
+}

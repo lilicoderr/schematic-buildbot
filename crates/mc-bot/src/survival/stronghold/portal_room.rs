@@ -8,7 +8,11 @@ use super::eyes::EYE;
 use crate::nav::Cell;
 use crate::survival::act::error::{fail, Result};
 use crate::survival::nether::hazard::{pos, safe_stand};
-use crate::survival::nether::route::route;
+use super::dig::{never_dug, settle};
+use crate::survival::act::terrain::is_passable;
+use crate::survival::nether::world::{is_fluid, is_gravity};
+use std::collections::{HashMap, VecDeque};
+use crate::survival::nether::route::{closest, route};
 use crate::survival::nether::search::scan;
 use crate::survival::nether::world::View;
 
@@ -138,12 +142,102 @@ impl Fill {
     }
 }
 
+/// Most legs and digs of one approach to a frame.
+const APPROACH_STEPS: u32 = 120;
+
+fn dist2(c: Cell, p: BlockPos) -> i64 {
+    let (dx, dy, dz) = (i64::from(c.0 - p.x), i64::from(c.1 - p.y), i64::from(c.2 - p.z));
+    dx * dx + dy * dy + dz * dz
+}
+
+fn is_air(n: &str) -> bool {
+    matches!(n, "air" | "cave_air" | "void_air")
+}
+
+/// The shortest way (at the bot's level, falling to the floor of a hole it opens) to a cell that
+/// reaches `frame`, through any block that may be broken: never frames, infested blocks, fluids,
+/// gravity blocks or what is not loaded. `None` when walls of those close it in.
+fn dig_path(v: &dyn View, start: Cell, frame: BlockPos) -> Option<Vec<Cell>> {
+    let mut came: HashMap<Cell, Cell> = HashMap::from([(start, start)]);
+    let mut queue = VecDeque::from([start]);
+    while let Some(cur) = queue.pop_front() {
+        if reaches(cur, frame) {
+            let mut path = vec![cur];
+            let mut here = cur;
+            while here != start {
+                here = came[&here];
+                path.push(here);
+            }
+            path.reverse();
+            return Some(path);
+        }
+        if came.len() > 20_000 {
+            return None;
+        }
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let next = (cur.0 + dx, start.1, cur.2 + dz);
+            if (next.0 - start.0).abs().max((next.2 - start.2).abs()) > 56 || came.contains_key(&next) {
+                continue;
+            }
+            let free = |y: i32| match v.block(BlockPos::new(next.0, y, next.2)) {
+                Some(n) => !is_fluid(n) && !is_gravity(n) && never_dug(n).is_none(),
+                None => false,
+            };
+            if free(next.1) && free(next.1 + 1) && free(next.1 + 2) && settle(v, next.0, next.2, next.1) == Ok(next.1) {
+                came.insert(next, cur);
+                queue.push_back(next);
+            }
+        }
+    }
+    None
+}
+
+/// Get within reach of `frame`: by the full route when there is one (it looks 40 blocks around,
+/// the survey 48), else in legs to the reachable cell nearest the frame, and where that is a
+/// wall, by digging a step toward it. Never breaks frames or infested blocks (`never_dug`).
+pub fn approach(body: &mut dyn StrongBody, frame: BlockPos) -> Result<bool> {
+    for _ in 0..APPROACH_STEPS {
+        let here = body.cell();
+        if reaches(here, frame) {
+            return Ok(true);
+        }
+        if let Some(path) = route(&Doors(&*body), here, &|c| reaches(c, frame)) {
+            walk(body, &path)?;
+            continue;
+        }
+        if let Some(leg) = closest(&Doors(&*body), here, &|c| dist2(c, frame)) {
+            walk(body, &leg)?;
+            continue;
+        }
+        // walled off: dig along the shortest way through what may be broken
+        let Some(path) = dig_path(&*body, here, frame) else { return Ok(false) };
+        for pair in path.windows(2) {
+            let next = pair[1];
+            for y in [next.1 + 1, next.1] {
+                let at = BlockPos::new(next.0, y, next.2);
+                if body.block(at).is_some_and(|n| !is_air(n) && !is_passable(n)) {
+                    body.dig(at)?;
+                }
+            }
+            let low = settle(&*body, next.0, next.2, next.1).unwrap_or(next.1);
+            let mut leg = vec![body.cell(), next];
+            if low < next.1 {
+                leg.push((next.0, low, next.2));
+            }
+            body.walk(&leg)?;
+            if low < next.1 {
+                break;
+            }
+        }
+    }
+    Ok(reaches(body.cell(), frame))
+}
+
 fn put_eye(body: &mut dyn StrongBody, frame: BlockPos) -> Result<bool> {
     for _ in 0..TRIES {
         let here = body.cell();
-        if !reaches(here, frame) {
-            let Some(path) = route(&Doors(&*body), here, &|c| reaches(c, frame)) else { return Ok(false) };
-            walk(body, &path)?;
+        if !reaches(here, frame) && !approach(body, frame)? {
+            return Ok(false);
         }
         body.use_on(EYE, frame, Face::Up, centre_top(frame))?;
         for _ in 0..SETTLE_TICKS {
@@ -168,12 +262,19 @@ pub fn fill_frames(body: &mut dyn StrongBody) -> Result<Fill> {
         return fail(format!("{need} eyes are needed but only {} are carried", body.count(EYE)));
     }
     let mut fill = Fill::default();
-    let here = body.cell();
-    empty.sort_by_key(|p| (p.x - here.0).abs() + (p.z - here.2).abs());
-    for frame in empty {
-        if put_eye(body, frame)? {
-            fill.placed += 1;
+    let mut tried: HashSet<BlockPos> = HashSet::new();
+    // frames at the edge of the survey come into view as the bot walks: survey again until
+    // nothing new is empty
+    while !empty.is_empty() {
+        let here = body.cell();
+        empty.sort_by_key(|p| (p.x - here.0).abs() + (p.z - here.2).abs());
+        for frame in empty {
+            tried.insert(frame);
+            if put_eye(body, frame)? {
+                fill.placed += 1;
+            }
         }
+        empty = survey(&*body, body.cell()).empty.into_iter().filter(|p| !tried.contains(p)).collect();
     }
     body.pass(10)?;
     let after = survey(&*body, body.cell());
