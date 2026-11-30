@@ -195,4 +195,105 @@ impl NetherBody for Hands {
         let near = self.drops.near(self.client.feet, 8.0, &[id]);
         near.iter().filter_map(|e| self.drops.items.get(e).map(|d| d.pos)).collect()
     }
+
+    fn cross_gap(&mut self, goal: Cell) -> Result<bool> {
+        let here = Hands::cell(self);
+        let Some(route) = wet_line(&*self, here, goal) else { return Ok(false) };
+        // dry stretches on foot, each wet pair by swimming (the far shore ends the route)
+        let mut from = 0;
+        for i in 0..route.len() - 1 {
+            if !(wet_cell(&*self, route[i]) || wet_cell(&*self, route[i + 1])) {
+                continue;
+            }
+            if from < i {
+                self.client.walk_cells(&route[from..=i])?;
+            }
+            self.client.swim_to(cell_feet(route[i + 1]))?;
+            self.apply();
+            self.alive()?;
+            from = i + 1;
+        }
+        if from < route.len() - 1 {
+            self.client.walk_cells(&route[from..])?;
+        }
+        self.apply();
+        self.alive()?;
+        Ok(Hands::cell(self) != here)
+    }
+}
+
+fn wet_cell(v: &dyn View, c: Cell) -> bool {
+    v.block(BlockPos::new(c.0, c.1, c.2)) == Some("water")
+}
+
+/// A walk straight toward `goal` through water: one feet cell per block along the longer axis,
+/// the floor followed up or down by a step. Ends on the first dry cell past the water. `None`
+/// when the line has no water, no dry ground past it, or more than 16 water blocks.
+pub fn wet_line(v: &dyn View, here: Cell, goal: Cell) -> Option<Vec<Cell>> {
+    let (dx, dz) = (f64::from(goal.0 - here.0), f64::from(goal.2 - here.2));
+    let n = dx.abs().max(dz.abs());
+    if n < 1.0 {
+        return None;
+    }
+    let stand = |(x, y, z): Cell| {
+        let at = |yy: i32| v.block(BlockPos::new(x, yy, z));
+        let passable = |n: Option<&str>| n.is_some_and(crate::survival::act::terrain::is_passable);
+        let solid = |n: Option<&str>| n.is_some_and(|n| n != "water" && n != "lava" && !crate::survival::act::terrain::is_passable(n));
+        let head_open = |n: Option<&str>| n == Some("water") || passable(n);
+        match at(y) {
+            Some("water") => head_open(at(y + 1)) && (at(y - 1) == Some("water") || solid(at(y - 1))),
+            feet => passable(feet) && head_open(at(y + 1)) && solid(at(y - 1)),
+        }
+    };
+    let mut route = vec![here];
+    let mut wet = 0;
+    for k in 1..=(n.min(48.0) as i32) {
+        let (x, z) = (here.0 + (dx * f64::from(k) / n).round() as i32, here.2 + (dz * f64::from(k) / n).round() as i32);
+        let y0 = route.last()?.1;
+        let c = [0, 1, -1, 2, -2].iter().map(|d| (x, y0 + d, z)).find(|&c| stand(c))?;
+        if c == *route.last()? {
+            continue;
+        }
+        if wet_cell(v, c) {
+            wet += 1;
+            if wet > 16 {
+                return None;
+            }
+        } else if wet > 0 {
+            route.push(c);
+            return Some(route);
+        }
+        route.push(c);
+    }
+    None
+}
+
+#[cfg(test)]
+mod wet_tests {
+    use super::*;
+
+    /// Stone below everything; sand at y 63 except water on x 3..=7 (a 5-wide gap); air above.
+    struct Beach;
+
+    impl View for Beach {
+        fn block(&self, p: BlockPos) -> Option<&'static str> {
+            Some(match (p.y, p.x) {
+                (y, _) if y <= 62 => "stone",
+                (63, 3..=7) => "water",
+                (63, _) => "sand",
+                _ => "air",
+            })
+        }
+
+        fn fluid_level(&self, _: BlockPos) -> Option<u8> {
+            None
+        }
+    }
+
+    #[test]
+    fn wet_line_swims_the_five_block_gap_to_the_far_shore() {
+        let route = wet_line(&Beach, (0, 64, 0), (20, 64, 0)).expect("a way across the water");
+        assert!(route.iter().any(|c| c.1 == 63 && (3..=7).contains(&c.0)), "{route:?}");
+        assert_eq!(route.last().copied(), Some((8, 64, 0)), "{route:?}");
+    }
 }
