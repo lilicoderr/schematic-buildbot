@@ -25,6 +25,7 @@ pub mod safety;
 pub mod session;
 pub mod slot;
 pub mod smelt;
+mod swim;
 pub mod tables;
 pub mod terrain;
 pub mod walk;

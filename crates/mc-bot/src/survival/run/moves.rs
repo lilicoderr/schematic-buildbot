@@ -35,6 +35,18 @@ pub struct Move {
     pub cost: u32,
 }
 
+/// How the planner treats water that is not yet around the bot (see `water::choose`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WaterMode {
+    /// Swim at the surface where that is quickest.
+    #[default]
+    Free,
+    /// Stay out of it (the detour was chosen); a bot already in the water may still leave it.
+    Never,
+    /// Cross on placed blocks: swimming costs more than bridging.
+    Bridge,
+}
+
 /// What the bot carries that changes which moves exist and what they cost.
 #[derive(Debug, Clone, Default)]
 pub struct Gear {
@@ -43,6 +55,7 @@ pub struct Gear {
     pub scaffold: u32,
     /// Whether the way may be dug at all.
     pub may_dig: bool,
+    pub water: WaterMode,
     pub rules: Rules,
     /// Answers of the dig rules; a `Gear` lives for one search over an unchanging view.
     pub checked: RefCell<HashMap<BlockPos, bool>>,
@@ -54,6 +67,15 @@ impl Gear {
     pub fn ticks(&self, block: &str) -> Option<u32> {
         let tools = self.tools.iter().map(|t| Some(t.as_str()));
         std::iter::once(None).chain(tools).filter_map(|t| dig_ticks(block, t, DigMods::default())).min()
+    }
+
+    /// Cost of one block swum at the surface: walking is 10, so a detour under twice as long wins.
+    fn swim_cost(&self) -> u32 {
+        if self.water == WaterMode::Bridge {
+            120
+        } else {
+            20
+        }
     }
 
     pub fn diggable(&self, view: &View, p: BlockPos) -> bool {
@@ -122,16 +144,16 @@ pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
         let (nx, nz) = (x + dx, z + dz);
         let level = (nx, y, nz);
         let mut digs = Vec::new();
-        let swims = surface(view, level);
+        let swims = surface(view, level) && (wet || gear.water != WaterMode::Never);
         if let Some(c) = gear.clear(view, &[pos(nx, y + 1, nz), pos(nx, y, nz)], wet || swims, &mut digs) {
             // swimming at the surface (or, once wet, through deeper water) costs extra
             if swims || (wet && view(at(level)) == Some("water")) {
                 if drowning || !deep(view, level) {
-                    push(level, Kind::Walk, digs, 60 + c);
+                    push(level, Kind::Walk, digs, gear.swim_cost() + c);
                 }
             } else if floor_ok(view, level) {
                 push(level, Kind::Walk, digs, 10 + c);
-            } else if !wet && gear.scaffold > 0 && !gear.rules.protected(pos(nx, y - 1, nz)) && view(pos(nx, y - 1, nz)).is_some_and(|n| passable(n) && !liquid(n)) {
+            } else if !wet && gear.scaffold > 0 && !gear.rules.protected(pos(nx, y - 1, nz)) && view(pos(nx, y - 1, nz)).is_some_and(|n| (passable(n) && !liquid(n)) || n == "water") {
                 push(level, Kind::Bridge, digs, 70 + c);
             }
         }
@@ -145,7 +167,7 @@ pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
         let deepest = if on_leaves { CANOPY_DROP } else { MAX_DROP };
         for drop in 1..=deepest {
             let down = (nx, y - drop, nz);
-            let splash = surface(view, down);
+            let splash = surface(view, down) && (wet || gear.water != WaterMode::Never);
             if !splash && !floor_ok(view, down) {
                 continue;
             }
@@ -159,7 +181,11 @@ pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
                 if drop == 1 || digs.is_empty() {
                     // the hurt from a long fall makes it the last choice
                     let hurt = 60 * (drop - MAX_DROP).max(0) as u32;
-                    let wade = if splash { 50 } else { hurt };
+                    let wade = if splash {
+                        gear.swim_cost() / 2 + 20
+                    } else {
+                        hurt
+                    };
                     push(down, Kind::Down, digs, 12 + wade + c);
                 }
             }

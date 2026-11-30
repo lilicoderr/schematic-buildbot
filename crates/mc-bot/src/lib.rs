@@ -26,6 +26,7 @@ pub mod nav;
 pub mod navplan;
 pub mod navx;
 pub mod motion;
+pub mod swim;
 pub mod multi;
 pub mod nbt;
 pub mod net;

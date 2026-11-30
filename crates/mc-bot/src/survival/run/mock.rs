@@ -58,6 +58,11 @@ pub struct Mock {
     /// dug, and a `wall_off` shuts them out.
     pub hostiles: u32,
     pub mob_at_dig: Option<u32>,
+    /// Breath in ticks and how often it ran out (the water tests want zero).
+    pub air: i32,
+    pub drowned: u32,
+    /// Boats rowed.
+    pub rowed: u32,
 }
 
 impl Mock {
@@ -67,7 +72,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, spill: None,
-            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None,
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0,
         }
     }
 
@@ -87,6 +92,19 @@ impl Mock {
         Ok(())
     }
 
+    /// `ticks` pass; the head is under water when the cell above the feet is water.
+    pub(super) fn breathe(&mut self, ticks: i32) {
+        if self.get(at((self.feet.0, self.feet.1 + 1, self.feet.2))) == "water" {
+            self.air -= ticks;
+            if self.air < 0 {
+                self.drowned += 1;
+                self.air = 0;
+            }
+        } else {
+            self.air = 300;
+        }
+    }
+
     pub(super) fn standable(&self, c: Cell) -> bool {
         let afloat = self.get(at(c)) == "water" && passable(self.get(at((c.0, c.1 + 1, c.2))));
         let wet = afloat || self.get(at(self.feet)) == "water";
@@ -98,7 +116,11 @@ impl Mock {
     pub(super) fn put(&mut self, item: &str, p: BlockPos) -> Res<()> {
         let name = Data::get().blocks.get_key_value(item).map(|b| &**b.0);
         let name: &'static str = name.ok_or_else(|| Fail::Soft(format!("{item} is no block")))?;
-        assert!(passable(self.get(p)), "placed into {}", self.get(p));
+        assert!(
+            passable(self.get(p)) || self.get(p) == "water",
+            "placed into {}",
+            self.get(p)
+        );
         self.take(item, 1)?;
         self.changed.insert(p, name);
         Ok(())

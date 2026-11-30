@@ -22,6 +22,29 @@ pub fn ground_prefix(g: &dyn Grid, start: Cell, plan: &Plan) -> Vec<Cell> {
     out
 }
 
+/// [`ground_prefix`] that also swims: walks and rises through water, and drops into it. Stops
+/// before a dive (`SwimDown`: the walker never goes deeper than the plan needs to), a ladder, or
+/// anything that places or breaks blocks.
+pub fn swim_prefix(g: &dyn Grid, start: Cell, plan: &Plan) -> Vec<Cell> {
+    let mut out = vec![start];
+    for m in &plan.moves {
+        let doable = matches!(
+            m.kind,
+            MoveKind::Walk
+                | MoveKind::Diagonal
+                | MoveKind::Ascend
+                | MoveKind::Fall(_)
+                | MoveKind::SwimUp
+        );
+        let climbing = [m.from, m.to].iter().any(|&c| g.at(c) == Blk::Climb);
+        if !doable || climbing || m.placed || m.from_placed {
+            break;
+        }
+        out.push(m.to);
+    }
+    out
+}
+
 /// Shortest straight level run worth sprinting.
 const SPRINT_RUN: usize = 3;
 
@@ -61,4 +84,32 @@ pub fn sprint_chunks(route: &[Cell]) -> Vec<(usize, usize, bool)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod swim_tests {
+    use super::*;
+    use crate::navx::{plan, Cfg, Goal};
+
+    struct Lake;
+    impl Grid for Lake {
+        fn at(&self, c: Cell) -> Blk {
+            match (c.0, c.1) {
+                (_, ..=-2) => Blk::Solid,
+                (1..=6, -1..=0) => Blk::Water,
+                (_, -1) => Blk::Solid,
+                _ => Blk::Air,
+            }
+        }
+    }
+
+    #[test]
+    fn a_lake_on_the_way_is_part_of_the_walked_prefix() {
+        let g = Lake;
+        let p = plan(&g, &Cfg::default(), (0, 0, 0), &Goal::Block((8, 0, 0)));
+        assert!(p.complete);
+        // the ground prefix stops at the shore; the swimming one goes all the way over
+        assert!(ground_prefix(&g, (0, 0, 0), &p).len() < 3);
+        assert_eq!(swim_prefix(&g, (0, 0, 0), &p).len(), p.moves.len() + 1);
+    }
 }

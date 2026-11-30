@@ -66,6 +66,7 @@ impl<B: Body> Run<B> {
                 self.state.placed.insert(under);
             }
         }
+        self.count_breath(if step.kind == Kind::Swim { 8 } else { 10 });
         if self.body.feet() != step.to {
             return soft(format!("ended at {:?} instead of {:?}", self.body.feet(), step.to));
         }
@@ -100,12 +101,16 @@ impl<B: Body> Run<B> {
                     let diag = self.surroundings();
                     self.say(diag);
                 }
+                if last == "no safe way found" {
+                    last = self.why_no_way();
+                }
                 return soft(last);
             };
             for step in &way {
                 if self.upkeep()? {
                     break;
                 }
+                self.breathe_in_time()?;
                 match self.do_move(step) {
                     Ok(()) => {}
                     Err(Fail::Soft(why)) => {
@@ -131,13 +136,28 @@ impl<B: Body> Run<B> {
     /// Get within `near` blocks (horizontally) of (x, z), in legs of the loaded area.
     pub fn travel_to(&mut self, x: i32, z: i32, near: i32) -> Res<()> {
         let dist = move |c: Cell| (c.0 - x).abs() + (c.2 - z).abs();
+        self.toward = Some((x, z));
+        let out = self.travel_legs(x, z, near, &dist);
+        self.toward = None;
+        self.water = Default::default();
+        out
+    }
+
+    fn travel_legs(&mut self, x: i32, z: i32, near: i32, dist: &dyn Fn(Cell) -> i32) -> Res<()> {
         for _ in 0..400 {
             let now = dist(self.body.feet());
             if now <= near {
                 return Ok(());
             }
+            self.cross_water(x, z, near)?;
             let leg = (now - 24).max(near);
-            self.go(&|_, c| dist(c) <= leg, &|c| dist(c) as u32 * 10)?;
+            // bridging costs 70 a block: a guess of 10 would make the search fan out over the sea
+            let per = if self.water == super::moves::WaterMode::Bridge {
+                60
+            } else {
+                10
+            };
+            self.go(&|_, c| dist(c) <= leg, &|c| dist(c) as u32 * per)?;
         }
         soft("the destination stays out of reach")
     }

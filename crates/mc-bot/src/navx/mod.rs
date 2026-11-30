@@ -12,7 +12,7 @@ pub mod walk;
 pub use goal::Goal;
 pub use moves::{moves_from, Move, MoveKind};
 pub use search::{plan, plan_with, Navigator, Plan};
-pub use walk::{flag_from, ground_prefix, sprint_chunks, sprint_flags};
+pub use walk::{flag_from, ground_prefix, sprint_chunks, sprint_flags, swim_prefix};
 
 pub type Cell = (i32, i32, i32);
 
