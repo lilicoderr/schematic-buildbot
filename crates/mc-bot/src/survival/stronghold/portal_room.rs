@@ -236,10 +236,8 @@ pub fn approach(body: &mut dyn StrongBody, frame: BlockPos) -> Result<bool> {
 fn put_eye(body: &mut dyn StrongBody, frame: BlockPos) -> Result<bool> {
     for _ in 0..TRIES {
         let here = body.cell();
-        if !reaches(here, frame) {
-            if !approach(body, frame)? {
-                return Ok(false);
-            }
+        if !reaches(here, frame) && !approach(body, frame)? {
+            return Ok(false);
         }
         body.use_on(EYE, frame, Face::Up, centre_top(frame))?;
         for _ in 0..SETTLE_TICKS {
