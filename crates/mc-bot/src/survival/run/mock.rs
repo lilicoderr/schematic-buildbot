@@ -54,6 +54,10 @@ pub struct Mock {
     pub camp_log: Vec<CampMove>,
     /// Time of day in ticks (`None`: unknown, never night); `rest` advances it.
     pub time: Option<i64>,
+    /// Hostile mobs in sight (`Body::hostiles_near`); one shows up once `mob_at_dig` blocks were
+    /// dug, and a `wall_off` shuts them out.
+    pub hostiles: u32,
+    pub mob_at_dig: Option<u32>,
 }
 
 impl Mock {
@@ -63,7 +67,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, spill: None,
-            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None,
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None,
         }
     }
 

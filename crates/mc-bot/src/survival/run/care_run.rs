@@ -37,7 +37,7 @@ impl<B: Body> Run<B> {
     }
 
     /// Close the sides of the cell the bot stands in (a 1x2 niche) and light it.
-    fn seal_niche(&mut self) -> Res<()> {
+    pub(super) fn seal_niche(&mut self) -> Res<()> {
         let feet = self.body.feet();
         if self.niche == Some(feet) {
             return Ok(());
