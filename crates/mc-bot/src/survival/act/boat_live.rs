@@ -13,9 +13,9 @@ use std::time::Duration;
 /// How far from the click the new boat may stand and still be ours.
 const NEAR: f64 = 3.5;
 
-/// The boat being launched and whether the server has the bot in it. The boat is the first
-/// creature-like entity that appears near the clicked water once [`Boats::arm`] was called, so no
-/// entity type id is needed.
+/// The boat being launched and whether the server has the bot in it. It is the boat-type entity
+/// (1.21.1 type 10, all wood variants) that appears near the clicked water once [`Boats::arm`] was
+/// called.
 #[derive(Default)]
 pub struct Boats {
     origin: Option<Vec3>,
@@ -47,12 +47,7 @@ impl Boats {
                 b.read_uuid().ok()?;
                 let kind = b.read_varint().ok()?;
                 let pos = vec3(b)?;
-                let lifeless = [
-                    ENTITY_ITEM,
-                    crate::data::entities::EXPERIENCE_ORB,
-                    crate::data::entities::ARROW,
-                ];
-                if !lifeless.contains(&kind) && self.origin.is_some_and(|o| o.dist(pos) <= NEAR) {
+                if kind == crate::data::entities::BOAT && self.origin.is_some_and(|o| o.dist(pos) <= NEAR) {
                     self.boat = Some((eid, pos));
                 }
             }
