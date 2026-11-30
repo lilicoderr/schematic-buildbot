@@ -55,6 +55,19 @@ pub trait NetherBody: View {
     fn cross_gap(&mut self, _goal: Cell) -> Result<bool> {
         Ok(false)
     }
+    /// Mobs in sight as (entity type id, distance); bodies that cannot see mobs report none.
+    fn mobs_near(&self) -> Vec<(i32, f64)> {
+        Vec::new()
+    }
+    /// The names of the armor worn (piglins calm down for a golden piece).
+    fn worn(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+    /// Called between short stretches of a walk: answer what flies at the bot (a ghast's
+    /// fireball: shield up, or a sidestep). Bodies that cannot see mobs do nothing.
+    fn watch_threats(&mut self) -> Result<()> {
+        Ok(())
+    }
 }
 
 impl View for Hands {

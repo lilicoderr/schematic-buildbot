@@ -12,7 +12,11 @@ use std::collections::HashMap;
 /// Ticks an arrow may still be flying after the skeleton lowered its bow.
 const ARROW_FLIGHT: i32 = 14;
 /// Entity types that are not alive: item, experience orb, arrow, area effect cloud.
-const LIFELESS: [i32; 8] = [58, 36, ARROW_TYPE, 3, 1, 26, 30, 31];
+const LIFELESS: [i32; 9] = [58, 36, ARROW_TYPE, 3, 1, 26, 30, 31, FIREBALL_TYPE];
+/// The ghast's fireball (1.21.1 registry: fireball sits right before firework_rocket).
+pub const FIREBALL_TYPE: i32 = 41;
+/// A fireball is followed this long (it flies far and never slows).
+const FIREBALL_LIFE: i32 = 120;
 /// Ticks an arrow is followed after it appeared (a 15 block shot flies about 10): one that was
 /// stuck in a block is not extrapolated forever.
 const ARROW_LIFE: i32 = 40;
@@ -87,6 +91,10 @@ impl Tracker {
                 if matches!(type_id, 1 | 26 | 30 | 31 | 33) {
                     let (yaw, vel) = wire::trailing(b).unwrap_or((0.0, Vec3::new(0.0, 0.0, 0.0)));
                     self.end.add(eid, type_id, pos, yaw, vel);
+                }
+                if type_id == FIREBALL_TYPE {
+                    let vel = wire::trailing_motion(b).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
+                    self.arrows.insert(eid, (Projectile { id: eid, kind: Kind::Fireball, pos, vel }, 0));
                 }
                 if type_id == ARROW_TYPE {
                     let vel = wire::trailing_motion(b).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
@@ -207,6 +215,9 @@ impl Tracker {
         self.arrows.retain(|_, a| {
             a.1 += 1;
             a.0.pos = Vec3::new(a.0.pos.x + a.0.vel.x, a.0.pos.y + a.0.vel.y, a.0.pos.z + a.0.vel.z);
+            if a.0.kind == Kind::Fireball {
+                return a.1 < FIREBALL_LIFE;
+            }
             a.0.vel = Vec3::new(a.0.vel.x * 0.99, a.0.vel.y * 0.99 - 0.05, a.0.vel.z * 0.99);
             a.1 < ARROW_LIFE
         });
@@ -253,6 +264,34 @@ mod tests {
             b.write_f64(v);
         }
         t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+    }
+
+    #[test]
+    fn a_ghast_fireball_is_tracked_and_flies_straight() {
+        let mut t = Tracker::default();
+        let mut b = PacketBuf::new();
+        b.write_varint(5);
+        b.write_uuid(1);
+        b.write_varint(FIREBALL_TYPE);
+        for v in [0.0, 64.0, 30.0] {
+            b.write_f64(v);
+        }
+        b.write_u8(0);
+        b.write_u8(0);
+        b.write_u8(0);
+        b.write_varint(0);
+        for v in [0i16, 0, -8000] {
+            b.write_i16(v);
+        }
+        t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+        assert!(t.mobs().is_empty() && t.bystanders().is_empty());
+        for _ in 0..10 {
+            t.tick();
+        }
+        let p = t.projectiles();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].kind, Kind::Fireball);
+        assert!((p[0].pos.z - 20.0).abs() < 1e-6 && (p[0].vel.z + 1.0).abs() < 1e-6, "{:?}", p[0]);
     }
 
     #[test]

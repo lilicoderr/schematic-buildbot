@@ -25,7 +25,7 @@ pub trait NetherStage {
 
 impl NetherStage for Traveller {
     fn nether_readiness(&self, trip: &Trip) -> Readiness {
-        let hands = &self.hands;
+        let hands = &self.fighter.hands;
         let food: i32 = hands.inv.player.slots.iter().skip(9).flatten().filter(|s| nutrition(hands.item_name(s.item)).is_some()).map(|s| s.count).sum();
         readiness(trip, &|item| hands.count_of(item), food)
     }
@@ -36,7 +36,7 @@ impl NetherStage for Traveller {
         }
         let mut done = Vec::new();
         for g in &trip.gathers {
-            guard(&mut self.hands)?;
+            guard(&mut self.fighter)?;
             done.push((g.task, self.gather(g)?));
         }
         Ok(done)

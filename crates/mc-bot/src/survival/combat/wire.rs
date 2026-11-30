@@ -4,6 +4,8 @@ use crate::world::Vec3;
 use mc_proto::buf::PacketBuf;
 
 pub const CB_ADD_ENTITY: i32 = 1;
+pub const CB_LOGIN: i32 = 43;
+pub const CB_RESPAWN: i32 = 71;
 pub const CB_ENTITY_EVENT: i32 = 31;
 pub const CB_EXPLODE: i32 = 32;
 pub const CB_MOVE_POS: i32 = 46;
