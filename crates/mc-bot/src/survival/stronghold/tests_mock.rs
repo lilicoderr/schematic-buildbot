@@ -162,7 +162,7 @@ impl StrongBody for Fake {
         Ok(())
     }
     fn travel(&mut self, goal: Cell, _: i32) -> Result<()> {
-        if self.blocked.is_some_and(|((x0, x1), (z0, z1))| self.at.0 < x0 && (x0..=x1).contains(&goal.0) == false && goal.0 > x1 && (z0..=z1).contains(&self.at.2) && (z0..=z1).contains(&goal.2)) {
+        if self.blocked.is_some_and(|((x0, x1), (z0, z1))| self.at.0 < x0 && !(x0..=x1).contains(&goal.0) && goal.0 > x1 && (z0..=z1).contains(&self.at.2) && (z0..=z1).contains(&goal.2)) {
             return crate::survival::act::error::fail("no safe way across the lake");
         }
         if std::mem::take(&mut self.stumble) {
