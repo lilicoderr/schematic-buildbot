@@ -52,6 +52,8 @@ pub struct Mock {
     /// Blazes of the camp tests: (id, health); the camp log of what the bot did.
     pub blazes: Vec<(i32, f32)>,
     pub camp_log: Vec<CampMove>,
+    /// Every strike is reported as sent-less (no legal hit): the sword's charge is never spent.
+    pub no_strike_sent: bool,
     /// Time of day in ticks (`None`: unknown, never night); `rest` advances it.
     pub time: Option<i64>,
     /// Hostile mobs in sight (`Body::hostiles_near`); one shows up once `mob_at_dig` blocks were
@@ -74,7 +76,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, spill: None,
-            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None,
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), no_strike_sent: false, time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None,
         }
     }
 

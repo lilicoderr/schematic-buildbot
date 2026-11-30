@@ -132,6 +132,8 @@ pub struct BlazeView {
     pub health: f32,
     /// An arrow from the stand reaches it: in sight and nothing of the cover in the arc.
     pub line: bool,
+    /// An attack ray from the eye reaches its hitbox (the same test the swing is sent by).
+    pub clear: bool,
 }
 
 impl BlazeView {
@@ -195,7 +197,7 @@ pub fn decide(c: &Camp) -> Act {
     }
     // a wave: past the cap the sword cannot keep up; past the lower one it stays in the cover
     let near = c.blazes.iter().filter(|b| b.distance <= COUNT_RADIUS).count();
-    let reachable = nearest(c, |b| b.in_reach() && b.sees_me);
+    let reachable = nearest(c, |b| b.in_reach() && b.sees_me && b.clear);
     if let Some(i) = reachable.filter(|_| c.swing_ready) {
         return Act::Strike(i);
     }
@@ -291,12 +293,12 @@ mod tests {
     }
     /// A blaze `distance` away at my level (eye distance a little under it).
     fn blaze(distance: f64, sees_me: bool, volley: bool) -> BlazeView {
-        BlazeView { distance, sees_me, volley, eye_dist: (distance - 0.5).max(0.0), dy: 0.0, health: 20.0, line: sees_me }
+        BlazeView { distance, sees_me, volley, eye_dist: (distance - 0.5).max(0.0), dy: 0.0, health: 20.0, line: sees_me, clear: true }
     }
     /// A blaze hovering `dy` above my feet, `flat` blocks away horizontally.
     fn hover(flat: f64, dy: f64) -> BlazeView {
         let eye_dist = ((flat - 0.3).max(0.0)).hypot((dy - 1.62).max(0.0));
-        BlazeView { distance: flat.hypot(dy), sees_me: true, volley: false, eye_dist, dy, health: 20.0, line: true }
+        BlazeView { distance: flat.hypot(dy), sees_me: true, volley: false, eye_dist, dy, health: 20.0, line: true, clear: true }
     }
 
     #[test]
@@ -317,6 +319,15 @@ mod tests {
         assert_eq!(decide(&c), Act::Shoot(0), "a charging blaze alone does not raise the shield");
         c.incoming = true;
         assert_eq!(decide(&c), Act::Shield(0));
+    }
+
+    #[test]
+    fn a_blaze_in_reach_with_no_clear_ray_is_not_struck() {
+        let mut c = camp();
+        c.blazes = vec![BlazeView { clear: false, ..blaze(2.0, true, false) }];
+        assert_ne!(decide(&c), Act::Strike(0), "the swing would be sent into a wall: no strike");
+        c.blazes = vec![BlazeView { clear: true, ..blaze(2.0, true, false) }];
+        assert_eq!(decide(&c), Act::Strike(0), "the same blaze with a clear ray is struck");
     }
 
     #[test]

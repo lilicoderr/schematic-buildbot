@@ -179,6 +179,11 @@ pub trait Body {
     fn camp_move(&mut self, _m: CampMove) -> Res<()> {
         soft("this body cannot fight a blaze camp")
     }
+    /// Whether the last `camp_move(CampMove::Strike)` sent an attack. A strike with no legal hit
+    /// sends none, and then the sword's charge is not spent.
+    fn strike_sent(&self) -> bool {
+        true
+    }
     fn on_fire(&self) -> bool {
         false
     }
@@ -252,6 +257,8 @@ pub struct BlazeSeen {
     pub health: f32,
     /// An arrow loosed from here along its arc reaches it (no wall of the cover in the way).
     pub line: bool,
+    /// A sword attack ray from the eye reaches its hitbox (what a swing is sent by).
+    pub clear: bool,
     /// A fireball is predicted to reach me within a few ticks (same for every blaze).
     pub incoming: bool,
     /// Where it hovers (block x and z).
