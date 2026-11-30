@@ -211,11 +211,20 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
                         run.say(format!("blaze camp: advance failed: {e}"));
                         let _ = run.body.rest(300);
                     }
+                    let out = run.body.feet();
+                    run.say(format!("blaze camp: walked out to ({x}, {z}), now at {out:?}"));
                     // out in the open the fight goes on from here (bow, sword, shield); with
                     // nothing in sight there is no reason to stay out of the cover
                     let _ = run.body.rest(1);
                     if !near_blazes(&run.body).iter().any(|b| b.sees_me) {
                         let _ = run.travel_to(spot.feet.x, spot.feet.z, 0);
+                        let back = run.body.feet();
+                        let (dx, dz) = (back.0 - spot.feet.x, back.2 - spot.feet.z);
+                        if dx * dx + dz * dz <= 4 {
+                            run.say("blaze camp: back at stand");
+                        } else {
+                            run.say(format!("blaze camp: not back at stand, at {back:?}"));
+                        }
                     }
                 } else {
                     let _ = run.body.rest(300);
