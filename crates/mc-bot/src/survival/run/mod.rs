@@ -51,6 +51,10 @@ pub mod state;
 mod storage;
 mod task;
 mod travel;
+pub mod water;
+mod water_run;
+#[cfg(test)]
+mod water_tests;
 pub mod wood;
 
 pub use body::{Body, CraftJob, Fail, Res, SmeltJob};

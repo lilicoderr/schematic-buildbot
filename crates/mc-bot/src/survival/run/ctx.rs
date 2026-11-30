@@ -63,6 +63,12 @@ pub struct Run<B: Body> {
     pub(super) dark: u32,
     /// Hurt: no risky work until healed (see `care`).
     pub(super) hurt: bool,
+    /// How water on the way is treated (set per crossing by `cross_water`).
+    pub water: super::moves::WaterMode,
+    /// The (x, z) a long walk is heading to, for telling why no way was found.
+    pub(super) toward: Option<(i32, i32)>,
+    /// Breath, tracked from the time spent with the head under water.
+    pub breath: crate::swim::Breath,
     /// The last cell seen under the open sky: the way out of a cave.
     pub(super) surface: Option<crate::nav::Cell>,
     /// The cell whose sides were sealed for the rest, and what the last death cost (items).
@@ -88,6 +94,9 @@ impl<B: Body> Run<B> {
             state,
             woods: Woods::default(),
             squeeze: false,
+            water: Default::default(),
+            toward: None,
+            breath: Default::default(),
             protected: Vec::new(),
             within: None,
             wood_hint: None,
@@ -139,7 +148,7 @@ impl<B: Body> Run<B> {
         let inv = self.body.carried();
         let tools = inv.tools.iter().map(|t| t.0.clone()).collect();
         let scaffold = SCAFFOLD.iter().filter_map(|s| inv.items.get(*s)).sum();
-        Gear { tools, scaffold, may_dig: true, rules: self.rules(), checked: Default::default(), signs: Default::default() }
+        Gear { tools, scaffold, may_dig: true, water: self.water, rules: self.rules(), checked: Default::default(), signs: Default::default() }
     }
 
     /// What may not be damaged, and what is the bot's own.

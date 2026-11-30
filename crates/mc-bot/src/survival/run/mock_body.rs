@@ -36,7 +36,40 @@ impl Body for Mock {
             return soft(format!("cannot stand at {to:?}"));
         }
         self.feet = to;
+        self.breathe(if self.get(at(to)) == "water" { 10 } else { 4 });
         Ok(())
+    }
+    fn air(&self) -> Option<i32> {
+        Some(self.air)
+    }
+    fn boat_across(&mut self, x: i32, z: i32) -> Res<Cell> {
+        let planks = self
+            .inv
+            .items
+            .iter()
+            .find(|(k, n)| k.ends_with("_planks") && **n >= 5)
+            .map(|(k, _)| k.clone());
+        let Some(planks) = planks else {
+            return soft("no planks for a boat");
+        };
+        let (fx, fy, fz) = self.feet;
+        let n = (x - fx).abs().max((z - fz).abs()).max(1);
+        let mut last = self.feet;
+        for k in 1..=n {
+            let c = (fx + (x - fx) * k / n, fy, fz + (z - fz) * k / n);
+            if self.get(at(c)) != "water" {
+                break;
+            }
+            last = c;
+        }
+        if last == self.feet {
+            return soft("no water to row on");
+        }
+        self.take(&planks, 5)?;
+        self.rowed += 1;
+        self.feet = last;
+        self.air = 300;
+        Ok(last)
     }
     fn can_reach(&self, p: BlockPos) -> bool {
         let feet = cell_feet(self.feet);
@@ -47,6 +80,7 @@ impl Body for Mock {
     fn swim_up(&mut self) -> Res<()> {
         assert_eq!(self.get(at(self.feet)), "water", "swam in air");
         self.feet.1 += 1;
+        self.breathe(8);
         Ok(())
     }
     fn dig(&mut self, p: BlockPos) -> Res<()> {
@@ -81,6 +115,7 @@ impl Body for Mock {
         }
         self.put(item, under)?;
         self.feet.1 += 1;
+        self.breathe(10);
         Ok(())
     }
     fn place_nearby(&mut self, item: &str) -> Res<BlockPos> {

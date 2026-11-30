@@ -92,6 +92,15 @@ pub trait Body {
     fn day_time(&self) -> Option<i64> {
         None
     }
+    /// Breath left in ticks (300 is full), when the body knows it; `None`: the loop keeps count.
+    fn air(&self) -> Option<i32> {
+        None
+    }
+    /// Make a boat from carried planks, board it and row straight toward (x, z) while there is
+    /// water ahead; returns where the bot is put ashore (or the last water it reached).
+    fn boat_across(&mut self, _x: i32, _z: i32) -> Res<Cell> {
+        soft("this body cannot row a boat")
+    }
     fn health(&self) -> f32 {
         20.0
     }

@@ -115,7 +115,7 @@ impl Hands {
         if !plan.complete {
             return None;
         }
-        let cells = navx::ground_prefix(&grid, start, &plan);
+        let cells = navx::swim_prefix(&grid, start, &plan);
         // only a route the walker can do all the way (the caller checks it arrived)
         (cells.len() == plan.moves.len() + 1).then_some(cells)
     }
@@ -123,6 +123,12 @@ impl Hands {
     /// Walk a route, sprinting along long straight level runs when fed well enough.
     fn walk_route(&mut self, route: &[Cell]) -> Result<()> {
         use crate::navx::sprint_chunks;
+        if route
+            .iter()
+            .any(|&c| self.block_name(BlockPos::new(c.0, c.1, c.2)) == Some("water"))
+        {
+            return self.walk_wet(route);
+        }
         let may_sprint = self.vitals.food > 6;
         for (a, b, sprint) in sprint_chunks(route) {
             self.client.set_sprint(sprint && may_sprint)?;
@@ -148,7 +154,7 @@ impl Hands {
             let route = {
                 let grid = super::navgrid::ChunkGrid { tables: self.client.ver.tables, chunks: &self.client.chunks };
                 let plan = navx::plan(&grid, &navx::Cfg::default(), start, goal);
-                navx::ground_prefix(&grid, start, &plan)
+                navx::swim_prefix(&grid, start, &plan)
             };
             if route.len() < 2 {
                 return Ok(false);
@@ -164,6 +170,10 @@ impl Hands {
 
     /// Fall onto whatever carries the bot if nothing is under its feet.
     pub fn settle(&mut self) -> Result<()> {
+        // water carries the bot: it floats where it is
+        if self.is_water(self.cell()) {
+            return self.alive();
+        }
         let y = rest_height(&|p| self.is_solid(p), self.client.feet);
         if y < self.client.feet.y - 1e-6 {
             self.client.fall_to(y)?;
