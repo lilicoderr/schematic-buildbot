@@ -27,6 +27,7 @@ pub mod obsidian_run;
 pub mod overlay;
 pub mod policy;
 pub mod portal_build;
+pub mod portal_link;
 pub mod refill;
 pub mod report;
 pub mod route;
@@ -34,6 +35,7 @@ pub mod run;
 pub mod run_frame;
 pub mod safety;
 pub mod search;
+pub mod transit;
 pub mod travel;
 pub mod world;
 
@@ -57,5 +59,7 @@ mod tests_review;
 mod tests_safety;
 #[cfg(test)]
 mod tests_search;
+#[cfg(test)]
+mod tests_transit;
 #[cfg(test)]
 mod tests_travel_safety;

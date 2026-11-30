@@ -133,11 +133,15 @@ pub fn return_plan(mem: &PortalMemory, here: Place, origin: Place) -> Option<Ret
     let (_, _, half) = exit_search(dim, BlockPos::new(x, origin.at.y, z))?;
     let leads_home = |p: &Portal| {
         p.place.dim == dim
-            && p.leads_to.is_some_and(|t| {
-                t.dim == origin.dim
-                    && (t.at.x - origin.at.x).abs() <= half
-                    && (t.at.z - origin.at.z).abs() <= half
-            })
+            && match p.leads_to {
+                Some(t) => {
+                    t.dim == origin.dim
+                        && (t.at.x - origin.at.x).abs() <= half
+                        && (t.at.z - origin.at.z).abs() <= half
+                }
+                // never crossed: the server would pick the nearest portal there, maybe the origin
+                None => super::portal_link::linked(mem, p.place).is_some_and(|t| same(t, origin)),
+            }
     };
     let best = mem
         .portals
