@@ -318,6 +318,9 @@ impl Body for Mock {
     fn crop_age(&self, p: BlockPos) -> Option<u8> {
         matches!(self.get(p), "wheat" | "carrots" | "potatoes" | "beetroots").then(|| self.ages.get(&p).copied().unwrap_or(0))
     }
+    fn dimension(&self) -> Option<crate::survival::nether::dimension::Dim> {
+        self.dim
+    }
     fn day_time(&self) -> Option<i64> {
         self.time
     }

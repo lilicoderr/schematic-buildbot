@@ -25,10 +25,12 @@ pub const SB_USE_ITEM: i32 = 57;
 pub const WATCHED: &[i32] = &[
     CB_ADD_ENTITY, CB_ENTITY_EVENT, CB_EXPLODE, CB_MOVE_POS, CB_MOVE_POS_ROT, CB_COMBAT_KILL, CB_REMOVE_ENTITIES,
     CB_SET_ENTITY_DATA, CB_SET_ENTITY_MOTION, CB_TELEPORT_ENTITY,
+    // the only two packets that name the dimension: without them a portal cannot be crossed
+    CB_LOGIN, CB_RESPAWN,
 ];
 
 /// The survival layer's tapped ids and [`WATCHED`] together.
-pub const TAPPED: &[i32] = &[18, 19, 20, 21, 51, 83, 93, 100, 111, 34, 1, 31, 32, 46, 47, 60, 66, 88, 90, 95, 112];
+pub const TAPPED: &[i32] = &[18, 19, 20, 21, 51, 83, 93, 100, 111, 34, 1, 31, 32, 43, 46, 47, 60, 66, 71, 88, 90, 95, 112];
 
 pub fn vec3(b: &mut PacketBuf) -> Option<Vec3> {
     Some(Vec3::new(b.read_f64().ok()?, b.read_f64().ok()?, b.read_f64().ok()?))
@@ -151,6 +153,15 @@ fn use_item(hand: i32, sequence: i32, yaw: f32, pitch: f32) -> PacketBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_combat_join_learns_its_dimension() {
+        // the live survival bot joined without these, so `dimension()` was `None` for the whole run
+        for id in [CB_LOGIN, CB_RESPAWN] {
+            assert!(TAPPED.contains(&id) && WATCHED.contains(&id), "packet {id}");
+        }
+        assert_eq!(CB_RESPAWN, crate::survival::nether::dimension::CB_RESPAWN);
+    }
 
     #[test]
     fn every_needed_packet_is_tapped() {
