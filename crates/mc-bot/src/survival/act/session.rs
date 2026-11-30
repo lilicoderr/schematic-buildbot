@@ -25,6 +25,8 @@ pub struct Hands {
     pub eyes: crate::survival::stronghold::eyes::Eyes,
     /// Animals and other creatures in sight (see `animals`).
     pub animals: super::animals::Animals,
+    /// The boat being rowed (see `boat_live`).
+    pub boats: super::boat_live::Boats,
     pub vitals: Vitals,
     /// The container the server just opened: (window id, menu type).
     pub(super) opened: Option<(i32, i32)>,
@@ -80,7 +82,7 @@ impl Hands {
 
     pub fn new(client: PlayClient) -> Self {
         let vitals = Vitals { health: 20.0, food: 20, saturation: 5.0 };
-        Hands { client, inv: Inventory::default(), drops: Drops::default(), eyes: Default::default(), animals: Default::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None, raining: false }
+        Hands { client, inv: Inventory::default(), drops: Drops::default(), eyes: Default::default(), animals: Default::default(), boats: Default::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None, raining: false }
     }
 
     /// Apply the tapped packets to the survival state.
@@ -124,6 +126,8 @@ impl Hands {
             other => {
                 self.animals.apply(other, &mut b.clone());
                 self.eyes.apply(other, &mut b.clone());
+                let me = self.client.entity_id;
+                self.boats.apply(other, &mut b.clone(), me);
                 self.drops.apply(other, b)
             }
         };

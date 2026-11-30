@@ -100,6 +100,7 @@ impl Body for Fighter {
     fn food(&self) -> i32 { Body::food(&self.hands) }
     fn step(&mut self, to: Cell) -> Res<()> { self.hands.step(to) }
     fn swim_up(&mut self) -> Res<()> { self.hands.swim_up() }
+    fn boat_across(&mut self, x: i32, z: i32) -> Res<Cell> { self.hands.boat_across(x, z) }
     fn dig(&mut self, p: BlockPos) -> Res<()> { Body::dig(&mut self.hands, p) }
     fn can_reach(&self, p: BlockPos) -> bool { self.hands.can_reach(p) }
     fn bridge(&mut self, item: &str, floor: BlockPos) -> Res<()> { self.hands.bridge(item, floor) }

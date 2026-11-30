@@ -28,7 +28,7 @@ pub const WATCHED: &[i32] = &[
 ];
 
 /// The survival layer's tapped ids and [`WATCHED`] together.
-pub const TAPPED: &[i32] = &[18, 19, 20, 21, 51, 83, 93, 100, 111, 34, 1, 31, 32, 46, 47, 60, 66, 88, 90, 112];
+pub const TAPPED: &[i32] = &[18, 19, 20, 21, 51, 83, 93, 100, 111, 34, 1, 31, 32, 46, 47, 60, 66, 88, 90, 95, 112];
 
 pub fn vec3(b: &mut PacketBuf) -> Option<Vec3> {
     Some(Vec3::new(b.read_f64().ok()?, b.read_f64().ok()?, b.read_f64().ok()?))

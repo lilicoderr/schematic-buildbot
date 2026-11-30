@@ -63,6 +63,10 @@ impl Body for Hands {
         let r = self.step_to(to);
         sorted(self, r)
     }
+    fn boat_across(&mut self, x: i32, z: i32) -> Res<Cell> {
+        let r = self.row_across(x, z);
+        sorted(self, r).map(|()| self.cell())
+    }
     fn swim_up(&mut self) -> Res<()> {
         let r = self.swim_step();
         sorted(self, r)
