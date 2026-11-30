@@ -177,6 +177,9 @@ def setup3a(r, p, c):
         raise RuntimeError("no fortress located")
     fx, fz = loc
     r.cmd(f"execute in minecraft:the_nether run forceload add {fx-32} {fz-32} {fx+48} {fz+64}")
+    # blazes pile up between runs (the spawner keeps filling a forceloaded fortress): start each run from a fresh camp
+    r.cmd("execute in minecraft:the_nether run kill @e[type=minecraft:blaze]")
+    r.cmd("execute in minecraft:the_nether run kill @e[type=minecraft:small_fireball]")
     # the bot's earlier covers (cobblestone; the fortress has none) would block the next run's stand
     for y0 in range(36, 92, 8):
         r.cmd(f"execute in minecraft:the_nether run fill {fx-10} {y0} {fz-10} {fx+40} {y0+7} {fz+60} minecraft:air replace minecraft:cobblestone")
