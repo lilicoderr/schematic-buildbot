@@ -62,6 +62,9 @@ impl Tracker {
         if let Some(m) = self.mobs.get_mut(&id) {
             let old = m.pos;
             m.pos = to(old);
+            if m.pos.dist(old) > 20.0 && std::env::var_os("SURVIVAL_DIAG").is_some() {
+                eprintln!("diag jump {:?} #{id} {old:?} -> {:?}", m.kind(), m.pos);
+            }
             // mobs report every few ticks: spread the step over them for a blocks per tick estimate
             let step = Vec3::new((m.pos.x - old.x) / 3.0, (m.pos.y - old.y) / 3.0, (m.pos.z - old.z) / 3.0);
             m.vel = Vec3::new(m.vel.x * 0.5 + step.x * 0.5, m.vel.y * 0.5 + step.y * 0.5, m.vel.z * 0.5 + step.z * 0.5);
@@ -76,7 +79,15 @@ impl Tracker {
     pub fn on_packet(&mut self, own: i32, id: i32, b: &mut PacketBuf) -> Option<()> {
         match id {
             wire::CB_ADD_ENTITY => {
-                let (eid, type_id, pos) = wire::add_entity(b)?;
+                let Some((eid, type_id, pos)) = wire::add_entity(b) else {
+                    if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                        eprintln!("diag add_entity parse failed");
+                    }
+                    return None;
+                };
+                if (type_id == 8 || pos.dist(Vec3::new(331.0, 56.0, 30.0)) < 20.0) && std::env::var_os("SURVIVAL_DIAG").is_some() {
+                    eprintln!("diag add type {type_id} {eid} at {pos:?}");
+                }
                 // a reused id (a proxy switching servers, say) must never inherit what the old
                 // entity was: a player must not become a target through a stale mob
                 self.mobs.remove(&eid);
@@ -113,6 +124,9 @@ impl Tracker {
             }
             wire::CB_REMOVE_ENTITIES => {
                 for eid in wire::id_list(b)? {
+                    if self.mobs.get(&eid).is_some_and(|m| m.kind() == super::mobs::MobKind::Other(8)) && std::env::var_os("SURVIVAL_DIAG").is_some() {
+                        eprintln!("diag remove blaze {eid}");
+                    }
                     self.end.remove(eid);
                     self.mobs.remove(&eid);
                     self.others.remove(&eid);

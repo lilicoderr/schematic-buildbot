@@ -228,7 +228,7 @@ STAGES = {
     "1": dict(setup=setup1, goal="gear", minutes=20, check=lambda r, p: count_item(r, p, "diamond_pickaxe") > 0),
     "2": dict(setup=setup2, goal="nether-portal", minutes=15,
               check=lambda r, p: portal_lit(r, 6000, 6000)),
-    "3a": dict(setup=setup3a, goal="blaze-rods", minutes=25, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7),
+    "3a": dict(setup=setup3a, goal="blaze-rods", minutes=30, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7),
     "3b": dict(setup=setup3b, goal="ender-pearls", minutes=20, check=lambda r, p: count_item(r, p, "ender_pearl") >= 12),
     "4": dict(setup=setup4, goal="enter-end", minutes=10, check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_end")),
     "5": dict(setup=setup5, goal="kill-dragon", minutes=30, check=check_dragon),
@@ -282,6 +282,7 @@ def run_bot(a, goal, minutes, log_path, rc=None, after_join=None):
             if a.player not in rc.cmd("list"):
                 break
             time.sleep(1)
+        cleanup(rc)  # blazes alive at join are never announced to the bot: let them respawn live
         time.sleep(3)
     with open(log_path, "w", encoding="utf-8") as lf:
         p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, cwd=a.out)

@@ -221,6 +221,8 @@ pub struct BlazeSeen {
     pub distance: f64,
     pub sees_me: bool,
     pub volley: bool,
+    /// Where it hovers (block x and z).
+    pub at: (i32, i32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -95,7 +95,7 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
         let views: Vec<BlazeView> = blazes.iter().map(|(b, _)| BlazeView { distance: b.x.hypot(b.z), sees_me: b.sees(), volley: b.volley() && b.sees() }).collect();
         since_volley = if views.iter().any(|v| v.volley) { 0 } else { since_volley + 1 };
         let soon = views.iter().any(|v| v.sees_me) && f64::from(since_volley) / 20.0 >= VOLLEY_GAP_SECS;
-        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, arrows, swing_ready: swing >= CHARGE, volley_soon: soon, blazes: views };
+        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, arrows, swing_ready: swing >= CHARGE, volley_soon: soon, idle: false, blazes: views };
         let mut act = decide(&c);
         if act == Act::Recover && !recovering {
             (recovering, recoveries) = (true, recoveries + 1);

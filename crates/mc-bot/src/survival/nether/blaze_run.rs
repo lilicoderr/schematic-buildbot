@@ -2,7 +2,7 @@
 //! `blaze::decide` every tick through the body until enough rods are carried. Generic over
 //! [`Body`]; a body that cannot fight a camp (`camp_move`) ends the run `Stuck`. **Not live-tested.**
 
-use super::blaze::{choose_spot, cover_cells, decide, Act, BlazeView, Camp, Spot, RESUME_HEALTH, VOLLEY_GAP_SECS};
+use super::blaze::{choose_spot, cover_cells, decide, Act, BlazeView, Camp, Spot, IDLE_SECS, RESUME_HEALTH, VOLLEY_GAP_SECS};
 use std::time::Instant;
 use super::fortress::{fortress_in_sight, pick_axis, sweep, Target};
 use super::world::View;
@@ -10,12 +10,19 @@ use crate::survival::run::body::CampMove;
 use crate::survival::run::{Body, Outcome, Run};
 use crate::world::BlockPos;
 
+/// The blazes close enough to matter (others stay tracked from far fortress corners).
+fn near_blazes<B: Body>(body: &B) -> Vec<crate::survival::run::body::BlazeSeen> {
+    body.blazes().into_iter().filter(|b| b.distance < 40.0).collect()
+}
+
 fn views_volley(seen: &[crate::survival::run::body::BlazeSeen]) -> bool {
     seen.iter().any(|b| b.volley)
 }
 
 /// Camp ticks before the run gives up.
-const MAX_TICKS: u32 = 6000;
+const MAX_TICKS: u32 = 100_000;
+/// The camp's own clock: ticks pass as fast as the bot acts, not as fast as the game.
+const CAMP_TIME: std::time::Duration = std::time::Duration::from_secs(22 * 60);
 const SWEEP_POINTS: usize = 8;
 const SWEEP_STEP: i32 = 200;
 const SCAN: i32 = 96;
@@ -84,6 +91,8 @@ fn gate(spot: Spot) -> [BlockPos; 2] {
 
 /// Close the open side, eat and rest until `RESUME_HEALTH`, open it again.
 fn recover<B: Body>(run: &mut Run<B>, spot: Spot, item: &str) -> Result<(), String> {
+    // back into the stand first: a sealed gate is no use to a bot standing outside it
+    let _ = run.travel_to(spot.feet.x, spot.feet.z, 0);
     let cells = gate(spot);
     for c in cells {
         let _ = run.body.place_at(item, c);
@@ -107,21 +116,38 @@ fn recover<B: Body>(run: &mut Run<B>, spot: Spot, item: &str) -> Result<(), Stri
 fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
     let mut swing = CHARGE;
     let mut last_volley = Instant::now();
-    for _ in 0..MAX_TICKS {
+    let (mut last_event, mut last_health, mut last_act) = (Instant::now(), run.body.health(), String::new());
+    let started = Instant::now();
+    for tick in 0..MAX_TICKS {
+        if started.elapsed() > CAMP_TIME {
+            break;
+        }
         let rods = run.body.count("blaze_rod");
         if rods >= n {
             return Outcome::Done;
         }
-        let seen = run.body.blazes();
+        let seen = near_blazes(&run.body);
         let views = seen.iter().map(|b| BlazeView { distance: b.distance, sees_me: b.sees_me, volley: b.volley }).collect();
         let arrows = if run.body.has_bow() { run.body.count("arrow") as i32 } else { 0 };
         if views_volley(&seen) {
             last_volley = Instant::now();
+            last_event = last_volley;
         }
-        let soon = seen.iter().any(|b| b.sees_me) && last_volley.elapsed().as_secs_f64() >= VOLLEY_GAP_SECS;
-        let c = Camp { volley_soon: soon, health: run.body.health(), rods, in_fire: run.body.on_fire(), shield: run.body.has_shield(), has_food: true, arrows, swing_ready: swing >= CHARGE, blazes: views };
+        if run.body.health() < last_health {
+            last_event = Instant::now();
+        }
+        last_health = run.body.health();
+        let soon = !seen.is_empty() && last_volley.elapsed().as_secs_f64() >= VOLLEY_GAP_SECS;
+        let c = Camp { volley_soon: soon, idle: last_event.elapsed().as_secs_f64() >= IDLE_SECS, health: run.body.health(), rods, in_fire: run.body.on_fire(), shield: run.body.has_shield(), has_food: true, arrows, swing_ready: swing >= CHARGE, blazes: views };
         let before = seen.len();
-        let moved = match decide(&c) {
+        let act = decide(&c);
+        let name = format!("{:?}", std::mem::discriminant(&act));
+        if tick % 60 == 0 || name != last_act {
+            last_act = name;
+            let near: Vec<String> = seen.iter().map(|b| format!("{:.0}{}", b.distance, if b.sees_me { "s" } else { "" })).collect();
+            run.say(format!("blaze camp: hp {:.0} rods {rods} blazes {near:?} {act:?}", c.health));
+        }
+        let moved = match act {
             Act::Recover => match recover(run, spot, item) {
                 Ok(()) => {
                     last_volley = Instant::now();
@@ -137,6 +163,12 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
                 run.body.camp_move(CampMove::Strike(seen[i].id))
             }
             Act::Shoot(i) => run.body.camp_move(CampMove::Shoot(seen[i].id)),
+            Act::Advance(i) => {
+                let (x, z) = seen[i].at;
+                let _ = run.travel_to(x, z, 2);
+                last_event = Instant::now();
+                Ok(())
+            }
             Act::Eat => {
                 // health regrows from a full stomach too: a refused meal only means rest
                 if run.body.eat().is_err() {
@@ -151,7 +183,8 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
             return Outcome::Stuck(format!("blaze camp: {e}"));
         }
         swing += 1;
-        if run.body.blazes().len() < before {
+        if near_blazes(&run.body).len() < before {
+            last_event = Instant::now();
             // a kill: the rod (50%) lies where the blaze died
             let _ = run.body.collect(&["blaze_rod"], 8.0);
         }
@@ -165,6 +198,7 @@ pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32, targets: &[Target]) -> Outc
         return Outcome::Done;
     }
     let Some(spawner) = locate(run, targets) else { return Outcome::Stuck("no fortress spawner found".into()) };
+    run.say(format!("blaze camp: spawner at {spawner:?}"));
     let Some(spot) = choose_spot(&Seen(&run.body), spawner) else { return Outcome::Stuck("no safe place to stand near the spawner".into()) };
     if let Err(e) = run.travel_to(spot.feet.x, spot.feet.z, 4) {
         return Outcome::Stuck(format!("cannot reach the stand: {e}"));
@@ -179,6 +213,20 @@ pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32, targets: &[Target]) -> Outc
             return Outcome::Stuck(format!("cannot reach the stand level: {e}"));
         }
     }
+    // the cover is built around where the bot really stands, not around the chosen cell
+    let spot = {
+        let f = run.body.feet();
+        let here = BlockPos::new(f.0, f.1, f.2);
+        if here != spot.feet && super::world::open(&Seen(&run.body), here) {
+            let (dx, dz) = (spawner.x - here.x, spawner.z - here.z);
+            let open = if dx.abs() >= dz.abs() { (dx.signum(), 0) } else { (0, dz.signum()) };
+            Spot { feet: here, open }
+        } else {
+            spot
+        }
+    };
+    run.say(format!("blaze camp: stand {:?} open {:?}, at {:?}", spot.feet, spot.open, run.body.feet()));
+    let _ = run.body.wear_best();
     let item = if run.body.count("netherrack") > 0 { "netherrack" } else { "cobblestone" };
     for cell in cover_cells(&Seen(&run.body), spot) {
         if run.body.count(item) == 0 {
@@ -187,6 +235,7 @@ pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32, targets: &[Target]) -> Outc
         // a cell out of reach or already filled is left; the camp still has the shield
         let _ = run.body.place_at(item, cell);
     }
+    run.say("blaze camp: cover done");
     camp(run, n, spot, item)
 }
 
