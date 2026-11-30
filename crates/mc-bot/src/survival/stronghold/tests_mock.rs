@@ -26,6 +26,10 @@ struct Fake {
     opened: Vec<BlockPos>,
     time: i64,
     sheltered: u32,
+    /// Passes of game time until the world below the bot has loaded.
+    blind: u32,
+    /// Travel that never moves (blocked in the last blocks).
+    rooted: bool,
 }
 
 fn flat(p: BlockPos) -> &'static str {
@@ -34,7 +38,7 @@ fn flat(p: BlockPos) -> &'static str {
 
 impl Fake {
     fn new(base: fn(BlockPos) -> &'static str, at: Cell) -> Self {
-        Fake { base, edits: HashMap::new(), window: None, at, inv: HashMap::new(), frames: HashMap::new(), dug: vec![], flights: vec![], thrown: 0, opened: vec![], time: 1000, sheltered: 0 }
+        Fake { base, edits: HashMap::new(), window: None, at, inv: HashMap::new(), frames: HashMap::new(), dug: vec![], flights: vec![], thrown: 0, opened: vec![], time: 1000, sheltered: 0, blind: 0, rooted: false }
     }
     fn set(&mut self, x: i32, y: i32, z: i32, name: &'static str) {
         self.edits.insert(BlockPos::new(x, y, z), name);
@@ -43,6 +47,9 @@ impl Fake {
 
 impl View for Fake {
     fn block(&self, p: BlockPos) -> Option<&'static str> {
+        if self.blind > 0 {
+            return None;
+        }
         if self.window.is_some_and(|w| (p.x - self.at.0).abs() > w || (p.z - self.at.2).abs() > w) {
             return None;
         }
@@ -147,10 +154,13 @@ impl StrongBody for Fake {
         Some(self.time)
     }
     fn pass(&mut self, _: u32) -> Result<()> {
+        self.blind = self.blind.saturating_sub(1);
         Ok(())
     }
     fn travel(&mut self, goal: Cell, _: i32) -> Result<()> {
-        self.at = goal;
+        if !self.rooted {
+            self.at = goal;
+        }
         Ok(())
     }
 }
@@ -370,4 +380,22 @@ fn the_seed_snaps_the_estimate() {
         Throw { from, dir: (dx / l, dz / l) }
     };
     assert_eq!(locate(&[line((0.0, 0.0)), line((300.0, 50.0))], &cfg), Some((1500.0, -2200.0)));
+}
+
+#[test]
+fn ground_still_loading_is_waited_for_not_given_up_on() {
+    // the live run joined high in the air: the chunks below arrived a moment after the first leg
+    let mut f = Fake::new(flat, (0, 200, 0));
+    f.blind = 3;
+    walk_toward(&mut f, (100.0, 0.0), 2).unwrap();
+    assert!(f.at.0 >= 98);
+}
+
+#[test]
+fn a_walk_that_cannot_close_the_last_blocks_still_arrives() {
+    // live: stopped 2.6 blocks from the throw spot (within 2) and failed the whole search
+    let mut f = Fake::new(flat, (0, 64, 0));
+    f.rooted = true;
+    walk_toward(&mut f, (2.3, 1.3), 2).unwrap();
+    assert!(walk_toward(&mut f, (30.0, 0.0), 2).is_err());
 }

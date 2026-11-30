@@ -137,6 +137,10 @@ pub fn ground_at(v: &dyn View, x: i32, z: i32, from_y: i32) -> Option<Cell> {
     None
 }
 
+const LOAD_WAITS: u32 = 10;
+/// A walk that cannot move closer is done when it is this near (blocks) the wanted distance.
+const CLOSE_ENOUGH: f64 = 3.0;
+
 /// Walk to within `within` blocks of `goal` in legs of about 48 blocks, waiting for daylight
 /// while far away; shorter legs when the ground there is not loaded yet.
 pub fn walk_toward(body: &mut dyn StrongBody, goal: (f64, f64), within: i32) -> Result<()> {
@@ -154,17 +158,29 @@ pub fn walk_toward(body: &mut dyn StrongBody, goal: (f64, f64), within: i32) -> 
             }
         }
         let mut target = None;
-        for leg in [LEG_BLOCKS, 32.0, 16.0, 8.0] {
-            let step = leg.min(dist - f64::from(within)).max(1.0);
-            let (x, z) = (here.0 + (dx / dist * step).round() as i32, here.2 + (dz / dist * step).round() as i32);
-            if let Some(c) = ground_at(&*body, x, z, here.1) {
-                target = Some(c);
+        // chunks still arriving (just joined, or fell a long way): give them a few seconds
+        for wait in 0..=LOAD_WAITS {
+            if wait > 0 {
+                body.pass(20)?;
+            }
+            for leg in [LEG_BLOCKS, 32.0, 16.0, 8.0] {
+                let step = leg.min(dist - f64::from(within)).max(1.0);
+                let (x, z) = (here.0 + (dx / dist * step).round() as i32, here.2 + (dz / dist * step).round() as i32);
+                if let Some(c) = ground_at(&*body, x, z, body.cell().1) {
+                    target = Some(c);
+                    break;
+                }
+            }
+            if target.is_some() {
                 break;
             }
         }
         let Some(c) = target else { return fail("the ground ahead is not loaded") };
         body.travel(c, 1)?;
         if body.cell() == here {
+            if dist <= f64::from(within) + CLOSE_ENOUGH {
+                return Ok(()); // the last block or two are not worth failing a long walk over
+            }
             return fail(format!("stuck at {here:?} on the way to {goal:?}"));
         }
     }
