@@ -106,6 +106,7 @@ pub(super) fn drop_of(block: &str) -> Option<&str> {
         "iron_ore" => Some("raw_iron"),
         "coal_ore" => Some("coal"),
         "gravel" => Some("flint"),
+        "diamond_ore" => Some("diamond"),
         b if b.ends_with("_leaves") => None,
         b => Some(b),
     }

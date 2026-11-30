@@ -1,6 +1,7 @@
 //! The hands of the end-to-end body near lava and portals (the Nether runners' view of it), and
 //! the portal trips between dimensions.
 
+use super::dragon_e2e::{PERIOD, RUIN};
 use super::dragon_e2e_body::E2e;
 use crate::nav::{cell_feet, Cell};
 use crate::survival::act::error::{fail, Result};
@@ -41,11 +42,17 @@ impl E2e {
     fn features(&self) -> Vec<BlockPos> {
         let mut v: Vec<BlockPos> = self.m.changed.keys().copied().collect();
         if self.dim == Dim::Overworld {
-            for (x, z) in (30..34).flat_map(|x| (30..34).map(move |z| (x, z))) {
-                v.extend([62, 63].map(|y| BlockPos::new(x, y, z)));
-            }
-            for (x, z) in (20..23).flat_map(|x| (-10..-7).map(move |z| (x, z))) {
-                v.extend([62, 63].map(|y| BlockPos::new(x, y, z)));
+            let (cx, cz) = (self.m.feet.0.div_euclid(PERIOD), self.m.feet.2.div_euclid(PERIOD));
+            for (ox, oz) in (cx - 1..=cx + 1).flat_map(|a| (cz - 1..=cz + 1).map(move |b| (a * PERIOD, b * PERIOD))) {
+                for (x, y) in (RUIN.0..RUIN.0 + 4).flat_map(|x| (63..=65).map(move |y| (x, y))) {
+                    v.push(BlockPos::new(ox + x, y, oz + RUIN.1));
+                }
+                for (x, z) in (30..34).flat_map(|x| (30..34).map(move |z| (x, z))) {
+                    v.push(BlockPos::new(ox + x, 63, oz + z));
+                }
+                for (x, z) in (20..23).flat_map(|x| (86..89).map(move |z| (x, z))) {
+                    v.extend([62, 63].map(|y| BlockPos::new(ox + x, y, oz + z)));
+                }
             }
         }
         v
@@ -238,7 +245,7 @@ impl NetherBody for E2e {
     }
     fn find(&self, names: &[&str], limit: usize) -> Vec<BlockPos> {
         let me = self.me();
-        let mut found: Vec<BlockPos> = self.features().into_iter().filter(|&p| names.contains(&self.raw(p))).collect();
+        let mut found: Vec<BlockPos> = self.features().into_iter().filter(|&p| names.contains(&self.raw(p)) && (p.x - self.m.feet.0).abs() <= 64 && (p.z - self.m.feet.2).abs() <= 64).collect();
         found.sort_by(|a, b| me.dist(a.center()).total_cmp(&me.dist(b.center())));
         found.dedup();
         found.truncate(limit);

@@ -40,6 +40,7 @@ impl Mock {
                 "raw_iron" => "raw_iron",
                 "coal" => "coal",
                 "flint" => "flint",
+                "diamond" => "diamond",
                 _ => key.unwrap_or("dirt"),
             };
             self.drops.push((p, item));

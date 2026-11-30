@@ -11,7 +11,7 @@ use super::portal_build::find_site;
 use super::refill::{refill, Fluid, SourceBook};
 use super::run;
 use super::run_frame::{cast_frame, find_cast_site, light_cast_frame};
-use super::travel::no_guard;
+use super::travel::{no_guard, travel};
 use super::world::View;
 use crate::survival::act::error::{fail, Result};
 use crate::survival::run::{Body, Outcome, Run};
@@ -82,17 +82,40 @@ fn verify(v: &dyn View, f: &Frame) -> Result<()> {
     if lit_state(v, f) == Lit::Lit { Ok(()) } else { fail("the interior did not turn into portal blocks") }
 }
 
+/// Mine `targets` until ten obsidian are carried. A block that cannot be reached for now (a
+/// buried row of a ruined portal has no free face until the row above is gone) is left for a
+/// second look; the stage fails only when nothing at all could be mined.
 fn mine_all(body: &mut dyn NetherBody, targets: &[BlockPos]) -> Result<()> {
-    for &t in targets {
-        if body.count("obsidian") >= 10 {
+    // top first: a block whose floor was mined away is no longer safe to mine (its drop falls)
+    let mut left: Vec<BlockPos> = targets.to_vec();
+    left.sort_by_key(|p| std::cmp::Reverse(p.y));
+    let mut last_err = None;
+    for _ in 0..3 {
+        let mut skipped = Vec::new();
+        for &t in &left {
+            if body.count("obsidian") >= 10 {
+                return Ok(());
+            }
+            if !mine_safe(&*body, t) {
+                continue;
+            }
+            match run::mine(body, t) {
+                Ok(()) => run::pick_up(body, "obsidian")?,
+                Err(e) => {
+                    last_err = Some(e);
+                    skipped.push(t);
+                }
+            }
+        }
+        if skipped.is_empty() || skipped.len() == left.len() {
             break;
         }
-        if mine_safe(&*body, t) {
-            run::mine(body, t)?;
-            run::pick_up(body, "obsidian")?;
-        }
+        left = skipped;
     }
-    Ok(())
+    match last_err {
+        Some(e) if body.count("obsidian") < 10 => Err(e),
+        _ => Ok(()),
+    }
 }
 
 fn pour_and_mine(body: &mut dyn NetherBody) -> Result<()> {
@@ -105,7 +128,8 @@ fn pour_and_mine(body: &mut dyn NetherBody) -> Result<()> {
     let mut made = Vec::new();
     for pour in &pours {
         refill(body, &mut book, Fluid::Water, &mut no_guard)?;
-        run::go_to(body, pour.stand)?;
+        // the pool can be farther than a single route searches (`route::RADIUS`): go in legs
+        travel(body, pour.stand, &mut no_guard)?;
         body.use_bucket("water_bucket", pour.aim)?;
         // the water bucket is now empty and the source must be obsidian, never cobblestone
         if !body.wait_block(pour.source, &|n| n == "obsidian", 40)? {

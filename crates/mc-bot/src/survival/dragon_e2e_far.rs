@@ -105,7 +105,7 @@ impl StrongBody for E2e {
     }
     fn collect_eyes(&mut self) -> Result<i32> {
         // one in five breaks
-        if self.strong.throws % 5 != 0 {
+        if !self.strong.throws.is_multiple_of(5) {
             self.give(EYE, 1);
             return Ok(1);
         }

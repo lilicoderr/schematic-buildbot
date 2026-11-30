@@ -17,6 +17,10 @@ fn tree(p: BlockPos) -> Option<&'static str> {
     (dx.abs() <= 1 && dz.abs() <= 1 && (68..70).contains(&p.y)).then_some("oak_leaves")
 }
 
+/// Pools, ponds and ruins repeat every this many blocks (a real world has them everywhere).
+pub const PERIOD: i32 = 96;
+pub const RUIN: (i32, i32) = (50, 66);
+
 /// Where the stronghold is (the seed gives this spot to the bot; its eyes dive over it).
 pub const STRONGHOLD: (i32, i32) = (1500, 800);
 /// The portal room: a 5 by 5 ring of frames around a 3 by 3 pit, centred here, at floor level.
@@ -47,7 +51,7 @@ fn stronghold(p: BlockPos) -> Option<&'static str> {
 /// around (70, 40), a warped forest with a hillside to its west.
 pub fn nether_world(p: BlockPos) -> &'static str {
     let (x, y, z) = (p.x, p.y, p.z);
-    if y >= 100 || y < 0 {
+    if !(0..100).contains(&y) {
         return "bedrock";
     }
     let fort = (55..=85).contains(&x) && (25..=55).contains(&z);
@@ -92,13 +96,18 @@ pub fn overworld(p: BlockPos) -> &'static str {
         return t;
     }
     let (x, y, z) = (p.x, p.y, p.z);
+    // a ruined portal: a wall of obsidian, 4 wide and 3 high, far from the lava
+    let (px, pz) = (x.rem_euclid(PERIOD), z.rem_euclid(PERIOD));
+    if (RUIN.0..RUIN.0 + 4).contains(&px) && pz == RUIN.1 && (63..=65).contains(&y) {
+        return "obsidian";
+    }
     if let Some(b) = stronghold(p) {
         return b;
     }
-    if (20..23).contains(&x) && (-10..-7).contains(&z) && (62..=63).contains(&y) {
+    if (20..23).contains(&px) && (86..89).contains(&pz) && (62..=63).contains(&y) {
         return "water";
     }
-    if (30..34).contains(&x) && (30..34).contains(&z) && (62..=63).contains(&y) {
+    if (30..34).contains(&px) && (30..34).contains(&pz) && y == 63 {
         return "lava";
     }
     if x.rem_euclid(9) == 4 && z.rem_euclid(9) == 4 && y == 63 {
@@ -112,7 +121,7 @@ pub fn overworld(p: BlockPos) -> &'static str {
         if x.rem_euclid(6) == 1 && z.rem_euclid(6) == 1 {
             return "coal_ore";
         }
-        if x.rem_euclid(11) == 5 && z.rem_euclid(11) == 5 {
+        if x.rem_euclid(5) == 2 && z.rem_euclid(5) == 2 {
             return "diamond_ore";
         }
     }
@@ -128,10 +137,11 @@ pub fn overworld(p: BlockPos) -> &'static str {
 pub fn overworld_mock() -> Mock {
     let mut m = Mock::new(overworld);
     m.meals = 20;
-    let herd = [("cow", 4, 4), ("cow", -6, 8), ("cow", 7, 12), ("cow", -9, 3), ("cow", 12, -8), ("cow", -3, 14), ("pig", 8, -6), ("pig", -10, -4), ("pig", 5, 8),
-        ("sheep", -4, -9), ("sheep", 3, -7), ("chicken", 2, 10), ("chicken", -2, 11), ("chicken", 6, 6)];
-    for (i, (s, x, z)) in herd.iter().enumerate() {
-        m.animals.push(MockAnimal::new(i as i32 + 1, s, (*x, 64, *z)));
+    // a big herd on the meadow: 120 animals scattered over 100 by 100 blocks
+    let kinds = ["cow", "cow", "cow", "pig", "sheep", "chicken"];
+    for i in 0..120i32 {
+        let (x, z) = ((i * 37 + 11) % 100 - 50, (i * 53 + 7) % 100 - 50);
+        m.animals.push(MockAnimal::new(i + 1, kinds[i as usize % kinds.len()], (x, 64, z)));
     }
     m
 }
@@ -159,17 +169,44 @@ fn speedrun_kit_cannot_hunt_endermen_without_armor() {
     assert_eq!(Body::count(&run.body, "blaze_rod"), 7);
 }
 
+/// What every full run must leave behind, stage by stage.
+fn assert_full_run(run: &Run<super::dragon_e2e_body::E2e>, out: &Outcome) {
+    let b = &run.body;
+    assert_eq!(*out, Outcome::Done, "no stage may stop, hang or say NotImplemented");
+    // stage 2: the portal was lit at a place the bot remembers
+    let p = b.saved[&Dim::Overworld].changed.iter().filter(|e| *e.1 == "nether_portal").map(|e| *e.0).min_by_key(|p| (p.y, p.x, p.z)).expect("a lit portal");
+    let ow_portal = (p.x, p.y, p.z);
+    // dimension switches: Overworld -> Nether -> Overworld -> End, nothing else
+    let dims: Vec<(Dim, Dim)> = b.trips.iter().map(|t| (t.0, t.1)).collect();
+    assert_eq!(dims, vec![(Dim::Overworld, Dim::Nether), (Dim::Nether, Dim::Overworld), (Dim::Overworld, Dim::End)]);
+    // coordinates: the Nether side is at x/8, z/8 of the portal (searched 16 around), and the way
+    // back lands at the same Overworld portal
+    let nether = b.trips[0].2;
+    assert!((nether.0 - ow_portal.0.div_euclid(8)).abs() <= 16 && (nether.2 - ow_portal.2.div_euclid(8)).abs() <= 16, "{nether:?} vs {ow_portal:?}");
+    let back = b.trips[1].2;
+    assert!((back.0 - ow_portal.0).abs() <= 8 && (back.2 - ow_portal.2).abs() <= 8, "{back:?} vs {ow_portal:?}");
+    // stage 3: rods and pearls were fetched in the Nether and spent on eyes
+    assert!(b.kills >= 12, "pearls from endermen: {}", b.kills);
+    assert!(b.spawned >= 1, "the spawner was camped");
+    // stage 4: twelve eyes sit in the frames and the portal is open in the Overworld
+    assert_eq!(b.strong.frames.values().filter(|e| **e).count(), 12);
+    let portal = b.saved[&Dim::Overworld].changed.values().filter(|n| **n == "end_portal").count();
+    assert_eq!(portal, 9);
+    // stages 5-6: in the End, the dragon dead
+    assert_eq!(b.dim, Dim::End);
+    assert!(b.sim.dragon_dead, "the dragon lives");
+}
+
 #[test]
 fn speedrun_from_nothing() {
     let _bound = crate::watchdog::watchdog(80);
     let mut run = new_run();
+    // the speedrun kit has no armor, which the pearl hunt refuses (see the test above): worn here
     run.body.m.armor = 13;
     let out = survive_until(&mut run, &Goal::Speedrun);
-    eprintln!("outcome: {out:?}
-trips: {:?}
-feet {:?} dug {} throws {} frames {}
-inv: {:?}", run.body.trips, run.body.m.feet, run.body.strong.dug, run.body.strong.throws, run.body.strong.frames.len(), run.body.m.inv);
-    assert_eq!(out, Outcome::Done);
+    assert_full_run(&run, &out);
+    // the kit of the speedrun: no diamonds
+    assert!(!run.body.m.inv.tools.iter().any(|t| t.0.starts_with("diamond")));
 }
 
 #[test]
@@ -177,6 +214,40 @@ fn kill_dragon_from_nothing() {
     let _bound = crate::watchdog::watchdog(80);
     let mut run = new_run();
     let out = survive_until(&mut run, &Goal::KillDragon);
-    eprintln!("outcome: {out:?}\ntrips: {:?}\nfeet {:?} dug {} throws {} frames {}\ninv: {:?}", run.body.trips, run.body.m.feet, run.body.strong.dug, run.body.strong.throws, run.body.strong.frames.len(), run.body.m.inv);
-    assert_eq!(out, Outcome::Done);
+    assert_full_run(&run, &out);
+    // the diamond kit was made first, and the portal kit (buckets, flint and steel) on top of it
+    for item in ["diamond_helmet", "diamond_sword", "flint_and_steel"] {
+        assert!(Body::count(&run.body, item) >= 1, "{item}");
+    }
+    assert!(run.body.m.inv.tools.iter().any(|t| t.0 == "diamond_pickaxe"));
+}
+
+/// The per-stage live tests start a stage in its dimension and do not want the chain: a body that
+/// does not know its dimension (the live one today) must still run the End fight directly.
+#[test]
+fn a_body_without_a_dimension_runs_only_the_hook_it_is_asked() {
+    use crate::survival::dragon;
+    let mut run = Run::new(overworld_mock(), State::default());
+    assert!(matches!(dragon::run_stage(&mut run, &Goal::KillDragon), Outcome::NotImplemented(_)));
+}
+
+/// A ruined portal's bottom row lies at floor level, with no free face until the row above is
+/// gone: the stage must mine what it can reach first (it used to stop at the first block it could not).
+#[test]
+fn a_buried_row_of_obsidian_does_not_stop_the_portal_stage() {
+    use crate::survival::nether::body::NetherBody;
+    let mut e = super::dragon_e2e_body::E2e::new(overworld_mock());
+    e.m.inv.tools.push(("diamond_pickaxe".into(), 1000));
+    e.m.inv.items.insert("flint_and_steel".into(), 1);
+    e.m.inv.items.insert("cobblestone".into(), 64);
+    e.m.feet = (45, 64, 72);
+    let r = crate::survival::nether::obsidian_run::ready(&mut e);
+    if r.is_err() {
+        for t in NetherBody::find(&e, &["obsidian"], 20) {
+            eprintln!("left {t:?}: mine_safe {} safe_obs {} spot {:?}", crate::survival::nether::obsidian::mine_safe(&e, t), crate::survival::nether::hazard::safe_obsidian(&e, t), crate::survival::nether::run::dig_spot(&e, t).map(|p| p.len()));
+        }
+        eprintln!("feet {:?}", e.m.feet);
+    }
+    r.expect("the portal stands");
+    assert!(NetherBody::find(&e, &["nether_portal"], 1).len() == 1);
 }

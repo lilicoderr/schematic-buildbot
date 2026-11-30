@@ -59,10 +59,6 @@ impl E2e {
         self.trips.push((from, to, at));
     }
 
-    pub fn put_block(&mut self, p: BlockPos, name: &'static str) {
-        self.m.changed.insert(p, name);
-    }
-
     /// Armor points of the best piece in every slot carried.
     pub fn armor_worn(&self) -> u32 {
         let mut best = [0u32; 4];
