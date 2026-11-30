@@ -168,10 +168,17 @@ impl PlayClient {
                 }
                 match id {
                     x if x == p.cb_play_login => {
+                        self.chunks.on_world(chunks::WorldEvent::Change);
                         self.entity_id = body.read_i32().unwrap_or(0);
                         self.game_mode = gamemode::from_login(&mut body, self.ver.protocol <= 765).or(self.game_mode);
                     }
+                    x if self.ver.protocol == 767 && x == crate::survival::nether::dimension::CB_RESPAWN => {
+                        self.chunks.on_world(chunks::WorldEvent::Change);
+                    }
                     x if x == p.cb_play_game_event => {
+                        if body.clone().read_u8().ok() == Some(13) {
+                            self.chunks.on_world(chunks::WorldEvent::WaitForChunks);
+                        }
                         self.game_mode = gamemode::from_game_event(&mut body).or(self.game_mode);
                     }
                     x if x == p.cb_play_keep_alive => {
@@ -188,6 +195,7 @@ impl PlayClient {
                     }
                     x if x == p.cb_play_player_position => self.on_teleport(&mut body)?,
                     x if x == p.cb_play_chunk_batch_finished => {
+                        self.chunks.on_world(chunks::WorldEvent::BatchFinished);
                         // the server waits for this answer before it sends the next batch
                         self.conn.send(p.sb_play_chunk_batch_received, proto::chunk_batch_received(9.0).as_slice())?;
                     }

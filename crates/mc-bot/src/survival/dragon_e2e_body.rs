@@ -35,13 +35,15 @@ pub struct E2e {
     /// Every portal trip: (from, to, arrival cell).
     pub trips: Vec<(Dim, Dim, Cell)>,
     pub strong: super::dragon_e2e_far::StrongState,
+    /// Deaths still to inflict in the End once the fight is under way (test hook).
+    pub die_in_end: u32,
 }
 
 impl E2e {
     pub fn new(m: Mock) -> E2e {
         let mut saved = HashMap::new();
         saved.insert(Dim::Nether, Saved { terrain: nether_world, changed: HashMap::new(), feet: (0, 64, 0), animals: Vec::new(), blazes: (1..=4).map(|i| (i, 20.0)).collect() });
-        E2e { m, dim: Dim::Overworld, saved, mine: HashSet::new(), sneaking: false, enders: vec![Ender { id: 1, pos: (24.0, 64.0, 40.0), angry: false }, Ender { id: 2, pos: (30.0, 64.0, 50.0), angry: false }], kills: 0, spawned: 0, sim: Sim::new(), trips: Vec::new(), strong: Default::default() }
+        E2e { m, dim: Dim::Overworld, saved, mine: HashSet::new(), sneaking: false, enders: vec![Ender { id: 1, pos: (24.0, 64.0, 40.0), angry: false }, Ender { id: 2, pos: (30.0, 64.0, 50.0), angry: false }], kills: 0, spawned: 0, sim: Sim::new(), trips: Vec::new(), strong: Default::default(), die_in_end: 0 }
     }
 
     /// Leave the current dimension for `to`, standing at `at` there.

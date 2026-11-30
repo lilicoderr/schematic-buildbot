@@ -46,14 +46,21 @@ pub fn ensure_dimension<B: Body>(run: &mut Run<B>, want: Dim) -> Result<(), Outc
         // far from it (the fortress, the warped forest): walk back to where the portal was
         None => match run.portal_in.get(&now).copied() {
             Some(c) => {
-                let _ = run.travel_to(c.0, c.2, 3);
+                if let Err(e) = run.travel_to(c.0, c.2, 3) {
+                    let f = run.body.feet();
+                    run.say(format!("walking back to the {} portal stopped at {f:?}: {e}", now.name()));
+                }
                 nearest_portal(run, block)
             }
             None => None,
         },
     };
-    let Some(at) = found else { return Err(Outcome::Stuck(format!("no {block} within {PORTAL_SCAN} blocks to go to the {}", want.name()))) };
+    let Some(at) = found else {
+        eprintln!("DBG feet {:?} portal_in {:?}", run.body.feet(), run.portal_in); return Err(Outcome::Stuck(format!("no {block} within {PORTAL_SCAN} blocks to go to the {}", want.name()))) };
     run.portal_in.insert(now, at);
+    if want == Dim::End {
+        run.end_portal = Some(at);
+    }
     let _ = run.travel_to(at.0, at.2, 1);
     if let Err(e) = run.body.use_portal() {
         return Err(Outcome::Stuck(format!("portal to the {}: {e}", want.name())));
@@ -130,8 +137,12 @@ pub fn eyes_of_ender<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
 pub fn stronghold_portal<B: Body>(run: &mut Run<B>) -> Outcome {
     ensure!(run, Dim::Overworld);
     let strongholds = run.strongholds.clone();
-    match run.body.strong() {
-        Some(body) => crate::survival::stronghold::run::portal_outcome(body, &crate::survival::stronghold::run::Config { seed_strongholds: strongholds }),
+    let found = run.body.strong().map(|body| crate::survival::stronghold::run::portal_outcome_at(body, &crate::survival::stronghold::run::Config { seed_strongholds: strongholds }));
+    if let Some((_, Some(dive))) = &found {
+        run.stronghold_dive = Some(*dive);
+    }
+    match found.map(|f| f.0) {
+        Some(out) => out,
         None => Outcome::NotImplemented("StrongholdPortal (this body has no stronghold actions)".into()),
     }
 }
@@ -149,6 +160,73 @@ pub fn kill_dragon<B: Body>(run: &mut Run<B>) -> Outcome {
 /// [`kill_dragon`]; `speedrun` makes the bed strike the default when 5 beds are carried (the
 /// `--bed-strike` / `--no-bed-strike` flags decide otherwise).
 pub fn kill_dragon_as<B: Body>(run: &mut Run<B>, speedrun: bool) -> Outcome {
+    use crate::survival::end::driver;
+    let mut deaths = 0;
+    let had_bow = run.body.count("bow") > 0;
+    loop {
+        let out = fight_in_end(run, speedrun);
+        match out {
+            Outcome::Stuck(ref m) if m == driver::DIED_IN_END => {
+                if deaths >= MAX_REENTRIES {
+                    return Outcome::Stuck(format!("{} - gave up after {deaths} re-entries", driver::DIED_IN_END));
+                }
+                deaths += 1;
+                run.say(format!("died in the End; re-entering ({deaths}/{MAX_REENTRIES})"));
+                if let Err(o) = reenter(run, had_bow) {
+                    return o;
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
+/// How often a death in the End is answered with another walk to the stronghold portal.
+pub const MAX_REENTRIES: u32 = 2;
+
+/// After a death in the End: respawn in the overworld, regear what was lost (bow, arrows,
+/// blocks, food) and stand in the End again through the remembered portal.
+fn reenter<B: Body>(run: &mut Run<B>, had_bow: bool) -> Result<(), Outcome> {
+    if let Err(e) = run.body.respawn() {
+        return Err(Outcome::Stuck(format!("respawn after dying in the End: {e}")));
+    }
+    run.dimension_changed();
+    if let Some(c) = run.end_portal {
+        run.portal_in.insert(Dim::Overworld, c);
+    }
+    let mut need = std::collections::BTreeMap::new();
+    if had_bow && run.body.count("bow") == 0 {
+        need.insert("bow".to_string(), 1);
+    }
+    for (item, n) in [("arrow", if had_bow { 16 } else { 0 }), ("cobblestone", 64), ("cooked_beef", 8)] {
+        if n > 0 && run.body.count(item) < n / 2 {
+            need.insert(item.to_string(), n);
+        }
+    }
+    if !need.is_empty() {
+        match run.run(&need) {
+            Outcome::Done => {}
+            other => return Err(other),
+        }
+    }
+    // the portal room lies underground: walk above it, dig down to the masonry and find the room
+    if let Some(c) = run.stronghold_dive.or(run.end_portal) {
+        if let Err(e) = run.travel_to(c.0, c.2, 3) {
+            run.say(format!("walking back to the stronghold stopped: {e}"));
+        }
+        if nearest_portal(run, "end_portal").is_none() {
+            if let Some(strong) = run.body.strong() {
+                let down = crate::survival::stronghold::run::dig_in(strong).and_then(|()| crate::survival::stronghold::portal_room::find_room(strong).map(drop));
+                if let Err(e) = down {
+                    return Err(Outcome::Stuck(format!("the way back into the stronghold: {e}")));
+                }
+            }
+        }
+    }
+    ensure_dimension(run, Dim::End)
+}
+
+fn fight_in_end<B: Body>(run: &mut Run<B>, speedrun: bool) -> Outcome {
     use crate::survival::end::{driver, fight::Exit};
     ensure!(run, Dim::End);
     let beds: u32 = crate::survival::combat::bed_live::COLOURS.iter().map(|c| run.body.count(&format!("{c}_bed"))).sum();

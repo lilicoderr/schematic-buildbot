@@ -134,6 +134,8 @@ pub struct Fill {
     pub still_empty: Vec<BlockPos>,
     /// End portal blocks seen afterwards; [`PORTAL_BLOCKS`] means the portal is open.
     pub portal_blocks: usize,
+    /// Where the bot stood when it began to dig in (the way back to the room).
+    pub dive: Option<Cell>,
 }
 
 impl Fill {

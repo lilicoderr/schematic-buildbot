@@ -131,7 +131,7 @@ impl<B: Body> Run<B> {
     /// Get within `near` blocks (horizontally) of (x, z), in legs of the loaded area.
     pub fn travel_to(&mut self, x: i32, z: i32, near: i32) -> Res<()> {
         let dist = move |c: Cell| (c.0 - x).abs() + (c.2 - z).abs();
-        for _ in 0..64 {
+        for _ in 0..400 {
             let now = dist(self.body.feet());
             if now <= near {
                 return Ok(());

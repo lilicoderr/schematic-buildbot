@@ -129,3 +129,21 @@ fn truncated_or_unknown_height_data_is_not_air() {
     store.load(at, sections);
     assert_eq!((store.unreadable, store.is_loaded(-16, 32)), (1, false));
 }
+
+#[test]
+fn chunks_after_respawn_in_same_batch_are_kept() {
+    let sec = || vec![Section::Uniform(0); 24];
+    let mut s = ChunkStore::default();
+    s.load((9, 9), sec());
+    // [respawn, chunk, chunk, batch_finished] read back to back
+    s.on_world(WorldEvent::Change);
+    assert!(!s.is_loaded(144, 144) && !s.loaded());
+    s.load((0, 0), sec());
+    s.load((0, 1), sec());
+    assert!(!s.loaded());
+    s.on_world(WorldEvent::BatchFinished);
+    assert!(s.is_loaded(0, 0) && s.is_loaded(0, 16) && s.loaded());
+    assert_eq!(s.world_changes, 1);
+    s.on_world(WorldEvent::WaitForChunks);
+    assert!(!s.loaded());
+}

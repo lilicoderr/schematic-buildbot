@@ -238,3 +238,37 @@ fn a_buried_row_of_obsidian_does_not_stop_the_portal_stage() {
     r.expect("the portal stands");
     assert!(NetherBody::find(&e, &["nether_portal"], 1).len() == 1);
 }
+
+/// Dying once in the End: the run walks back to the stronghold portal and finishes the fight.
+#[test]
+fn a_death_in_the_end_is_answered_by_one_re_entry() {
+    let _bound = crate::watchdog::watchdog(80);
+    let mut run = new_run();
+    run.body.die_in_end = 1;
+    let out = survive_until(&mut run, &Goal::KillDragon);
+    assert_full_run_but_trips(&run, &out);
+    let dims: Vec<(Dim, Dim)> = run.body.trips.iter().map(|t| (t.0, t.1)).collect();
+    let tail = &dims[dims.len() - 3..];
+    assert_eq!(tail, [(Dim::Overworld, Dim::End), (Dim::End, Dim::Overworld), (Dim::Overworld, Dim::End)]);
+    assert!(run.end_portal.is_some());
+}
+
+/// A bot that keeps dying gives up after two re-entries and says so.
+#[test]
+fn deaths_in_the_end_are_capped() {
+    let _bound = crate::watchdog::watchdog(80);
+    let mut run = new_run();
+    run.body.die_in_end = 3;
+    let out = survive_until(&mut run, &Goal::KillDragon);
+    match out {
+        Outcome::Stuck(m) => assert!(m.contains("gave up after 2 re-entries"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(run.body.trips.iter().filter(|t| t.1 == Dim::End).count(), 3);
+}
+
+fn assert_full_run_but_trips(run: &Run<super::dragon_e2e_body::E2e>, out: &Outcome) {
+    assert_eq!(*out, Outcome::Done);
+    assert_eq!(run.body.dim, Dim::End);
+    assert!(run.body.sim.dragon_dead, "the dragon lives");
+}

@@ -38,6 +38,10 @@ pub struct Run<B: Body> {
     pub bed_strike: Option<bool>,
     /// Where the portal stands in each dimension the bot has used one in (the way back).
     pub portal_in: std::collections::HashMap<crate::survival::nether::dimension::Dim, crate::nav::Cell>,
+    /// The stronghold's End portal block the bot entered through (to come back after a death).
+    pub end_portal: Option<crate::nav::Cell>,
+    /// Where the bot began to dig into the stronghold.
+    pub stronghold_dive: Option<crate::nav::Cell>,
     pub log: Box<dyn FnMut(&str)>,
     /// The run stops (resumably) once this passes.
     pub deadline: Option<Instant>,
@@ -85,6 +89,8 @@ impl<B: Body> Run<B> {
             strongholds: Vec::new(),
             bed_strike: None,
             portal_in: std::collections::HashMap::new(),
+            end_portal: None,
+            stronghold_dive: None,
             log: Box::new(|_| {}),
             deadline: None,
             keep_stations: Vec::new(),

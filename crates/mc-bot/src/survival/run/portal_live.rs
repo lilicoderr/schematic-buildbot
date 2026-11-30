@@ -91,8 +91,8 @@ fn step_out(f: &mut Fighter) -> Res<()> {
 
 /// Wait for the new world around the feet, then leave the exit portal.
 fn arrive(f: &mut Fighter) -> Res<()> {
-    // a respawn empties everything known about the old world (as `Traveller::poll` does)
-    f.hands.client.chunks.clear();
+    // the client emptied the chunk store in stream order at the respawn packet; clearing here
+    // would wipe chunks that arrived in the same batch
     f.hands.drops.items.clear();
     f.hands.inv.open = None;
     f.tracker = Default::default();
@@ -100,7 +100,7 @@ fn arrive(f: &mut Fighter) -> Res<()> {
     loop {
         pace(f, TICK)?;
         let c = f.hands.cell();
-        if f.hands.block_name(BlockPos::new(c.0, c.1 - 1, c.2)).is_some() {
+        if f.hands.client.chunks.loaded() && f.hands.block_name(BlockPos::new(c.0, c.1 - 1, c.2)).is_some() {
             break;
         }
         if Instant::now() >= end {
