@@ -192,26 +192,36 @@ def setup3a(r, p, c):
     r.cmd(f"effect give {p} minecraft:saturation 5 5 true")
 
 
+ENDERMEN_3B = [(8, 0), (-8, 0), (0, 8), (0, -8), (6, 6), (-6, -6)]  # cap 6, a few blocks off the roofed spot
+
+
 def setup3b(r, p, c):
+    """Overworld hunt: grass at night, a roofed 2-high pocket to fight from, gear and food. No gold:
+    the Nether has no endermen, so the Nether variant (piglin bartering) only sent the bot wandering."""
     x, z, y = c["x"], c["z"], 100
-    reset(r, p, x, z, dim="the_nether", y=y)
-    r.cmd("kill @e[type=minecraft:piglin]")  # leftovers of earlier runs would swarm the bot
+    reset(r, p, x, z, dim="overworld", y=y)
+    r.cmd("time set night")
+    r.cmd("kill @e[type=minecraft:enderman]")
     r.cmd("kill @e[type=minecraft:item]")
-    platform(r, "the_nether", x, y, z, 16, "netherrack")
+    platform(r, "overworld", x, y, z, 16, "grass_block")
+    r.cmd(f"execute in minecraft:overworld run fill {x-1} {y+2} {z-1} {x+1} {y+2} {z+1} minecraft:stone")  # roof
+    r.cmd(f"execute in minecraft:overworld run fill {x-1} {y} {z-1} {x+1} {y+1} {z+1} minecraft:air")  # 2 high
     give_kit(r, p)
-    give(r, p, ["gold_ingot 32"])
-    # worn already (piglins ignore a gold-helmeted player); the bot's own dressing is not under test
-    for slot, it in (("head", "golden_helmet"), ("chest", "diamond_chestplate"), ("legs", "diamond_leggings"),
-                     ("feet", "diamond_boots")):
-        r.cmd(f"item replace entity {p} armor.{slot} with minecraft:{it}")
+    give(r, p, ["cooked_beef 32"])
+    summon_endermen_3b(r, x, z, y)
+
+
+def summon_endermen_3b(r, x, z, y):
+    for dx, dz in ENDERMEN_3B:
+        r.cmd(f"execute in minecraft:overworld run summon minecraft:enderman {x+dx} {y} {z+dz} {{PersistenceRequired:1b}}")
 
 
 def late3b(r, p, c):
-    """After the throwaway session, just before the real one: the bot is already in its gold."""
+    """After the throwaway session, just before the real one: fresh endermen for the real session
+    (the throwaway one may have fought some)."""
     x, z, y = c["x"], c["z"], 100
-    r.cmd("kill @e[type=minecraft:piglin]")
-    for dx, dz in ((-6, 0), (6, 0), (0, 6)):
-        r.cmd(f"execute in minecraft:the_nether run summon minecraft:piglin {x+dx} {y} {z+dz} {{PersistenceRequired:1b}}")
+    r.cmd("kill @e[type=minecraft:enderman]")
+    summon_endermen_3b(r, x, z, y)
 
 
 def setup4(r, p, c):
@@ -251,7 +261,8 @@ STAGES = {
               check=lambda r, p: portal_lit(r, 6000, 6000)),
     "3a": dict(setup=setup3a, goal="blaze-rods", minutes=30, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7,
                log_check=lambda t: carried_in_log(t, "blaze_rod") >= 7),
-    "3b": dict(setup=setup3b, late=late3b, goal="ender-pearls", minutes=20, check=lambda r, p: count_item(r, p, "ender_pearl") >= 12),
+    "3b": dict(setup=setup3b, late=late3b, goal="ender-pearls", minutes=20, check=lambda r, p: count_item(r, p, "ender_pearl") >= 12,
+               log_check=lambda t: carried_in_log(t, "ender_pearl") >= 12),
     "4": dict(setup=setup4, goal="enter-end", minutes=40, check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_end")),
     "5": dict(setup=setup5, goal="kill-dragon", minutes=30, check=check_dragon),
     "6": dict(setup=setup0, goal="ender-dragon", minutes=120, check=check_dragon),
