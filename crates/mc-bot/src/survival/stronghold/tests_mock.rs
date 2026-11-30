@@ -26,6 +26,14 @@ struct Fake {
     opened: Vec<BlockPos>,
     time: i64,
     sheltered: u32,
+    /// Passes of game time until the world below the bot has loaded.
+    blind: u32,
+    /// Travel that never moves (blocked in the last blocks).
+    rooted: bool,
+    /// The next travel ends a block off its route and reports it.
+    stumble: bool,
+    /// Travel refuses legs that end beyond this box ((x range), (z range)) as having no way.
+    blocked: Option<((i32, i32), (i32, i32))>,
 }
 
 fn flat(p: BlockPos) -> &'static str {
@@ -34,7 +42,7 @@ fn flat(p: BlockPos) -> &'static str {
 
 impl Fake {
     fn new(base: fn(BlockPos) -> &'static str, at: Cell) -> Self {
-        Fake { base, edits: HashMap::new(), window: None, at, inv: HashMap::new(), frames: HashMap::new(), dug: vec![], flights: vec![], thrown: 0, opened: vec![], time: 1000, sheltered: 0 }
+        Fake { base, edits: HashMap::new(), window: None, at, inv: HashMap::new(), frames: HashMap::new(), dug: vec![], flights: vec![], thrown: 0, opened: vec![], time: 1000, sheltered: 0, blind: 0, rooted: false, stumble: false, blocked: None }
     }
     fn set(&mut self, x: i32, y: i32, z: i32, name: &'static str) {
         self.edits.insert(BlockPos::new(x, y, z), name);
@@ -43,6 +51,9 @@ impl Fake {
 
 impl View for Fake {
     fn block(&self, p: BlockPos) -> Option<&'static str> {
+        if self.blind > 0 {
+            return None;
+        }
         if self.window.is_some_and(|w| (p.x - self.at.0).abs() > w || (p.z - self.at.2).abs() > w) {
             return None;
         }
@@ -147,10 +158,19 @@ impl StrongBody for Fake {
         Some(self.time)
     }
     fn pass(&mut self, _: u32) -> Result<()> {
+        self.blind = self.blind.saturating_sub(1);
         Ok(())
     }
     fn travel(&mut self, goal: Cell, _: i32) -> Result<()> {
-        self.at = goal;
+        if self.blocked.is_some_and(|((x0, x1), (z0, z1))| self.at.0 < x0 && !(x0..=x1).contains(&goal.0) && goal.0 > x1 && (z0..=z1).contains(&self.at.2) && (z0..=z1).contains(&goal.2)) {
+            return crate::survival::act::error::fail("no safe way across the lake");
+        }
+        if std::mem::take(&mut self.stumble) {
+            return crate::survival::act::error::fail("the walk ended at (0, 0, 0) instead of (1, 1, 1)");
+        }
+        if !self.rooted {
+            self.at = goal;
+        }
         Ok(())
     }
 }
@@ -370,4 +390,48 @@ fn the_seed_snaps_the_estimate() {
         Throw { from, dir: (dx / l, dz / l) }
     };
     assert_eq!(locate(&[line((0.0, 0.0)), line((300.0, 50.0))], &cfg), Some((1500.0, -2200.0)));
+}
+
+#[test]
+fn ground_still_loading_is_waited_for_not_given_up_on() {
+    // the live run joined high in the air: the chunks below arrived a moment after the first leg
+    let mut f = Fake::new(flat, (0, 200, 0));
+    f.blind = 3;
+    walk_toward(&mut f, (100.0, 0.0), 2).unwrap();
+    assert!(f.at.0 >= 98);
+}
+
+#[test]
+fn a_walk_that_cannot_close_the_last_blocks_still_arrives() {
+    // live: stopped 2.6 blocks from the throw spot (within 2) and failed the whole search
+    let mut f = Fake::new(flat, (0, 64, 0));
+    f.rooted = true;
+    walk_toward(&mut f, (2.3, 1.3), 2).unwrap();
+    assert!(walk_toward(&mut f, (30.0, 0.0), 2).is_err());
+}
+
+/// A lake between the bot and the goal: the straight leg ends on the far shore, the way round
+/// is open to the north.
+fn lake(p: BlockPos) -> &'static str {
+    if p.y == 63 && (0..=40).contains(&p.x) && (-30..=30).contains(&p.z) {
+        return "water";
+    }
+    flat(p)
+}
+
+#[test]
+fn a_lake_in_the_way_is_walked_round() {
+    let mut f = Fake::new(lake, (-10, 64, 0));
+    f.blocked = Some(((0, 40), (-30, 30)));
+    walk_toward(&mut f, (60.0, 0.0), 2).unwrap();
+    assert!(f.at.0 >= 58);
+}
+
+#[test]
+fn a_walk_that_ends_off_its_route_is_tried_again() {
+    // live: ended one block high on a ledge and the whole search failed
+    let mut f = Fake::new(flat, (0, 64, 0));
+    f.stumble = true;
+    walk_toward(&mut f, (100.0, 0.0), 2).unwrap();
+    assert!(f.at.0 >= 98);
 }

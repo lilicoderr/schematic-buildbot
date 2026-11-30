@@ -8,6 +8,7 @@ import argparse
 import os
 import json
 import pathlib
+import math
 import re
 import socket
 import struct
@@ -223,10 +224,23 @@ def setup4(r, p, c):
     if not loc:
         raise RuntimeError("no stronghold located")
     sx, sz = loc
-    gx, gz = sx + 700, sz
-    r.cmd(f"execute in minecraft:overworld run forceload add {gx-16} {gz-16} {gx+16} {gz+16}")
-    r.cmd(f"execute in minecraft:overworld run tp {p} {gx} 250 {gz}")
-    r.cmd(f"effect give {p} minecraft:slow_falling 40 0 true")
+    # about 700 blocks out, in the first direction that is dry land (an ocean start is a swim, not a test)
+    for attempt in range(3):  # the heightmap of a chunk that is still generating reads as void
+        for deg in (0, 45, 90, 135, 180, 225, 270, 315):
+            gx = sx + round(700 * math.cos(math.radians(deg)))
+            gz = sz + round(700 * math.sin(math.radians(deg)))
+            r.cmd(f"execute in minecraft:overworld run forceload add {gx-16} {gz-16} {gx+16} {gz+16}")
+            out = r.cmd(f"execute in minecraft:overworld positioned {gx} 0 {gz} positioned over world_surface "
+                        f"if block ~ ~-1 ~ #minecraft:dirt run tp {p} ~ ~ ~")
+            if "Teleported" in out:
+                break
+        else:
+            time.sleep(5)
+            continue
+        break
+    else:
+        raise RuntimeError("no dry land 700 blocks from the stronghold")
+    r.cmd("time set 1000")  # daytime: the walk is long
     give_kit(r, p)
     give(r, p, ["ender_eye 14", "water_bucket", "cooked_beef 32"])
     print("stage 4 stronghold near", sx, sz, "start", gx, gz, flush=True)
@@ -287,9 +301,13 @@ def run_bot(a, goal, minutes, log_path, rc=None, after_join=None, late=None):
         f.unlink()
     cmd = [os.path.abspath(a.bot), "survival", "--goal", goal, f"127.0.0.1:{a.port}", "--name", a.player,
            "--minutes", str(minutes), "--allow-gather-anywhere"] + a.bot_arg
+    real_cmd = list(cmd)
     if after_join:
         cleanup(rc)
-        warm = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=a.out)
+        # the throwaway session must not act on the kit (the goal's dragon-run hook would throw the eyes)
+        cmd = [("iron" if cmd[i - 1] == "--goal" else c) for i, c in enumerate(cmd)] if "--goal" in cmd else cmd
+        warm_log = open(os.path.join(a.out, "warm.log"), "w", encoding="utf-8")
+        warm = subprocess.Popen(cmd, stdout=warm_log, stderr=subprocess.STDOUT, cwd=a.out)
         try:
             if not wait_online(rc, a.player):
                 raise RuntimeError("bot never joined")
@@ -304,10 +322,13 @@ def run_bot(a, goal, minutes, log_path, rc=None, after_join=None, late=None):
             if a.player not in rc.cmd("list"):
                 break
             time.sleep(1)
+        for f in pathlib.Path(a.out).glob("survival-*.state"):  # the throwaway goal's resume file
+            f.unlink()
         if late:
             late()
         cleanup(rc) if not late else None  # blazes alive at join are never announced to the bot: let them respawn live
         time.sleep(3)
+    cmd = real_cmd
     with open(log_path, "w", encoding="utf-8") as lf:
         p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, cwd=a.out)
         try:

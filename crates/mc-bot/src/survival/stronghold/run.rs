@@ -137,9 +137,14 @@ pub fn ground_at(v: &dyn View, x: i32, z: i32, from_y: i32) -> Option<Cell> {
     None
 }
 
+const LOAD_WAITS: u32 = 10;
+/// A walk that cannot move closer is done when it is this near (blocks) the wanted distance.
+const CLOSE_ENOUGH: f64 = 3.0;
+
 /// Walk to within `within` blocks of `goal` in legs of about 48 blocks, waiting for daylight
 /// while far away; shorter legs when the ground there is not loaded yet.
 pub fn walk_toward(body: &mut dyn StrongBody, goal: (f64, f64), within: i32) -> Result<()> {
+    let (mut bias, mut bias_hold) = (0.0_f64, 0);
     for _ in 0..400 {
         let here = body.cell();
         let (dx, dz) = (goal.0 - f64::from(here.0), goal.1 - f64::from(here.2));
@@ -153,22 +158,85 @@ pub fn walk_toward(body: &mut dyn StrongBody, goal: (f64, f64), within: i32) -> 
                 continue;
             }
         }
-        let mut target = None;
-        for leg in [LEG_BLOCKS, 32.0, 16.0, 8.0] {
-            let step = leg.min(dist - f64::from(within)).max(1.0);
-            let (x, z) = (here.0 + (dx / dist * step).round() as i32, here.2 + (dz / dist * step).round() as i32);
-            if let Some(c) = ground_at(&*body, x, z, here.1) {
-                target = Some(c);
+        // chunks still arriving (just joined, or fell a long way): give them a few seconds
+        let mut any = false;
+        let mut moved = false;
+        let mut used = 0.0;
+        for wait in 0..=LOAD_WAITS {
+            if wait > 0 {
+                body.pass(20)?;
+            }
+            // straight at the goal first; a lake or ravine in the way turns the leg aside, and the
+            // turn is kept for a few legs so the walk goes round it instead of back into the bay
+            for &turn in &turns(bias) {
+                let Some(c) = leg_target(&*body, here, (dx, dz), dist, within, turn) else { continue };
+                any = true;
+                let tried = body.travel(c, 1);
+                if std::env::var_os("STRONG_TRACE").is_some() {
+                    eprintln!("leg from {here:?} turn {:.0} to {c:?}: {:?} now {:?}", turn.to_degrees(), tried.as_ref().map_err(|e| e.to_string()), body.cell());
+                }
+                match tried {
+                    Ok(()) if body.cell() != here => {
+                        moved = true;
+                        used = turn;
+                        break;
+                    }
+                    Ok(()) if dist <= f64::from(within) + CLOSE_ENOUGH => return Ok(()), // as near as the legs get
+                    Ok(()) => {}
+                    Err(e) if is_blocked(&e) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            if moved || any {
                 break;
             }
         }
-        let Some(c) = target else { return fail("the ground ahead is not loaded") };
-        body.travel(c, 1)?;
-        if body.cell() == here {
+        if !any {
+            return fail("the ground ahead is not loaded");
+        }
+        if moved {
+            (bias, bias_hold) = if used == 0.0 || bias_hold >= 3 { (0.0, 0) } else { (used, bias_hold + 1) };
+        }
+        if !moved {
+            if dist <= f64::from(within) + CLOSE_ENOUGH {
+                return Ok(()); // the last block or two are not worth failing a long walk over
+            }
             return fail(format!("stuck at {here:?} on the way to {goal:?}"));
         }
     }
     fail("the way is too long")
+}
+
+/// Angles to try for a leg, the turn that worked last first, then straight on, then wider.
+fn turns(bias: f64) -> Vec<f64> {
+    let mut v = vec![bias];
+    for d in [0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 135.0, -135.0] {
+        let r = f64::to_radians(d);
+        if (r - bias).abs() > 1e-9 {
+            v.push(r);
+        }
+    }
+    v
+}
+
+/// A walk that found no way (not a death or a lost connection).
+fn is_blocked(e: &std::io::Error) -> bool {
+    let m = e.to_string();
+    m.contains("no safe way") || m.contains("the walk ended at") || m.contains("stopped getting nearer") || m.contains("is too far")
+}
+
+/// The ground cell about `leg` blocks from `here`, `turn` radians off the line to the goal.
+fn leg_target(v: &dyn View, here: Cell, (dx, dz): (f64, f64), dist: f64, within: i32, turn: f64) -> Option<Cell> {
+    let (s, c) = turn.sin_cos();
+    let (ux, uz) = ((dx * c - dz * s) / dist, (dx * s + dz * c) / dist);
+    for leg in [LEG_BLOCKS, 32.0, 16.0, 8.0] {
+        let step = if turn == 0.0 { leg.min(dist - f64::from(within)).max(1.0) } else { leg };
+        let (x, z) = (here.0 + (ux * step).round() as i32, here.2 + (uz * step).round() as i32);
+        if let Some(c) = ground_at(v, x, z, here.1) {
+            return Some(c);
+        }
+    }
+    None
 }
 
 /// Two throws far apart, then more when close, until the throw over the stronghold dives.
