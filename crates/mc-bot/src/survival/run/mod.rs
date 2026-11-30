@@ -7,6 +7,7 @@ pub mod body;
 pub mod care;
 mod care_run;
 mod night;
+mod night_mine;
 #[cfg(test)]
 mod night_tests;
 pub mod creeper;

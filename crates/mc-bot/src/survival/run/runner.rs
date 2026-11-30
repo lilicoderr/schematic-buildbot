@@ -30,6 +30,7 @@ pub enum Outcome {
 impl<B: Body> Run<B> {
     pub fn run(&mut self, wanted: &BTreeMap<String, u32>) -> Outcome {
         self.woods = Woods::for_wanted(wanted);
+        self.wanted.clone_from(wanted);
         match self.rounds(wanted) {
             Ok(outcome) => outcome,
             Err(e) => {

@@ -172,6 +172,9 @@ impl Body for Mock {
     fn health(&self) -> f32 {
         self.health
     }
+    fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
+        self.hostiles
+    }
     fn armor_points(&self) -> u32 {
         self.armor
     }
@@ -190,6 +193,7 @@ impl Body for Mock {
     fn wall_off(&mut self, toward: Cell) -> Res<()> {
         let item = super::ctx::SCAFFOLD.iter().copied().find(|s| self.inv.items.get(*s).is_some_and(|n| *n > 0));
         let Some(item) = item else { return soft("no block") };
+        self.hostiles = 0;
         let cells = super::care::wall_cells(self.feet, toward);
         let free: Vec<_> = cells.into_iter().filter(|p| passable(self.get(*p))).collect();
         for p in free {

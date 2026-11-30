@@ -17,6 +17,9 @@ impl Mock {
             return soft(format!("{name} at {p:?} is not in sight from {:?}", self.feet));
         }
         self.dug += 1;
+        if self.mob_at_dig == Some(self.dug) {
+            self.hostiles = 1;
+        }
         if self.die_at_dig == Some(self.dug) {
             self.deaths += 1;
             return Err(Fail::Died);
