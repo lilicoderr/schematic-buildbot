@@ -231,11 +231,16 @@ impl Sim {
                 if let Ok(c) = plan {
                     // the bridge itself is tested in moves::sim; here the blocks go down and the bot arrives
                     let (x0, y, z0) = (self.feet.x.floor() as i32, self.feet.y.floor() as i32 - 1, self.feet.z.floor() as i32);
+                    let flat = c.n - c.rise;
                     for k in 1..=c.n {
-                        self.grid.edits.insert(BlockPos::new(x0 + c.dir.0 * k, y, z0 + c.dir.1 * k), Kind::Solid);
+                        let up = (k - flat).max(0);
+                        for h in 0..=up.min(1) {
+                            self.grid.edits.insert(BlockPos::new(x0 + c.dir.0 * k, y + up - h, z0 + c.dir.1 * k), Kind::Solid);
+                        }
                     }
-                    self.blocks -= c.n;
-                    self.feet = Vec3::new(f64::from(x0 + c.dir.0 * (c.n + 1)) + 0.5, self.feet.y, f64::from(z0 + c.dir.1 * (c.n + 1)) + 0.5);
+                    self.blocks -= flat + 2 * c.rise;
+                    let (ly, end) = c.land.map_or((y, c.n), |l| (l.y, c.n + 1));
+                    self.feet = Vec3::new(f64::from(x0 + c.dir.0 * end) + 0.5, f64::from(ly + 1), f64::from(z0 + c.dir.1 * end) + 0.5);
                 }
             }
             EndAct::Rise { place } if self.on_ground && self.blocks > 0 => {

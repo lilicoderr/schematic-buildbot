@@ -48,6 +48,13 @@ pub trait NetherBody: View {
     }
     /// Where dropped stacks of `item` lie nearby.
     fn drops(&self, item: &str) -> Vec<Vec3>;
+    /// No ground path toward `goal` (a lava sea, a ravine): bridge the gap in line with it
+    /// (`moves::live::cross_gap` with the Nether rules: no water clutch, the shield up while a
+    /// ghast is in sight, a rail on the lava side when the blocks allow). `Ok(false)`: this body
+    /// cannot bridge, so the caller reports the dead end as before.
+    fn cross_gap(&mut self, _goal: Cell) -> Result<bool> {
+        Ok(false)
+    }
 }
 
 impl View for Hands {

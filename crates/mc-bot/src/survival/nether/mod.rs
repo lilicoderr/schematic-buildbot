@@ -10,6 +10,7 @@ pub mod bridge;
 pub mod cast_frame;
 pub mod crossing;
 pub mod dimension;
+pub mod fighter_body;
 pub mod fortress;
 pub mod frame;
 pub mod guarded;
