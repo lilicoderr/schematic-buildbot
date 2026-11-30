@@ -78,10 +78,15 @@ pub fn eyes_outcome(body: &mut dyn StrongBody, want: u32) -> Outcome {
 
 /// [`run`] as a stage result: done once the portal blocks stand.
 pub fn portal_outcome(body: &mut dyn StrongBody, cfg: &Config) -> Outcome {
+    portal_outcome_at(body, cfg).0
+}
+
+/// [`portal_outcome`], and where the digging in began.
+pub fn portal_outcome_at(body: &mut dyn StrongBody, cfg: &Config) -> (Outcome, Option<Cell>) {
     match run(body, cfg) {
-        Ok(f) if f.open() => Outcome::Done,
-        Ok(f) => Outcome::Stuck(format!("{} frames still empty, {} portal blocks", f.still_empty.len(), f.portal_blocks)),
-        Err(e) => Outcome::Stuck(e.to_string()),
+        Ok(f) if f.open() => (Outcome::Done, f.dive),
+        Ok(f) => (Outcome::Stuck(format!("{} frames still empty, {} portal blocks", f.still_empty.len(), f.portal_blocks)), f.dive),
+        Err(e) => (Outcome::Stuck(e.to_string()), None),
     }
 }
 
@@ -258,7 +263,10 @@ pub fn dig_in(body: &mut dyn StrongBody) -> Result<()> {
 /// The whole job from the first eye to the open portal. Eyes left over are kept in the pack.
 pub fn run(body: &mut dyn StrongBody, cfg: &Config) -> Result<Fill> {
     find_spot(body, cfg)?;
+    let dive = body.cell();
     dig_in(body)?;
     find_room(body)?;
-    fill_frames(body)
+    let mut fill = fill_frames(body)?;
+    fill.dive = Some(dive);
+    Ok(fill)
 }

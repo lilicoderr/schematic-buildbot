@@ -97,6 +97,9 @@ impl E2e {
         };
         if self.dim == Dim::Overworld && near("end_portal").is_some() {
             self.switch(Dim::End, (100, 49, 0));
+            if self.sim.tick > 0 {
+                self.sim.arrive();
+            }
             return Ok(());
         }
         if near("nether_portal").is_none() || !matches!(self.dim, Dim::Overworld | Dim::Nether) {

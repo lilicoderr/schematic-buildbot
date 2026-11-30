@@ -138,6 +138,21 @@ pub struct ChunkStore {
     columns: HashMap<(i32, i32), Column>,
     /// Chunk packets that could not be decoded (never silently treated as air).
     pub unreadable: u32,
+    /// Respawn/login packets seen; each one cleared the store at its place in the stream.
+    pub world_changes: u32,
+    /// The server finished a chunk batch since the last world change or "wait for chunks".
+    batch_done: bool,
+}
+
+/// What the packet stream says about the world being replaced or filled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorldEvent {
+    /// Respawn or login: everything known about the old world is gone.
+    Change,
+    /// Game event 13: the server asks the client to wait for the level chunks.
+    WaitForChunks,
+    /// Chunk batch finished.
+    BatchFinished,
 }
 
 /// Bottom of the world for a vanilla dimension with `sections` sections (overworld 24, nether
@@ -166,6 +181,25 @@ impl ChunkStore {
 
     pub fn clear(&mut self) {
         self.columns.clear();
+    }
+
+    /// Apply a world event exactly where it sits in the packet stream (chunk packets read
+    /// before it are dropped, those after it are kept).
+    pub fn on_world(&mut self, e: WorldEvent) {
+        match e {
+            WorldEvent::Change => {
+                self.columns.clear();
+                self.world_changes += 1;
+                self.batch_done = false;
+            }
+            WorldEvent::WaitForChunks => self.batch_done = false,
+            WorldEvent::BatchFinished => self.batch_done = true,
+        }
+    }
+
+    /// The chunk batch around the player finished and left chunks behind.
+    pub fn loaded(&self) -> bool {
+        self.batch_done && !self.columns.is_empty()
     }
 
     pub fn is_loaded(&self, x: i32, z: i32) -> bool {

@@ -54,7 +54,7 @@ impl Traveller {
             let dim = match id {
                 CB_LOGIN => parse_login(&mut body),
                 CB_RESPAWN => {
-                    self.fighter.hands.client.chunks.clear();
+                    // the chunk store was already cleared in stream order by the client
                     self.fighter.hands.drops.items.clear();
                     self.fighter.hands.inv.open = None;
                     self.fighter.tracker = Default::default();

@@ -166,6 +166,11 @@ impl EndBody for E2e {
         EndBody::act(&mut self.sim, a)
     }
     fn tick(&mut self) -> std::result::Result<(), Fail> {
-        EndBody::tick(&mut self.sim)
+        let r = EndBody::tick(&mut self.sim);
+        if self.die_in_end > 0 && self.sim.tick >= 300 {
+            self.die_in_end -= 1;
+            self.sim.health = 0.0;
+        }
+        r
     }
 }

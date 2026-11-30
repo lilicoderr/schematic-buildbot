@@ -431,6 +431,15 @@ impl Sim {
         }
     }
 
+    /// Stand on the arrival platform again (re-entry after a death) with full health.
+    pub fn arrive(&mut self) {
+        self.health = 20.0;
+        self.feet = Vec3::new(0.5, f64::from(GROUND), 30.5);
+        self.vel_y = 0.0;
+        self.on_ground = true;
+        self.pending = None;
+    }
+
     fn respawn(&mut self) {
         self.deaths += 1;
         self.health = 20.0;
