@@ -5,7 +5,7 @@ use super::fighter::Fighter;
 use super::world_grid::WorldGrid;
 use super::gear::{best_weapon, sweep_safe};
 use super::kit;
-use super::sight::{eye, hit_point};
+use super::sight::{eye, eye_distance, hit_point};
 use super::view::Decision;
 use super::wire;
 use crate::motion::{SPRINT_STEP, WALK_STEP};
@@ -98,16 +98,22 @@ impl Fighter {
         if !moving {
             self.hands.client.send_pos_look(self.body.on_ground)?;
         }
-        let legal = {
+        let hit = {
             let h = &self.hands;
             let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
-            hit_point(&grid, self.body.feet, &mob).is_some()
+            hit_point(&grid, self.body.feet, &mob)
         };
+        let legal = hit.is_some();
+        self.last_strike_sent = legal;
         if legal {
             self.hands.client.conn.send(wire::SB_INTERACT, wire::attack(mob.id()).as_slice())?;
             self.hands.client.swing()?;
             self.since_swing = 0;
             self.stats.swings += 1;
+        }
+        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+            let ed = eye_distance(self.body.feet, &mob);
+            eprintln!("diag strike id={} legal={legal} hit_point={hit:?} eye_dist={ed:.2} attack_sent={legal}", mob.id());
         }
         self.sprint(false)?;
         if moving {

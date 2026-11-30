@@ -132,12 +132,15 @@ pub struct BlazeView {
     pub health: f32,
     /// An arrow from the stand reaches it: in sight and nothing of the cover in the arc.
     pub line: bool,
+    /// An attack ray from the eye reaches its hitbox (the same test the swing is sent by).
+    pub clear: bool,
 }
 
 impl BlazeView {
-    /// A sword swing would land.
+    /// A sword swing would land: within reach and an attack ray reaches the hitbox. A blaze that
+    /// is close but blocked is not in reach, so the bow and the walk-up logic take it.
     pub fn in_reach(&self) -> bool {
-        self.eye_dist <= STRIKE_REACH
+        self.eye_dist <= STRIKE_REACH && self.clear
     }
 }
 
@@ -291,12 +294,12 @@ mod tests {
     }
     /// A blaze `distance` away at my level (eye distance a little under it).
     fn blaze(distance: f64, sees_me: bool, volley: bool) -> BlazeView {
-        BlazeView { distance, sees_me, volley, eye_dist: (distance - 0.5).max(0.0), dy: 0.0, health: 20.0, line: sees_me }
+        BlazeView { distance, sees_me, volley, eye_dist: (distance - 0.5).max(0.0), dy: 0.0, health: 20.0, line: sees_me, clear: true }
     }
     /// A blaze hovering `dy` above my feet, `flat` blocks away horizontally.
     fn hover(flat: f64, dy: f64) -> BlazeView {
         let eye_dist = ((flat - 0.3).max(0.0)).hypot((dy - 1.62).max(0.0));
-        BlazeView { distance: flat.hypot(dy), sees_me: true, volley: false, eye_dist, dy, health: 20.0, line: true }
+        BlazeView { distance: flat.hypot(dy), sees_me: true, volley: false, eye_dist, dy, health: 20.0, line: true, clear: true }
     }
 
     #[test]
@@ -317,6 +320,30 @@ mod tests {
         assert_eq!(decide(&c), Act::Shoot(0), "a charging blaze alone does not raise the shield");
         c.incoming = true;
         assert_eq!(decide(&c), Act::Shield(0));
+    }
+
+    #[test]
+    fn a_blaze_in_reach_with_no_clear_ray_is_not_struck_nor_waited_on() {
+        let mut c = camp();
+        c.blazes = vec![BlazeView { clear: false, ..blaze(2.0, true, false) }];
+        assert!(!c.blazes[0].in_reach(), "close but blocked: not in reach");
+        assert_ne!(decide(&c), Act::Strike(0), "the swing would be sent into a wall: no strike");
+        assert_ne!(decide(&c), Act::Wait, "a blocked blaze is taken by the walk-up or the bow, not waited on");
+        assert_eq!(decide(&c), Act::Advance(0), "healthy and not cooling: step up out of the cover");
+        c.cooling = true;
+        assert_eq!(decide(&c), Act::Shoot(0), "right after a walk-up the bow does the work");
+        c.blazes = vec![BlazeView { clear: true, ..blaze(2.0, true, false) }];
+        c.cooling = false;
+        assert_eq!(decide(&c), Act::Strike(0), "the same blaze with a clear ray is struck");
+    }
+
+    #[test]
+    fn a_blocked_blaze_without_arrows_is_still_walked_up_to_not_waited_on() {
+        let mut c = camp();
+        c.arrows = 0;
+        c.idle = true;
+        c.blazes = vec![BlazeView { clear: false, ..blaze(2.0, true, false) }];
+        assert_eq!(decide(&c), Act::Advance(0));
     }
 
     #[test]

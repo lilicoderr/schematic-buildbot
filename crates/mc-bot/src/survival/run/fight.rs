@@ -206,6 +206,7 @@ impl Body for Fighter {
                 let e = crate::survival::combat::sight::eye(feet);
                 crate::survival::combat::ranged::arrow_speed(crate::survival::combat::ranged::FULL_DRAW).and_then(|sp| crate::survival::combat::ranged::solve(e, m.center(), m.vel, sp).map(|a| crate::survival::combat::ranged::path_clear(&grid, e, &a, sp))).unwrap_or(false)
             },
+            clear: crate::survival::combat::sight::hit_point(&grid, feet, m).is_some(),
             incoming,
             at: (m.pos.x.floor() as i32, m.pos.z.floor() as i32),
         }).collect()
@@ -215,9 +216,13 @@ impl Body for Fighter {
         super::hands::sorted(&self.hands, r)
     }
     fn on_fire(&self) -> bool { self.tracker.burning }
+    fn strike_sent(&self) -> bool {
+        self.last_strike_sent
+    }
     fn camp_move(&mut self, m: super::body::CampMove) -> Res<()> {
         use super::body::CampMove;
         use crate::survival::combat::{ranged::FULL_DRAW, sight::eye, view::Decision};
+        self.last_strike_sent = false;
         let target = |f: &Fighter, id: i32| f.tracker.mob(id).map(|m| m.center());
         let decision = match m {
             CampMove::Shield(id) => target(self, id).map(|face| Decision::Block { face, path: Vec::new() }),

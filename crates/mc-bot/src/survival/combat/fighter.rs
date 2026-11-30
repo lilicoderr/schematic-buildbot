@@ -40,6 +40,8 @@ pub struct Fighter {
     pub blocking: bool,
     /// Ticks the bow has been drawn.
     pub drawn: i32,
+    /// The last camp strike sent its attack packet (see `Body::strike_sent`).
+    pub last_strike_sent: bool,
     pub sprinting: bool,
     pub trace: bool,
     /// When the carved pumpkin goes on in the End.
@@ -88,7 +90,7 @@ impl Fighter {
         let hands = Hands::join_watching(addr, (host, port), name, tapped, watch)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, pumpkin: Default::default(), wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None, dim_packets: Default::default(), world_dim: None, recovery: Default::default(), dim: crate::survival::moves::clutch::Dim::Overworld })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, last_strike_sent: false, sprinting: false, trace: false, pumpkin: Default::default(), wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None, dim_packets: Default::default(), world_dim: None, recovery: Default::default(), dim: crate::survival::moves::clutch::Dim::Overworld })
     }
 
     /// Take the server's position as the body's: after a teleport (death, rubber-band) or when

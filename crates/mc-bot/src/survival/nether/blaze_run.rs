@@ -156,7 +156,7 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
         // apply what the server sent since the last tick (the tracker is blind otherwise)
         let _ = run.body.rest(1);
         let seen = near_blazes(&run.body);
-        let views = seen.iter().map(|b| BlazeView { distance: b.distance, sees_me: b.sees_me, volley: b.volley, eye_dist: b.eye_dist, dy: b.dy, health: b.health, line: b.line }).collect();
+        let views = seen.iter().map(|b| BlazeView { distance: b.distance, sees_me: b.sees_me, volley: b.volley, eye_dist: b.eye_dist, dy: b.dy, health: b.health, line: b.line, clear: b.clear }).collect();
         let arrows = if run.body.has_bow() { run.body.count("arrow") as i32 } else { 0 };
         if run.body.health() < last_health {
             last_event = Instant::now();
@@ -195,8 +195,12 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
                 run.body.camp_move(CampMove::Shield(seen[i].id))
             }
             Act::Strike(i) => {
-                swing = 0;
-                run.body.camp_move(CampMove::Strike(seen[i].id))
+                let moved = run.body.camp_move(CampMove::Strike(seen[i].id));
+                // the charge is spent only by a swing that was sent
+                if run.body.strike_sent() {
+                    swing = 0;
+                }
+                moved
             }
             Act::Shoot(i) => {
                 // the bow in hand: the sword needs its charge again after the swap back
@@ -352,6 +356,18 @@ mod tests {
         assert_eq!(run.body.count("blaze_rod"), 3);
         assert!(run.body.changed.values().filter(|b| **b == "cobblestone").count() >= 14, "the cover stands");
         assert!(run.body.camp_log.iter().all(|m| matches!(m, CampMove::Strike(_))));
+    }
+
+    #[test]
+    fn a_strike_that_sends_no_attack_does_not_spend_the_sword_charge() {
+        // an unsent strike keeps the charge, so the next tick strikes again (two strikes in a row;
+        // a sent swing would wait out the charge, with quiet ticks between)
+        let back_to_back = |log: &[CampMove]| log.windows(2).any(|w| matches!(w, [CampMove::Strike(_), CampMove::Strike(_)]));
+        let mut m = mock();
+        m.no_strike_sent = true;
+        let mut run = quiet_run(m);
+        assert_eq!(blaze_rods(&mut run, 3, &[]), Outcome::Done);
+        assert!(back_to_back(&run.body.camp_log), "no attack was sent: the charge stays");
     }
 
     #[test]
