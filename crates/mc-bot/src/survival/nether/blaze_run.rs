@@ -127,6 +127,8 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
         if rods >= n {
             return Outcome::Done;
         }
+        // apply what the server sent since the last tick (the tracker is blind otherwise)
+        let _ = run.body.rest(1);
         let seen = near_blazes(&run.body);
         // a volley flag that stays up for seconds while nothing hits is stale (an unverified
         // metadata bit): ignore it for a while so the bot fights instead of hiding forever
@@ -179,7 +181,7 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
             Act::Shoot(i) => run.body.camp_move(CampMove::Shoot(seen[i].id)),
             Act::Advance(i) => {
                 let (x, z) = seen[i].at;
-                if let Err(e) = run.travel_to(x, z, 2) {
+                if let Err(e) = run.travel_to(x, z, 1) {
                     run.say(format!("blaze camp: advance failed: {e}"));
                     let _ = run.body.rest(300);
                 }
