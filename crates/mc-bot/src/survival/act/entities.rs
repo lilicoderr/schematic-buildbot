@@ -7,7 +7,7 @@ use mc_proto::buf::PacketBuf;
 use std::collections::HashMap;
 
 /// Entity data index and serializer id of a dropped item's stack.
-const ITEM_INDEX: u8 = 8;
+const ITEM_INDEX: u8 = crate::data::entities::DATA_ITEM;
 const SERIALIZER_STACK: i32 = 7;
 
 #[derive(Debug, Clone, Copy)]

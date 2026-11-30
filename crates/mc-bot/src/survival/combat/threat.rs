@@ -16,7 +16,7 @@ pub fn priority(mob: &Hostile, feet: Vec3, sees_me: bool) -> f64 {
         MobKind::Skeleton if mob.drawing && sees_me && d < BOW_RANGE + 2.0 => 500.0,
         MobKind::Spider if d < 10.0 => 400.0,
         MobKind::Zombie if d < 10.0 => 300.0,
-        MobKind::Other(118) => 450.0,
+        MobKind::Other(crate::data::entities::WITCH) => 450.0,
         MobKind::Skeleton => 200.0,
         _ => 100.0,
     };
