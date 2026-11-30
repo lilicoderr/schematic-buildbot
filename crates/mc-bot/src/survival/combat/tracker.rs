@@ -93,7 +93,7 @@ impl Tracker {
                     let (yaw, vel) = wire::trailing(b).unwrap_or((0.0, Vec3::new(0.0, 0.0, 0.0)));
                     self.end.add(eid, type_id, pos, yaw, vel);
                 }
-                if type_id == FIREBALL_TYPE {
+                if type_id == FIREBALL_TYPE || type_id == E::SMALL_FIREBALL {
                     let vel = wire::trailing_motion(b).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
                     self.arrows.insert(eid, (Projectile { id: eid, kind: Kind::Fireball, pos, vel }, 0));
                 }
@@ -294,6 +294,36 @@ mod tests {
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].kind, Kind::Fireball);
         assert!((p[0].pos.z - 20.0).abs() < 1e-6 && (p[0].vel.z + 1.0).abs() < 1e-6, "{:?}", p[0]);
+    }
+
+    #[test]
+    fn a_blaze_volley_of_small_fireballs_is_tracked_and_covered() {
+        let mut t = Tracker::default();
+        for (n, z) in [(5, 30.0), (6, 36.0), (7, 42.0)] {
+            let mut b = PacketBuf::new();
+            b.write_varint(n);
+            b.write_uuid(1);
+            b.write_varint(E::SMALL_FIREBALL);
+            for v in [0.5, 65.0, z] {
+                b.write_f64(v);
+            }
+            b.write_u8(0);
+            b.write_u8(0);
+            b.write_u8(0);
+            b.write_varint(0);
+            for v in [0i16, 0, -8000] {
+                b.write_i16(v);
+            }
+            t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+        }
+        assert!(t.mobs().is_empty() && t.bystanders().is_empty());
+        let p = t.projectiles();
+        assert_eq!(p.len(), 3);
+        assert!(p.iter().all(|q| q.kind == Kind::Fireball));
+        // balls 6 ticks (6 blocks) apart land 6 ticks apart, so the shield turns for each in order
+        let plan = super::super::projectile::cover_plan(&p, Vec3::new(0.5, 64.0, 0.5));
+        assert_eq!(plan.len(), 3);
+        assert!(plan.windows(2).all(|w| w[1].arrives - w[0].arrives == 6), "{plan:?}");
     }
 
     #[test]
