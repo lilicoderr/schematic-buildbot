@@ -89,7 +89,7 @@ impl Guard<Fighter> for CombatGuard {
 
 #[rustfmt::skip]
 impl Body for Fighter {
-    fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> { Some(&mut self.hands) }
+    fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> { Some(self) }
     fn end_body(&mut self) -> Option<&mut dyn crate::survival::end::driver::EndBody> { Some(self) }
     fn feet(&self) -> Cell { Body::feet(&self.hands) }
     fn block(&self, p: BlockPos) -> Option<&'static str> { self.hands.block(p) }
@@ -162,7 +162,7 @@ impl Body for Fighter {
                         continue;
                     }
                 }
-                MobKind::Other(120) if d < 6.0 => t.wither = true,
+                MobKind::Other(crate::data::entities::WITHER_SKELETON) if d < 6.0 => t.wither = true,
                 _ if d >= super::arbiter::NEAR => continue,
                 _ => {}
             }
@@ -180,14 +180,7 @@ impl Body for Fighter {
         let grid = crate::survival::combat::world_grid::WorldGrid::new(h.client.ver.tables, &h.client.chunks, feet);
         let balls = self.tracker.projectiles();
         let incoming = balls.iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball && p.pos.dist(feet) < 12.0);
-        if std::env::var_os("SURVIVAL_DIAG").is_some() {
-            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 40 == 0 {
-                let all: Vec<String> = self.tracker.mobs().iter().map(|m| format!("{:?}@{:.0}", m.kind(), m.pos.dist(feet))).collect();
-                eprintln!("diag mobs {all:?} balls {}", balls.len());
-            }
-        }
-        self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Other(8)).map(|m| super::body::BlazeSeen {
+        self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Other(crate::data::entities::BLAZE)).map(|m| super::body::BlazeSeen {
             id: m.id(),
             distance: m.pos.dist(feet),
             sees_me: crate::survival::combat::sight::mob_sees(&grid, m, feet),
@@ -282,6 +275,15 @@ impl Body for Fighter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The nether hooks of a fighting bot run on the Fighter itself (which can bridge), not on its hands.
+    #[test]
+    fn the_nether_body_of_a_fighter_is_the_fighter() {
+        fn nether_body<B: crate::survival::nether::body::NetherBody>() {}
+        nether_body::<Fighter>();
+        let f: fn(&mut Fighter) -> Option<&mut dyn crate::survival::nether::body::NetherBody> = <Fighter as Body>::nether;
+        let _ = f;
+    }
 
     #[test]
     fn a_mob_that_cannot_be_got_at_stops_starting_fights() {

@@ -48,6 +48,26 @@ pub trait NetherBody: View {
     }
     /// Where dropped stacks of `item` lie nearby.
     fn drops(&self, item: &str) -> Vec<Vec3>;
+    /// No ground path toward `goal` (a lava sea, a ravine): bridge the gap in line with it
+    /// (`moves::live::cross_gap` with the Nether rules: no water clutch, the shield up while a
+    /// ghast is in sight, a rail on the lava side when the blocks allow). `Ok(false)`: this body
+    /// cannot bridge, so the caller reports the dead end as before.
+    fn cross_gap(&mut self, _goal: Cell) -> Result<bool> {
+        Ok(false)
+    }
+    /// Mobs in sight as (entity type id, distance); bodies that cannot see mobs report none.
+    fn mobs_near(&self) -> Vec<(i32, f64)> {
+        Vec::new()
+    }
+    /// The names of the armor worn (piglins calm down for a golden piece).
+    fn worn(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+    /// Called between short stretches of a walk: answer what flies at the bot (a ghast's
+    /// fireball: shield up, or a sidestep). Bodies that cannot see mobs do nothing.
+    fn watch_threats(&mut self) -> Result<()> {
+        Ok(())
+    }
 }
 
 impl View for Hands {

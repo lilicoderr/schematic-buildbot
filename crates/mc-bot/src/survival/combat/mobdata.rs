@@ -182,4 +182,13 @@ mod tests {
     fn slime_sizes_scale() {
         assert!(slime_health(1) < slime_health(2) && slime_health(2) < slime_health(4));
     }
+
+    #[test]
+    fn profile_names_match_registry() {
+        for id in 0..130 {
+            if let Some(pr) = profile(id) {
+                assert_eq!(crate::data::entities::snapshot_name(id), Some(pr.name), "type id {id}");
+            }
+        }
+    }
 }

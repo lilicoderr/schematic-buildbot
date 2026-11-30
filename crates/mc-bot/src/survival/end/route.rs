@@ -72,3 +72,61 @@ pub fn next_step(grid: &dyn Grid, feet: Vec3, to: Vec3) -> Vec3 {
     }
     to
 }
+
+/// Most cells a reachability search opens.
+const REACH_BUDGET: usize = 40_000;
+/// Most bridges tried toward one goal.
+pub const MAX_CROSSINGS: u32 = 6;
+
+fn standable(grid: &dyn Grid, x: i32, y: i32, z: i32) -> bool {
+    free(grid, x, y, z)
+}
+
+/// Whether a walk over solid floor (steps of one block up or down) leads from `from` to within two
+/// blocks of `goal`'s column. A void gap or an unloaded edge stops it.
+pub fn ground_reach(grid: &dyn Grid, from: Vec3, goal: Vec3) -> bool {
+    let start = (from.x.floor() as i32, from.y.floor() as i32, from.z.floor() as i32);
+    let (gx, gz) = (goal.x.floor() as i32, goal.z.floor() as i32);
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = std::collections::VecDeque::new();
+    seen.insert(start);
+    queue.push_back(start);
+    while let Some((x, y, z)) = queue.pop_front() {
+        if (x - gx).abs() <= 2 && (z - gz).abs() <= 2 {
+            return true;
+        }
+        if seen.len() > REACH_BUDGET {
+            return false;
+        }
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            for dy in [0, 1, -1] {
+                let n = (x + dx, y + dy, z + dz);
+                if standable(grid, n.0, n.1, n.2) && seen.insert(n) {
+                    queue.push_back(n);
+                    break;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Getting to the island at `goal`: nothing to do (`None`) once a ground walk reaches it, else a
+/// walk to the edge cell facing it and a bridge across the gap from there. `crossings` counts the
+/// bridges already tried; `Err` says why it cannot be done (the fight then carries on where it is).
+pub fn approach(o: &super::Obs, goal: Vec3, crossings: u32) -> Result<Option<super::EndAct>, &'static str> {
+    if !o.on_ground || ground_reach(o.grid, o.feet, goal) {
+        return Ok(None);
+    }
+    if crossings >= MAX_CROSSINGS {
+        return Err("the bridges did not reach the island");
+    }
+    let dir = crate::survival::moves::gap::direction(o.feet, goal);
+    let (cx, cy, cz) = (o.feet.x.floor() as i32, o.feet.y.floor() as i32, o.feet.z.floor() as i32);
+    // floor ahead: walk to the last cell of the platform first, so the bridge starts at the edge
+    if o.grid.kind(BlockPos::new(cx + dir.0, cy - 1, cz + dir.1)).is_solid() && free(o.grid, cx + dir.0, cy, cz + dir.1) {
+        return Ok(Some(super::EndAct::Walk { to: Vec3::new(f64::from(cx + dir.0) + 0.5, o.feet.y, f64::from(cz + dir.1) + 0.5) }));
+    }
+    crate::survival::moves::gap::plan(o.grid, o.feet, goal, false, false, o.blocks)?;
+    Ok(Some(super::EndAct::Cross { goal }))
+}

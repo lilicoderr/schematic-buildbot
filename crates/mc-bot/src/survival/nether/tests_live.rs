@@ -14,7 +14,7 @@ fn join() -> Traveller {
     let addr = format!("127.0.0.1:{port}");
     let mut t = Traveller::join(&addr, "127.0.0.1", port, "netherbot", PortalMemory::default()).expect("join");
     println!("joined in {:?}; give the items now (20 s)", t.dim);
-    t.hands.idle(Duration::from_secs(20)).expect("idle");
+    t.fighter.hands.idle(Duration::from_secs(20)).expect("idle");
     t.poll().expect("poll");
     t
 }
@@ -25,16 +25,16 @@ fn join() -> Traveller {
 fn nether_live_portal_and_back() {
     let mut t = join();
     assert_eq!(t.dim, Dim::Overworld);
-    let site = find_site(&t.hands, t.hands.cell(), 16).expect("no clear site");
+    let site = find_site(&t.fighter.hands, t.fighter.hands.cell(), 16).expect("no clear site");
     println!("building at {site:?}");
-    run::build_portal(&mut t.hands, &site, "cobblestone").expect("build");
+    run::build_portal(&mut t.fighter.hands, &site, "cobblestone").expect("build");
     t.poll().expect("poll");
-    assert!(inspect(&t.hands, &site).lit);
+    assert!(inspect(&t.fighter.hands, &site).lit);
     assert_eq!(t.cross(site.at(1, 1, 0)).expect("enter"), Dim::Nether);
-    println!("in the nether at {:?}; portals: {}", t.hands.cell(), t.memory.to_text());
-    let back = t.hands.find_blocks(&["nether_portal"], 8, 1)[0];
+    println!("in the nether at {:?}; portals: {}", t.fighter.hands.cell(), t.memory.to_text());
+    let back = t.fighter.hands.find_blocks(&["nether_portal"], 8, 1)[0];
     assert_eq!(t.cross(back).expect("return"), Dim::Overworld);
-    println!("back at {:?}; portals: {}", t.hands.cell(), t.memory.to_text());
+    println!("back at {:?}; portals: {}", t.fighter.hands.cell(), t.memory.to_text());
 }
 
 /// Needs: lava_bucket, water_bucket, cobblestone 8; flat solid ground at least 3 deep.
@@ -42,11 +42,11 @@ fn nether_live_portal_and_back() {
 #[ignore = "needs a live test server"]
 fn nether_live_cast_one_obsidian() {
     let mut t = join();
-    let (x, y, z) = t.hands.cell();
+    let (x, y, z) = t.fighter.hands.cell();
     let target = BlockPos::new(x, y - 1, z - 3);
-    run::mine(&mut t.hands, target).expect("dig the pit");
-    let plan = plan_cast(&t.hands, target).expect("plan");
+    run::mine(&mut t.fighter.hands, target).expect("dig the pit");
+    let plan = plan_cast(&t.fighter.hands, target).expect("plan");
     println!("{plan:?}");
-    run::cast(&mut t.hands, &plan, "cobblestone", SPREAD_OVERWORLD).expect("cast");
-    assert_eq!(t.hands.block_name(target), Some("obsidian"));
+    run::cast(&mut t.fighter.hands, &plan, "cobblestone", SPREAD_OVERWORLD).expect("cast");
+    assert_eq!(t.fighter.hands.block_name(target), Some("obsidian"));
 }

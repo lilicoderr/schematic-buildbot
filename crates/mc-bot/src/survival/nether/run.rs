@@ -200,7 +200,7 @@ fn may_gather(body: &dyn NetherBody, target: BlockPos) -> bool {
     // obsidian standing like a frame (five or more of its ten places) may be an unlit portal
     let frame = is(body, target, "obsidian") && best_frame(body, &[target], 5).is_some();
     let names = |p| body.natural_name(p);
-    !by_portal && !frame && gather_refusal(&names, &|p| body.is_protected(p), target).is_none() && tree_refusal(&names, target).is_none()
+    !by_portal && !frame && body.block(target).is_none_or(|n| super::safety::piglin_forbids(n, &body.mobs_near(), &body.worn()).is_none()) && gather_refusal(&names, &|p| body.is_protected(p), target).is_none() && tree_refusal(&names, target).is_none()
 }
 
 /// Mine `blocks` until `count` more `item` are carried. Returns the blocks broken.

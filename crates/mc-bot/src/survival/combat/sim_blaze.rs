@@ -182,4 +182,24 @@ mod tests {
         assert!(!b.sees());
         assert!(after_armor(5.0) < 5.0);
     }
+
+    fn volley(shield: bool) -> crate::survival::combat::sim::Outcome {
+        use crate::survival::combat::{grid::TestGrid, sim::Sim, threat::Strength};
+        let me = Strength { weapon_damage: 6.0, armor_points: 15, shield, health: 20.0, food: 20 };
+        let mobs = [(crate::data::entities::BLAZE, 10.5, 0.5)];
+        // one blaze that hovers and cannot die; 90 ticks hold exactly one volley of three balls
+        let r = Sim::new(TestGrid::flat(64), me, (0.5, 0.5), &mobs).with_standing_archers().with_immortal_archers().run(90);
+        println!("VOLLEY shield={shield}: {r:?}");
+        r
+    }
+
+    #[test]
+    fn a_three_ball_volley_never_hits_a_bot_with_a_shield() {
+        assert_eq!(volley(true).arrow_hits, 0);
+    }
+
+    #[test]
+    fn a_three_ball_volley_costs_a_bot_without_a_shield_at_most_one_hit() {
+        assert!(volley(false).arrow_hits <= 1);
+    }
 }

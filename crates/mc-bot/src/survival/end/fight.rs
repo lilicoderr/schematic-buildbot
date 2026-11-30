@@ -19,11 +19,20 @@ pub struct Fight {
     cage: Option<CageJob>,
     /// The firing spot being walked to, per crystal id (searching it every tick is slow).
     spot: Option<(i32, Vec3)>,
+    /// The island to reach first (the spawn platform lies across a void gap from it).
+    goal: Option<Vec3>,
+    crossings: u32,
 }
 
 impl Fight {
     pub fn new(exit: Exit) -> Fight {
-        Fight { exit, cage: None, spot: None }
+        Fight { exit, cage: None, spot: None, goal: None, crossings: 0 }
+    }
+
+    /// Walk or bridge to the island around `goal` before anything else.
+    pub fn approaching(mut self, goal: Vec3) -> Fight {
+        self.goal = Some(goal);
+        self
     }
 
     /// Open crystals first (nearest to the bot), then caged ones.
@@ -57,6 +66,22 @@ impl Fight {
     }
 
     pub fn step(&mut self, o: &Obs, charged: bool) -> EndAct {
+        // 0. in the air over the void: a block under the feet first of all
+        if let Some(a) = void::clutch(o.grid, o.feet, o.on_ground, o.blocks) {
+            return a;
+        }
+        // 0b. getting to the island across the gap (the guard blocks would fight the bridge)
+        if let Some(g) = self.goal {
+            match super::route::approach(o, g, self.crossings) {
+                Ok(Some(a)) => {
+                    self.crossings += u32::from(matches!(a, EndAct::Cross { .. }));
+                    return a;
+                }
+                Ok(None) if o.on_ground => self.goal = None,
+                Ok(None) => {}
+                Err(_) => self.goal = None,
+            }
+        }
         // 1. never stand where a stumble ends in the void (towers and pillar tops excepted)
         let towering = self.cage.is_some();
         if !towering && !void::safe_stand(o.grid, o.feet, void::EDGE_MARGIN) {

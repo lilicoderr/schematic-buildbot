@@ -182,3 +182,48 @@ fn bucket_use(c: Clutch) -> Option<(&'static str, Vec3)> {
         _ => None,
     }
 }
+
+/// No ground path to `goal`: bridge the gap toward it (Max mode, shield when ghasts or
+/// skeletons are about): the level run, then the stairs up to a higher far side, with a rail on
+/// the hazard side when the blocks allow it. A lower far side is a step off the last block, left
+/// to the walker. Err says why not.
+pub fn cross_gap(f: &mut Fighter, goal: Vec3, ground_path: bool, threats: bool, dim: Dim) -> Result<Report> {
+    f.sense();
+    let plan = {
+        let grid = WorldGrid::new(f.hands.client.ver.tables, &f.hands.client.chunks, f.body.feet);
+        super::gap::plan_in(&grid, f.body.feet, goal, ground_path, threats, kit::blocks(&f.hands), dim)
+    };
+    let c = match plan {
+        Ok(c) => c,
+        Err(why) => return fail(why),
+    };
+    let mut total = Report { done: true, ..Report::default() };
+    for (n, up) in c.legs() {
+        let opts = if up { Opts { mode: super::bridge::Mode::Speed, ..c.opts } } else { c.opts };
+        let r = bridge(f, c.dir, n, opts, up, dim)?;
+        total = Report { placed: total.placed + r.placed, ticks: total.ticks + r.ticks, fell_back: total.fell_back | r.fell_back, clutches: total.clutches + r.clutches, saves: total.saves + r.saves, done: r.done, reason: r.reason };
+        if !r.done {
+            return Ok(total);
+        }
+    }
+    if c.rail {
+        rail_behind(f, &c);
+    }
+    Ok(total)
+}
+
+/// Best effort: curb blocks on the sides of the last cells of the level run, from the end of the
+/// bridge (ghast fireballs and blows then have less to push the bot off with). Failures are
+/// ignored; the bridge itself is already across.
+fn rail_behind(f: &mut Fighter, c: &super::gap::Crossing) {
+    let Some(item) = block_in_kit(f) else { return };
+    let feet = f.body.feet;
+    let (bx, by, bz) = (feet.x.floor() as i32, feet.y.floor() as i32 - 1, feet.z.floor() as i32);
+    let side = if c.dir.0 != 0 { (0, 1) } else { (1, 0) };
+    for back in 0..3 {
+        for s in [-1, 1] {
+            let at = crate::world::BlockPos::new(bx - c.dir.0 * back + side.0 * s, by, bz - c.dir.1 * back + side.1 * s);
+            let _ = f.hands.place_block(item, at);
+        }
+    }
+}

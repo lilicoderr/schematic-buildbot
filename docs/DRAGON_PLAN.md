@@ -68,3 +68,10 @@ The last log line is `done:`, `stuck:`, `stopped (` as the harness parser expect
 cast-frame portal, one Nether trip for rods and pearls (counts from `route::fetch`), a Nether leg to the
 stronghold when `route::nether_shortcut` says it pays, and an optional bed strike with the safety rules in
 `bed.rs` (not wired into the End driver yet). `speedrun/time.rs` compares the stage times with `--goal dragon`.
+
+## Portal transit (nether/transit.rs, portal_link.rs)
+
+Linking rules used (vanilla 1.21.1): a portal looks for an existing one in a square around the scaled position, 16 blocks in the Nether, 128 in the Overworld; only if none is there a new one is built. `portal_link::linked` predicts that pick from the portal memory, so a known portal is reused instead of building a duplicate (`return_plan` also treats a never-crossed portal as the way home when the server would pick the origin).
+
+- `transit::return_home(&mut traveller)`: the way home after a Nether trip: a known portal, or one built at origin/8 (10 obsidian, flint and steel, 10 cobblestone must be carried; checked before walking). Verifies the arrival is within 136 blocks of the origin.
+- `transit::nether_crossing(&mut traveller, (x, z), slack)`: the shortcut when `speedrun::route::nether_shortcut` says so. The stronghold stage calls it with the Overworld estimate (`speedrun::route::nether_target` is only the Nether-side point): enters the Nether, walks to target/8 with `Traveller::travel_near` (bridging via the Fighter), leaves by a known portal ending near the target or builds one, and checks the arrival is within `slack` (use 140 or more for a portal that may link to an existing one). Needs 20 obsidian when no portal is known at either end; `transit::obsidian_needed` tells how many to carry before setting out, and the call refuses before entering the Nether when short.

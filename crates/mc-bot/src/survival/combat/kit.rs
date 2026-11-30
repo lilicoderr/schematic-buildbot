@@ -1,6 +1,6 @@
 //! What the bot wears and holds, read from and changed in the server's inventory.
 
-use super::gear::{armor_piece, best_weapon, weapon_stats};
+use super::gear::{armor_piece, armor_stats as stats_of, best_weapon, weapon_stats};
 use super::threat::Strength;
 use crate::survival::act::click::Click;
 use crate::survival::act::error::Result;
@@ -30,6 +30,11 @@ pub fn has_shield(h: &Hands) -> bool {
 
 pub fn armor_points(h: &Hands) -> u32 {
     (5..9).filter_map(|i| name_at(h, i)).filter_map(armor_piece).map(|a| a.1).sum()
+}
+
+/// (defence points, toughness) of what is worn, read from inventory slots 5..=8.
+pub fn armor_stats(h: &Hands) -> (f64, f64) {
+    stats_of((5..9).filter_map(|i| name_at(h, i)))
 }
 
 /// How long a fight waits for the server to confirm a placed block (a local round trip is a few

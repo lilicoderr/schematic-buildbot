@@ -2,6 +2,7 @@
 //! decision logic over a [`Grid`]; the executor turns an [`EndAct`] into packets.
 //! Rules behind the constants: docs/RE/end.md. **Not live-tested.**
 
+pub mod bedstrike;
 pub mod breath;
 pub mod cage;
 pub mod crystals;
@@ -67,6 +68,12 @@ pub enum EndAct {
     Shield { face: Vec3 },
     /// Jump (to come down on the target for a critical hit).
     Jump,
+    /// Lay a bed on the block `at` (its foot cell) from where the bot stands.
+    PlaceBed { at: BlockPos },
+    /// Click the bed at `at`: in the End it explodes.
+    UseBed { at: BlockPos },
+    /// No ground path to `goal` (a gap in the void): bridge it (`moves::gap::plan`, void-safe).
+    Cross { goal: Vec3 },
     /// Nothing to do.
     Idle,
 }

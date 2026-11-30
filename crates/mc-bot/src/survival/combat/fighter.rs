@@ -59,8 +59,13 @@ pub struct Fighter {
     /// tick or more under fire) and the refusals in a row.
     pub place_ban_until: u32,
     pub place_fails: u32,
+    /// Fall recovery state and the dimension (water buckets only work in the Overworld).
+    pub recovery: crate::survival::moves::knock::Recovery,
+    pub dim: crate::survival::moves::clutch::Dim,
     in_dead_end: bool,
     last_why: Option<Why>,
+    /// Login and respawn packets `sense` set aside for a layer that tracks the dimension.
+    pub dim_packets: std::collections::VecDeque<(i32, mc_proto::buf::PacketBuf)>,
 }
 
 impl Fighter {
@@ -72,10 +77,16 @@ impl Fighter {
     }
 
     pub fn join(addr: &str, host: &str, port: u16, name: &str) -> Result<Fighter> {
-        let hands = Hands::join_watching(addr, (host, port), name, wire::TAPPED, wire::WATCHED)?;
+        Self::join_with(addr, host, port, name, wire::TAPPED, wire::WATCHED)
+    }
+
+    /// Join tapping and watching more than combat needs (the nether traveller adds the
+    /// dimension packets).
+    pub fn join_with(addr: &str, host: &str, port: u16, name: &str, tapped: &'static [i32], watch: &'static [i32]) -> Result<Fighter> {
+        let hands = Hands::join_watching(addr, (host, port), name, tapped, watch)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, pumpkin: Default::default(), wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, pumpkin: Default::default(), wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None, dim_packets: Default::default(), recovery: Default::default(), dim: crate::survival::moves::clutch::Dim::Overworld })
     }
 
     /// Take the server's position as the body's: after a teleport (death, rubber-band) or when
@@ -96,6 +107,10 @@ impl Fighter {
         self.hands.apply();
         let own = self.hands.client.entity_id;
         while let Some((id, mut body)) = self.hands.watched.pop_front() {
+            if id == wire::CB_LOGIN || id == wire::CB_RESPAWN {
+                self.dim_packets.push_back((id, body));
+                continue;
+            }
             self.tracker.on_packet(own, id, &mut body);
         }
         self.resync_body();
@@ -130,6 +145,15 @@ impl Fighter {
 
     /// Decide on what the server has shown so far.
     pub fn think(&mut self) -> Decision {
+        self.think_by(decide)
+    }
+
+    /// What to do about a ghast fireball in flight, while travelling (Done: nothing).
+    pub fn fireball_decision(&mut self) -> Decision {
+        self.think_by(|v, m| super::fireball::fireball_reaction(v, m).unwrap_or(Decision::Done))
+    }
+
+    fn think_by(&mut self, judge: impl FnOnce(&View, &mut Memory) -> Decision) -> Decision {
         let h = &self.hands;
         let grid = WorldGrid::new(h.client.ver.tables, &h.client.chunks, self.body.feet);
         let (mobs, bystanders, projectiles) = (self.tracker.mobs(), self.tracker.bystanders(), self.tracker.projectiles());
@@ -151,7 +175,7 @@ impl Fighter {
             wear: super::supply_live::wear(h),
         };
         let clock = std::time::Instant::now();
-        let decision = decide(&view, &mut self.memory);
+        let decision = judge(&view, &mut self.memory);
         let decided = clock.elapsed();
         if self.stats.ticks.is_multiple_of(5) {
             let inside = is_dead_end(&grid, feet_cell(self.body.feet));

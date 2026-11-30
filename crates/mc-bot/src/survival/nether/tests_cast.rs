@@ -104,3 +104,14 @@ fn long_journeys_go_in_legs_around_lava_and_give_up_at_a_wall_of_it() {
     assert!(travel(&mut body, (90, 64, 0), &mut no_guard).is_err());
     assert!(body.cell().0 < 29);
 }
+
+#[test]
+fn a_lava_sea_with_no_way_round_is_bridged_and_the_journey_goes_on() {
+    let mut w = Synth::flat("netherrack");
+    w.fill((30, 59), (63, 63), (-300, 300), "lava");
+    let mut body = Fake::new(w, (0, 64, 0), &[("cobblestone", 64)]);
+    body.bridges = true;
+    travel(&mut body, (90, 64, 0), &mut no_guard).expect("over the sea");
+    assert_eq!((body.cell(), body.gap_calls), ((90, 64, 0), 1));
+    assert_eq!(body.count("cobblestone"), 64 - 30);
+}

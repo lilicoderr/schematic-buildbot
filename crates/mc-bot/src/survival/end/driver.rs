@@ -1,6 +1,7 @@
 //! The executor loop: one [`Fight`] decision per game tick over a body that can see the End and
 //! act at tick level. `survival::dragon::kill_dragon` runs it on bodies that offer one.
 
+use super::bedstrike::BedStrike;
 use super::fight::{Exit, Fight};
 use super::{Cloud, Crystal, DragonSeen, EndAct, Obs};
 use crate::survival::combat::grid::Grid;
@@ -33,6 +34,10 @@ pub struct Snap {
     pub charged: bool,
     /// The dragon fight is over (dragon dead and the exit portal active).
     pub dragon_dead: bool,
+    /// Beds in the pack (any colour).
+    pub beds: i32,
+    /// Armour points and toughness worn (0, 0 when unknown: the strike then reckons the worst).
+    pub armor: (f64, f64),
 }
 
 /// A body with tick-level control in the End.
@@ -45,16 +50,30 @@ pub trait EndBody {
     fn tick(&mut self) -> Result<(), Fail>;
 }
 
+/// The outcome text when the bot dies in the End: nothing is sent while dead, and the respawn
+/// point is the overworld bed or spawn, so the run has to re-enter through the stronghold portal.
+pub const DIED_IN_END: &str = "died in the End (respawns in the overworld; re-enter through the stronghold portal)";
+
 /// Longest fight before giving up (one hour of ticks).
 pub const MAX_TICKS: u32 = 72_000;
 
 /// Run the fight until the dragon is dead, the bot dies or the time is up.
 pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
-    let mut fight = Fight::new(exit);
+    drive_with(body, exit, max_ticks, false)
+}
+
+/// [`drive`], with the bed strike on the perched dragon when `bed_strike` (it falls back to the
+/// sword and the bow whenever its safety rules say so).
+pub fn drive_with(body: &mut dyn EndBody, exit: Exit, max_ticks: u32, bed_strike: bool) -> Outcome {
+    let mut fight = Fight::new(exit).approaching(Vec3::new(super::dragon::FOUNTAIN.0, 64.0, super::dragon::FOUNTAIN.1));
+    let mut bed = bed_strike.then(BedStrike::default);
     for _ in 0..max_ticks {
         let s = body.snap();
         if s.dragon_dead && (exit == Exit::Stay || s.exited) {
             return Outcome::Done;
+        }
+        if s.health <= 0.0 {
+            return Outcome::Stuck(DIED_IN_END.into());
         }
         let act = {
             let grid = body.grid();
@@ -77,13 +96,13 @@ pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
                 phase: s.phase,
                 portal: s.portal,
             };
-            fight.step(&o, s.charged)
+            bed.as_mut().and_then(|b| b.step(&o, s.beds, s.armor)).unwrap_or_else(|| fight.step(&o, s.charged))
         };
         let res = body.act(&act).and_then(|()| body.tick());
         match res {
             Ok(()) => {}
             Err(Fail::Lost(w)) => return Outcome::Interrupted(w),
-            Err(Fail::Died) => return Outcome::Stuck("died in the End".into()),
+            Err(Fail::Died) => return Outcome::Stuck(DIED_IN_END.into()),
             Err(Fail::Soft(_)) => {}
         }
     }
@@ -93,5 +112,38 @@ pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
 impl<G: Grid + ?Sized> Grid for &G {
     fn kind(&self, p: crate::world::BlockPos) -> crate::survival::combat::grid::Kind {
         (**self).kind(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::survival::end::sim_end::Sim;
+
+    /// A dead body: any act is a bug.
+    struct Dead(Sim, u32);
+    impl EndBody for Dead {
+        fn grid(&self) -> Box<dyn Grid + '_> {
+            self.0.grid()
+        }
+        fn snap(&self) -> Snap {
+            let mut s = self.0.snap();
+            s.health = 0.0;
+            s
+        }
+        fn act(&mut self, _: &EndAct) -> Result<(), Fail> {
+            self.1 += 1;
+            Ok(())
+        }
+        fn tick(&mut self) -> Result<(), Fail> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_dead_bot_sends_nothing_and_reports_the_death() {
+        let mut d = Dead(Sim::new(), 0);
+        assert_eq!(drive(&mut d, Exit::Stay, 100), Outcome::Stuck(DIED_IN_END.into()));
+        assert_eq!(d.1, 0);
     }
 }

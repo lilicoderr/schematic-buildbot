@@ -111,3 +111,112 @@ pub fn exit_search(from: Dim, at: BlockPos) -> Option<(Dim, (i32, i32), i32)> {
         _ => None,
     }
 }
+
+/// How to get back to where the trip started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Return {
+    /// Walk to this remembered portal and step in: it leads to the origin.
+    Known(Place),
+    /// No portal here would lead to the origin: build and light one at `at` (the origin's
+    /// coordinates scaled by 1/8 or 8, the height kept), and the server links it to the origin.
+    Build { dim: Dim, at: BlockPos },
+}
+
+/// The way back to `origin` (a portal the trip entered by) for a bot standing at `here`.
+/// A remembered portal counts only if the server would pick the origin from it: the portal's
+/// own link leads to within the search square of the origin, not merely nearby.
+pub fn return_plan(mem: &PortalMemory, here: Place, origin: Place) -> Option<Return> {
+    let (dim, (x, z), _) = exit_search(origin.dim, origin.at)?;
+    if here.dim != dim {
+        return None;
+    }
+    let (_, _, half) = exit_search(dim, BlockPos::new(x, origin.at.y, z))?;
+    let leads_home = |p: &Portal| {
+        p.place.dim == dim
+            && match p.leads_to {
+                Some(t) => {
+                    t.dim == origin.dim
+                        && (t.at.x - origin.at.x).abs() <= half
+                        && (t.at.z - origin.at.z).abs() <= half
+                }
+                // never crossed: the server would pick the nearest portal there, maybe the origin
+                None => super::portal_link::linked(mem, p.place).is_some_and(|t| same(t, origin)),
+            }
+    };
+    let best = mem
+        .portals
+        .iter()
+        .filter(|p| leads_home(p))
+        .min_by_key(|p| {
+            let (dx, dz) = (
+                i64::from(p.place.at.x - here.at.x),
+                i64::from(p.place.at.z - here.at.z),
+            );
+            dx * dx + dz * dz
+        });
+    Some(match best {
+        Some(p) => Return::Known(p.place),
+        None => Return::Build {
+            dim,
+            at: BlockPos::new(x, origin.at.y, z),
+        },
+    })
+}
+
+#[cfg(test)]
+mod return_tests {
+    use super::*;
+
+    fn at(dim: Dim, x: i32, z: i32) -> Place {
+        Place {
+            dim,
+            at: BlockPos::new(x, 70, z),
+        }
+    }
+
+    #[test]
+    fn a_nether_portal_is_built_at_an_eighth_of_the_overworld_origin() {
+        let origin = at(Dim::Overworld, 805, -402);
+        let here = at(Dim::Nether, 130, -40);
+        let plan = return_plan(&PortalMemory::default(), here, origin);
+        assert_eq!(
+            plan,
+            Some(Return::Build {
+                dim: Dim::Nether,
+                at: BlockPos::new(100, 70, -51)
+            })
+        );
+    }
+
+    #[test]
+    fn the_portal_the_trip_came_out_of_is_the_way_back() {
+        let origin = at(Dim::Overworld, 800, 0);
+        let exit = at(Dim::Nether, 100, 0);
+        let mut mem = PortalMemory::default();
+        mem.crossed(origin, exit);
+        assert_eq!(
+            return_plan(&mem, at(Dim::Nether, 130, 20), origin),
+            Some(Return::Known(exit))
+        );
+    }
+
+    #[test]
+    fn a_portal_that_leads_somewhere_else_is_not_the_way_back() {
+        let origin = at(Dim::Overworld, 800, 0);
+        let mut mem = PortalMemory::default();
+        mem.crossed(at(Dim::Overworld, 2000, 2000), at(Dim::Nether, 250, 250));
+        assert!(matches!(
+            return_plan(&mem, at(Dim::Nether, 250, 250), origin),
+            Some(Return::Build { .. })
+        ));
+    }
+
+    #[test]
+    fn the_plan_only_exists_in_the_dimension_the_exit_lies_in() {
+        let origin = at(Dim::Overworld, 800, 0);
+        assert_eq!(
+            return_plan(&PortalMemory::default(), at(Dim::Overworld, 0, 0), origin),
+            None
+        );
+    }
+}

@@ -5,10 +5,11 @@
 
 pub mod bridge;
 pub mod clutch;
+pub mod gap;
 pub mod knock;
 pub mod live;
 pub mod phys;
 #[cfg(test)]
-mod sim;
+pub mod sim;
 #[cfg(test)]
 mod sim_tests;

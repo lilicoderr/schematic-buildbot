@@ -43,6 +43,12 @@ impl Fighter {
             }
             self.tell_team();
             turns = turns.saturating_sub(1);
+            match self.clutch_if_falling() {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(_) if self.tracker.died => break Outcome::Died,
+                Err(e) => return Err(e),
+            }
             if Instant::now() >= end || turns == 0 {
                 break if self.stats.walled_in { Outcome::Walled } else { Outcome::TimeUp };
             }

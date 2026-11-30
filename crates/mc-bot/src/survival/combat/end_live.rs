@@ -1,6 +1,7 @@
 //! The dragon fight on a live [`Fighter`]: the End's entities become a [`Snap`], and each
 //! [`EndAct`] is carried out with the fighter's own packet-level actions.
 
+use super::bed_live::bed_count;
 use super::fighter::Fighter;
 use super::grid::Grid;
 use super::kit;
@@ -125,6 +126,15 @@ impl Fighter {
             EndAct::Strike { aim, .. } => self.strike_head(*aim),
             EndAct::Hold { face } => self.execute(Decision::Hold { face: *face }),
             EndAct::Shield { face } => self.execute(Decision::Block { face: *face, path: Vec::new() }),
+            EndAct::PlaceBed { at } => self.lay_bed(*at),
+            EndAct::UseBed { at } => self.click_bed(*at),
+            EndAct::Cross { goal } => {
+                let dim = crate::survival::moves::clutch::Dim::End;
+                if let Err(e) = crate::survival::moves::live::cross_gap(self, *goal, false, false, dim) {
+                    eprintln!("end: cross the gap: {e}");
+                }
+                self.execute(Decision::Done)
+            }
             EndAct::Idle => self.execute(Decision::Done),
         }
     }
@@ -157,12 +167,18 @@ impl EndBody for Fighter {
             phase: end.phase(),
             charged: self.since_swing >= 12,
             dragon_dead: end.dragon_dead(),
+            beds: bed_count(&self.hands),
+            armor: kit::armor_stats(&self.hands),
             portal: self.portal_cell(),
             exited: self.portal_cell().is_some_and(|p| self.body.feet.horiz_dist(p) < 0.5),
         }
     }
 
     fn act(&mut self, a: &EndAct) -> std::result::Result<(), Fail> {
+        if self.hands.vitals.health <= 0.0 {
+            return Err(Fail::Died);
+        }
+        self.dim = crate::survival::moves::clutch::Dim::End;
         // endermen about: the pumpkin goes on first (inventory work, no game tick)
         let bow_act = matches!(a, EndAct::Shoot { .. });
         let near = self.tracker.end.enders().iter().filter(|e| e.dist(self.body.feet) < 40.0).count();

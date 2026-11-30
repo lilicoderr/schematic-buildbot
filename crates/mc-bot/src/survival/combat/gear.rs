@@ -47,6 +47,20 @@ pub fn armor_piece(name: &str) -> Option<(usize, u32)> {
     Some((5 + slot, points[slot]))
 }
 
+/// Toughness of one armour piece: diamond 2, netherite 3, the rest none.
+pub fn armor_toughness(name: &str) -> f64 {
+    match name.rsplit_once('_') {
+        Some(("diamond", _)) => 2.0,
+        Some(("netherite", _)) => 3.0,
+        _ => 0.0,
+    }
+}
+
+/// Total (defence points, toughness) of worn pieces named in slots 5..=8.
+pub fn armor_stats<'a>(worn: impl IntoIterator<Item = &'a str>) -> (f64, f64) {
+    worn.into_iter().filter_map(|n| armor_piece(n).map(|a| (f64::from(a.1), armor_toughness(n)))).fold((0.0, 0.0), |s, a| (s.0 + a.0, s.1 + a.1))
+}
+
 /// A sword sweep also damages whatever stands next to the target (docs/RE/combat.md). It is only
 /// allowed when nothing that is not one of the four mobs, above all no player, is anywhere near.
 pub fn sweep_safe(target: Vec3, bystanders: &[Vec3]) -> bool {
@@ -65,6 +79,16 @@ mod tests {
         assert_eq!(charge_ticks(Some("iron_sword")), 13);
         assert_eq!(armor_piece("iron_chestplate"), Some((6, 6)));
         assert_eq!(armor_piece("stick"), None);
+    }
+
+    #[test]
+    fn known_kits_have_known_armor() {
+        let kit = |t: &str| ["helmet", "chestplate", "leggings", "boots"].map(|k| format!("{t}_{k}"));
+        let stats = |t: &str| armor_stats(kit(t).iter().map(String::as_str));
+        assert_eq!(stats("iron"), (15.0, 0.0));
+        assert_eq!(stats("diamond"), (20.0, 8.0));
+        assert_eq!(stats("netherite"), (20.0, 12.0));
+        assert_eq!(armor_stats(["stick", "diamond_helmet"]), (3.0, 2.0));
     }
 
     #[test]

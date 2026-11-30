@@ -2,6 +2,7 @@
 //! never harmed) and the pushes the server gives the bot.
 
 use super::mobdata;
+use crate::data::entities as E;
 use super::mobs::{Hostile, MobKind, ARROW_TYPE};
 use super::projectile::{Kind, Projectile};
 use super::wire::{self, DataValue};
@@ -12,7 +13,11 @@ use std::collections::HashMap;
 /// Ticks an arrow may still be flying after the skeleton lowered its bow.
 const ARROW_FLIGHT: i32 = 14;
 /// Entity types that are not alive: item, experience orb, arrow, area effect cloud.
-const LIFELESS: [i32; 8] = [58, 36, ARROW_TYPE, 3, 1, 26, 30, 31];
+const LIFELESS: [i32; 10] = [E::ITEM, E::EVOKER_FANGS, ARROW_TYPE, E::ARMOR_STAND, E::AREA_EFFECT_CLOUD, E::DRAGON_FIREBALL, E::END_CRYSTAL, E::ENDER_DRAGON, FIREBALL_TYPE, E::SMALL_FIREBALL];
+/// The ghast's fireball (registry name `fireball`, 62; 41 is the firework rocket).
+pub const FIREBALL_TYPE: i32 = E::FIREBALL;
+/// A fireball is followed this long (it flies far and never slows).
+const FIREBALL_LIFE: i32 = 120;
 /// Ticks an arrow is followed after it appeared (a 15 block shot flies about 10): one that was
 /// stuck in a block is not extrapolated forever.
 const ARROW_LIFE: i32 = 40;
@@ -95,9 +100,13 @@ impl Tracker {
                 self.loosed.remove(&eid);
                 self.arrows.remove(&eid);
                 self.end.remove(eid);
-                if matches!(type_id, 1 | 26 | 30 | 31 | 33) {
+                if matches!(type_id, E::AREA_EFFECT_CLOUD | E::DRAGON_FIREBALL | E::END_CRYSTAL | E::ENDER_DRAGON | E::ENDERMAN) {
                     let (yaw, vel) = wire::trailing(b).unwrap_or((0.0, Vec3::new(0.0, 0.0, 0.0)));
                     self.end.add(eid, type_id, pos, yaw, vel);
+                }
+                if type_id == FIREBALL_TYPE || type_id == E::SMALL_FIREBALL {
+                    let vel = wire::trailing_motion(b).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
+                    self.arrows.insert(eid, (Projectile { id: eid, kind: Kind::Fireball, pos, vel }, 0));
                 }
                 if type_id == ARROW_TYPE {
                     let vel = wire::trailing_motion(b).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
@@ -179,8 +188,8 @@ impl Tracker {
         for &(index, value) in values {
             match (index, value) {
                 // blaze: bit 0 of its flags is set while it charges and looses fireballs
-                (16, DataValue::Byte(f)) if m.kind() == MobKind::Other(8) => m.drawing = f & 1 != 0,
-                (8, DataValue::Byte(f)) if m.kind() == MobKind::Skeleton => {
+                (E::DATA_BLAZE_FLAGS, DataValue::Byte(f)) if m.kind() == MobKind::Other(E::BLAZE) => m.drawing = f & 1 != 0,
+                (E::DATA_HAND_STATES, DataValue::Byte(f)) if m.kind() == MobKind::Skeleton => {
                     let drawing = f & 1 != 0;
                     if !drawing && m.drawing && m.draw_ticks >= 15 {
                         self.loosed.insert(eid, ARROW_FLIGHT);
@@ -191,18 +200,19 @@ impl Tracker {
                     }
                     m.drawing = drawing || self.loosed.contains_key(&eid);
                 }
-                (9, DataValue::Float(h)) => m.health = h,
+                (E::DATA_HEALTH, DataValue::Float(h)) => m.health = h,
                 // slime and magma cube: size 1, 2 or 4 (index 16, after the mob flags)
-                (16, DataValue::Int(s)) if matches!(m.kind(), MobKind::Other(93 | 67)) => {
+                (E::DATA_SLIME_SIZE, DataValue::Int(s)) if matches!(m.kind(), MobKind::Other(E::SLIME | E::MAGMA_CUBE)) => {
                     m.size = s.clamp(1, 127);
                     m.health = mobdata::slime_health(m.size);
                 }
                 // enderman: index 17 is "creepy", the open-mouthed screaming of an angry one
-                (17, DataValue::Bool(angry)) if m.kind() == MobKind::Other(33) => m.aggressive = angry,
-                (15, DataValue::Byte(_)) if m.kind() == MobKind::Other(33) => {}
-                (15, DataValue::Byte(f)) => m.aggressive = f & 4 != 0,
-                (16, DataValue::Int(dir)) if m.kind() == MobKind::Creeper => m.swelling = dir > 0,
-                (16, DataValue::Bool(baby)) if matches!(m.kind(), MobKind::Zombie | MobKind::Other(78)) => m.baby = baby,
+                (E::DATA_ENDERMAN_SCREAMING, DataValue::Bool(angry)) if m.kind() == MobKind::Other(E::ENDERMAN) => m.aggressive = angry,
+                (E::DATA_MOB_FLAGS, DataValue::Byte(_)) if m.kind() == MobKind::Other(E::ENDERMAN) => {}
+                (E::DATA_MOB_FLAGS, DataValue::Byte(f)) => m.aggressive = f & E::MOB_FLAG_AGGRESSIVE != 0,
+                (E::DATA_CREEPER_STATE, DataValue::Int(dir)) if m.kind() == MobKind::Creeper => m.swelling = dir > 0,
+                (E::DATA_ZOMBIE_BABY, DataValue::Bool(baby)) if m.kind() == MobKind::Zombie => m.baby = baby,
+                (E::DATA_PIGLIN_BABY, DataValue::Bool(baby)) if m.kind() == MobKind::Other(E::PIGLIN) => m.baby = baby,
                 _ => {}
             }
         }
@@ -221,6 +231,9 @@ impl Tracker {
         self.arrows.retain(|_, a| {
             a.1 += 1;
             a.0.pos = Vec3::new(a.0.pos.x + a.0.vel.x, a.0.pos.y + a.0.vel.y, a.0.pos.z + a.0.vel.z);
+            if a.0.kind == Kind::Fireball {
+                return a.1 < FIREBALL_LIFE;
+            }
             a.0.vel = Vec3::new(a.0.vel.x * 0.99, a.0.vel.y * 0.99 - 0.05, a.0.vel.z * 0.99);
             a.1 < ARROW_LIFE
         });
@@ -270,6 +283,64 @@ mod tests {
     }
 
     #[test]
+    fn a_ghast_fireball_is_tracked_and_flies_straight() {
+        let mut t = Tracker::default();
+        let mut b = PacketBuf::new();
+        b.write_varint(5);
+        b.write_uuid(1);
+        b.write_varint(FIREBALL_TYPE);
+        for v in [0.0, 64.0, 30.0] {
+            b.write_f64(v);
+        }
+        b.write_u8(0);
+        b.write_u8(0);
+        b.write_u8(0);
+        b.write_varint(0);
+        for v in [0i16, 0, -8000] {
+            b.write_i16(v);
+        }
+        t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+        assert!(t.mobs().is_empty() && t.bystanders().is_empty());
+        for _ in 0..10 {
+            t.tick();
+        }
+        let p = t.projectiles();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].kind, Kind::Fireball);
+        assert!((p[0].pos.z - 20.0).abs() < 1e-6 && (p[0].vel.z + 1.0).abs() < 1e-6, "{:?}", p[0]);
+    }
+
+    #[test]
+    fn a_blaze_volley_of_small_fireballs_is_tracked_and_covered() {
+        let mut t = Tracker::default();
+        for (n, z) in [(5, 30.0), (6, 36.0), (7, 42.0)] {
+            let mut b = PacketBuf::new();
+            b.write_varint(n);
+            b.write_uuid(1);
+            b.write_varint(E::SMALL_FIREBALL);
+            for v in [0.5, 65.0, z] {
+                b.write_f64(v);
+            }
+            b.write_u8(0);
+            b.write_u8(0);
+            b.write_u8(0);
+            b.write_varint(0);
+            for v in [0i16, 0, -8000] {
+                b.write_i16(v);
+            }
+            t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+        }
+        assert!(t.mobs().is_empty() && t.bystanders().is_empty());
+        let p = t.projectiles();
+        assert_eq!(p.len(), 3);
+        assert!(p.iter().all(|q| q.kind == Kind::Fireball));
+        // balls 6 ticks (6 blocks) apart land 6 ticks apart, so the shield turns for each in order
+        let plan = super::super::projectile::cover_plan(&p, Vec3::new(0.5, 64.0, 0.5));
+        assert_eq!(plan.len(), 3);
+        assert!(plan.windows(2).all(|w| w[1].arrives - w[0].arrives == 6), "{plan:?}");
+    }
+
+    #[test]
     fn a_player_reusing_a_mob_id_is_not_a_target() {
         use crate::survival::combat::mobs::PLAYER_TYPE;
         let mut t = Tracker::default();
@@ -297,6 +368,16 @@ mod tests {
         }
         b.write_u8(0xff);
         t.on_packet(1, wire::CB_SET_ENTITY_DATA, &mut b).unwrap();
+    }
+
+    #[test]
+    fn piglin_baby_flag_is_index_17_not_the_zombification_immunity_at_16() {
+        let mut t = Tracker::default();
+        add(&mut t, 5, 78);
+        data(&mut t, 5, &[(16, 8, 1)]);
+        assert!(!t.mob(5).unwrap().baby);
+        data(&mut t, 5, &[(17, 8, 1)]);
+        assert!(t.mob(5).unwrap().baby);
     }
 
     #[test]
