@@ -141,6 +141,7 @@ fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fig
             state_file
         ));
     }
+    state.since = Some(Instant::now());
     let fighter = Fighter::join(&format!("{host}:{port}"), &host, port, &a.name)
         .unwrap_or_else(|e| fail(tr!("cannot join: {}", "접속 실패: {}", e)));
     let mut run = Run::new(fighter, state);
@@ -156,7 +157,9 @@ fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fig
         let t = started.elapsed().as_secs();
         println!("[{:02}:{:02}] {line}", t / 60, t % 60);
     });
-    run.deadline = a.minutes.map(|m| started + Duration::from_secs(m * 60));
+    // the budget counts the time of earlier sessions of this state file too
+    let used = run.state.elapsed;
+    run.deadline = a.minutes.map(|m| started + Duration::from_secs((m * 60).saturating_sub(used)));
     run
 }
 

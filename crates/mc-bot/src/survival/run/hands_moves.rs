@@ -114,12 +114,20 @@ impl Hands {
         self.inv.carried = None;
         self.vitals.health = 20.0;
         self.vitals.food = 20;
+        // health updates still queued are from before the respawn: a stale zero must not count
+        // as a second death
+        if let Some(t) = self.client.tap.as_mut() {
+            t.queue.retain(|(id, _)| *id != crate::survival::act::ids::CB_SET_HEALTH);
+        }
         if !self.client.respawn(3, Duration::from_secs(8))? {
             return fail("the server sent no position after three respawn requests");
         }
         self.idle(Duration::from_secs(4))?;
         self.client.land()?;
         self.apply();
+        if !self.client.is_dead() && self.vitals.health <= 0.0 {
+            self.vitals.health = 20.0;
+        }
         self.alive()
     }
 }

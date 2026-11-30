@@ -163,7 +163,7 @@ impl Hands {
     /// The server says the bot is dead: it logged out on the death screen (health 0 arrives
     /// before the first position), or it was killed just now.
     pub fn dead(&self) -> bool {
-        self.vitals.health <= 0.0 || matches!(self.client.kicked.as_deref(), Some("died") | Some("사망"))
+        self.client.is_dead() || matches!(self.client.kicked.as_deref(), Some("died") | Some("사망"))
     }
 
     /// Fail if the server disconnected the bot (or it died).

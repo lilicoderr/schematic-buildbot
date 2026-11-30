@@ -12,7 +12,7 @@ use std::time::Duration;
 /// Sort a failed action into: dead, gone, or worth another try.
 pub(super) fn sorted<T>(h: &Hands, result: io::Result<T>) -> Res<T> {
     let died = crate::tr!("died", "사망");
-    if h.vitals.health <= 0.0 || h.client.kicked.as_deref() == Some(died.as_str()) {
+    if h.client.is_dead() || h.client.kicked.as_deref() == Some(died.as_str()) {
         return Err(Fail::Died);
     }
     result.map_err(|e| match &h.client.kicked {
@@ -135,6 +135,9 @@ impl Body for Hands {
     }
     fn is_night(&self) -> bool {
         Hands::is_night(self)
+    }
+    fn day_time(&self) -> Option<i64> {
+        self.day_time
     }
     fn health(&self) -> f32 {
         self.vitals.health

@@ -11,6 +11,10 @@ use crate::world::BlockPos;
 
 pub const HAZARD: u32 = 100;
 pub const FLEE: u32 = 80;
+/// Walling in beats running (a cornered bot cannot outrun a zombie) but not a hazard.
+pub const SHELTER: u32 = 75;
+/// Blocks needed to wall in with.
+pub const SEAL_BLOCKS: u32 = 4;
 pub const DANGER: u32 = 70;
 pub const BLOCK: u32 = 65;
 pub const FIGHT: u32 = 65;
@@ -28,6 +32,8 @@ pub const EAT_HURT: f32 = 14.0;
 pub enum Duty {
     Hazard,
     Flee,
+    /// Wall in with blocks and let the mobs be.
+    Shelter,
     Danger,
     /// Shield up against an aimed skeleton.
     Block,
@@ -61,6 +67,9 @@ pub struct Facts {
     pub hunger: i32,
     pub armor: u32,
     pub threat: Threat,
+    pub night: bool,
+    /// Building blocks carried.
+    pub blocks: u32,
 }
 
 /// How many hostiles the bot can take on: AltoClef's `canDealWith`.
@@ -80,6 +89,7 @@ pub fn priority(duty: Duty, f: &Facts) -> u32 {
     match duty {
         Duty::Hazard => HAZARD,
         Duty::Flee => FLEE,
+        Duty::Shelter => SHELTER,
         Duty::Danger => DANGER,
         Duty::Block => BLOCK,
         Duty::Fight => FIGHT,
@@ -104,6 +114,9 @@ pub fn pick(f: &Facts) -> (Duty, u32) {
     let strong = t.hostiles > 0 && capacity(f.armor, t.sword_damage) > t.hostiles;
     up.push((Duty::Fight, strong));
     up.push((Duty::Flee, t.hostiles > 0 && !strong));
+    let weak_night = f.night && f.armor < super::care::NIGHT_ARMOR && (t.hostiles >= 2 || f.health < 14.0);
+    let dangerous = !strong || in_danger(f.armor, f.health, t.hostiles) || weak_night;
+    up.push((Duty::Shelter, t.hostiles > 0 && f.blocks >= SEAL_BLOCKS && dangerous));
     let mut best = (Duty::Task, 0);
     for (duty, on) in up {
         let p = priority(duty, f);
@@ -177,8 +190,52 @@ fn run_away<B: Body>(body: &mut B, from: Cell) -> Res<bool> {
     Ok(moved)
 }
 
+fn blocks(body: &impl Body) -> u32 {
+    let inv = body.carried();
+    super::ctx::SCAFFOLD.iter().filter_map(|s| inv.items.get(*s)).sum()
+}
+
+fn solid(body: &impl Body, c: Cell) -> bool {
+    !passable(named(body, c))
+}
+
+/// Foot and head cells on all four sides, and the roof, are solid.
+pub fn walled_in(body: &impl Body) -> bool {
+    let f = body.feet();
+    MOVES.iter().all(|d| solid(body, (f.0 + d.0, f.1, f.2 + d.1)) && solid(body, (f.0 + d.0, f.1 + 1, f.2 + d.1))) && solid(body, (f.0, f.1 + 2, f.2))
+}
+
+/// Wall the four sides in and lay the roof (on a wall top first); `true` if anything was placed.
+fn seal_in<B: Body>(body: &mut B) -> Res<bool> {
+    if walled_in(body) {
+        return Ok(false);
+    }
+    let f = body.feet();
+    let mut any = false;
+    for d in MOVES {
+        match body.wall_off((f.0 + d.0 * 2, f.1, f.2 + d.1 * 2)) {
+            Ok(()) => any = true,
+            Err(Fail::Soft(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let inv = body.carried();
+    if let Some(item) = super::ctx::SCAFFOLD.iter().copied().find(|s| inv.items.get(*s).is_some_and(|n| *n > 0)) {
+        for p in [BlockPos::new(f.0 + 1, f.1 + 2, f.2), BlockPos::new(f.0, f.1 + 2, f.2)] {
+            if !solid(body, (p.x, p.y, p.z)) {
+                match body.place_at(item, p) {
+                    Ok(()) => any = true,
+                    Err(Fail::Soft(_)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+    Ok(any)
+}
+
 fn facts<B: Body>(body: &B) -> Facts {
-    Facts { hazard: hazard_at(body, body.feet()), health: body.health(), hunger: body.food(), armor: body.armor_points(), threat: body.threat() }
+    Facts { hazard: hazard_at(body, body.feet()), health: body.health(), hunger: body.food(), armor: body.armor_points(), threat: body.threat(), night: body.is_night(), blocks: blocks(body) }
 }
 
 /// The arbiter between the loop and the combat guard: it takes the body for the duties of its
@@ -212,6 +269,7 @@ impl<B: Body, G: Guard<B>> Guard<B> for Arbiter<G> {
                 Some(from) => run_away(body, from)?,
                 None => false,
             },
+            Duty::Shelter => seal_in(body)?,
             Duty::Eat => {
                 match body.eat() {
                     Ok(()) | Err(Fail::Soft(_)) => {}

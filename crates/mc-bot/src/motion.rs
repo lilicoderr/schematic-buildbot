@@ -96,6 +96,8 @@ pub struct MoveStats {
 pub struct MoveGuard {
     last_ms: Option<u64>,
     dead: bool,
+    /// Deaths seen: one per alive-to-dead change, however many health-0 packets arrive.
+    pub deaths: u32,
     pub stats: MoveStats,
 }
 
@@ -107,6 +109,17 @@ impl MoveGuard {
 
     pub fn is_dead(&self) -> bool {
         self.dead
+    }
+
+    /// A health update from the server; `true` when it is a new death. Further zero-health
+    /// updates while already dead (the death screen repeats them) are not one.
+    pub fn on_health(&mut self, health: f32) -> bool {
+        if health > 0.0 || self.dead {
+            return false;
+        }
+        self.dead = true;
+        self.deaths += 1;
+        true
     }
 
     /// The server set our position and we confirmed: alive again, and the resync may go at once.
@@ -139,6 +152,27 @@ mod tests {
 
     fn p(x: f64, z: f64) -> Vec3 {
         Vec3::new(x, 65.0, z)
+    }
+
+    #[test]
+    fn death_respawn_teleport_health_is_one_death_and_no_move_before_the_confirm() {
+        let mut g = MoveGuard::default();
+        assert!(matches!(g.admit(p(1.0, 1.0), 0), Admit::Send(_)));
+        assert!(g.on_health(0.0), "the death");
+        assert!(!g.on_health(0.0), "the death screen repeats the update");
+        for t in [100, 200, 300] {
+            assert_eq!(g.admit(p(2.0, 2.0), t), Admit::Dead, "no move while dead");
+        }
+        // the respawn teleport arrives: confirmed, alive, the resync goes at once
+        g.teleported();
+        assert!(matches!(g.admit(p(0.5, 0.5), 400), Admit::Send(_)));
+        // the health update that follows the respawn is alive: nothing counted
+        assert!(!g.on_health(20.0));
+        assert_eq!(g.deaths, 1);
+        assert_eq!(g.stats.while_dead, 3);
+        // dying again is a second death
+        assert!(g.on_health(0.0));
+        assert_eq!(g.deaths, 2);
     }
 
     #[test]
