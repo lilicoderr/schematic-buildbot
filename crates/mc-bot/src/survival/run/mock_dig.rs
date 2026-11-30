@@ -39,6 +39,7 @@ impl Mock {
             let item: &'static str = match d {
                 "raw_iron" => "raw_iron",
                 "coal" => "coal",
+                "flint" => "flint",
                 _ => key.unwrap_or("dirt"),
             };
             self.drops.push((p, item));
