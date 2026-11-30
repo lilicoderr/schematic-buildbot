@@ -307,6 +307,19 @@ impl Body for Fighter {
     fn crop_age(&self, p: BlockPos) -> Option<u8> { Body::crop_age(&self.hands, p) }
 }
 
+impl Fighter {
+    /// SURVIVAL_DIAG only: held item, eye to hitbox distance and height offset of the target.
+    fn diag_camp_move(&self, m: super::body::CampMove) {
+        use super::body::CampMove;
+        let (CampMove::Strike(id) | CampMove::Shoot(id) | CampMove::Shield(id)) = m else { return };
+        let Some(mob) = self.tracker.mob(id) else { return };
+        let feet = self.hands.client.feet;
+        let held = crate::survival::combat::kit::held(&self.hands).unwrap_or("-");
+        let ed = crate::survival::combat::sight::eye_distance(feet, mob);
+        eprintln!("diag camp {m:?} held={held} eye_dist={ed:.2} dy={:.2} flat={:.2} drawn={} blaze=({:.1},{:.1},{:.1}) me=({:.1},{:.1},{:.1})", mob.pos.y - feet.y, mob.pos.horiz_dist(feet), self.drawn, mob.pos.x, mob.pos.y, mob.pos.z, feet.x, feet.y, feet.z);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,18 +346,5 @@ mod tests {
         assert!(engages(&close, &guard.given_up, now + RETRY, 20.0), "tried again after a pause");
         assert!(!engages(&far, &guard.given_up, now + RETRY, 17.0), "still left alone while far");
         assert!(engages(&[(7, 12.0), (9, 20.0)], &guard.given_up, now, 20.0), "another mob still counts");
-    }
-}
-
-impl Fighter {
-    /// SURVIVAL_DIAG only: held item, eye to hitbox distance and height offset of the target.
-    fn diag_camp_move(&self, m: super::body::CampMove) {
-        use super::body::CampMove;
-        let (CampMove::Strike(id) | CampMove::Shoot(id) | CampMove::Shield(id)) = m else { return };
-        let Some(mob) = self.tracker.mob(id) else { return };
-        let feet = self.hands.client.feet;
-        let held = crate::survival::combat::kit::held(&self.hands).unwrap_or("-");
-        let ed = crate::survival::combat::sight::eye_distance(feet, mob);
-        eprintln!("diag camp {m:?} held={held} eye_dist={ed:.2} dy={:.2} flat={:.2} drawn={} blaze=({:.1},{:.1},{:.1}) me=({:.1},{:.1},{:.1})", mob.pos.y - feet.y, mob.pos.horiz_dist(feet), self.drawn, mob.pos.x, mob.pos.y, mob.pos.z, feet.x, feet.y, feet.z);
     }
 }
