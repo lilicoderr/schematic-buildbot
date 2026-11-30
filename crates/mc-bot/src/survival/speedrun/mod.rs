@@ -46,6 +46,21 @@ pub fn steps(have: &Inventory, seed_known: bool) -> Vec<Step> {
 }
 
 pub fn run<B: Body>(run: &mut Run<B>) -> Outcome {
+    chain(run, true)
+}
+
+/// The stages from the portal to the dragon, one after the other, wherever the bot stands now
+/// (the hooks walk through the portals). `speedrun` picks the bed strike; any other run first
+/// fetches what the portal needs that the diamond kit does not hold.
+pub fn chain<B: Body>(run: &mut Run<B>, speedrun: bool) -> Outcome {
+    use crate::survival::nether::dimension::Dim;
+    if !speedrun && run.body.dimension() == Some(Dim::Overworld) {
+        let portal_kit = [("bucket", 2), ("flint_and_steel", 1)].iter().map(|(k, n)| (k.to_string(), *n)).collect();
+        match run.run(&portal_kit) {
+            Outcome::Done => {}
+            other => return other,
+        }
+    }
     let have = run.body.carried();
     for step in steps(&have, !run.strongholds.is_empty()) {
         let out = match step {
@@ -54,7 +69,7 @@ pub fn run<B: Body>(run: &mut Run<B>) -> Outcome {
             Step::Pearls(n) => dragon::ender_pearls(run, n),
             Step::Eyes(n) => dragon::eyes_of_ender(run, n),
             Step::Stronghold => dragon::stronghold_portal(run),
-            Step::Dragon => dragon::kill_dragon_as(run, true),
+            Step::Dragon => dragon::kill_dragon_as(run, speedrun),
         };
         if out != Outcome::Done {
             return out;

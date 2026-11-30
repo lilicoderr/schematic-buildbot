@@ -16,3 +16,11 @@ pub mod speedrun;
 pub mod stronghold;
 pub mod team;
 pub mod moves;
+#[cfg(test)]
+mod dragon_e2e;
+#[cfg(test)]
+mod dragon_e2e_body;
+#[cfg(test)]
+mod dragon_e2e_nb;
+#[cfg(test)]
+mod dragon_e2e_far;
