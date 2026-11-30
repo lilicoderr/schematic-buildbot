@@ -447,6 +447,12 @@ impl PlayClient {
         Ok(start_y - self.feet.y)
     }
 
+    /// Get up out of a bed (player_command, stop sleeping). Not live-tested.
+    pub fn leave_bed(&mut self) -> io::Result<()> {
+        let b = codec::player_command(self.ver.layout, self.entity_id, PlayerAction::StopSleeping);
+        self.conn.send(self.ver.packets().sb_play_player_command, b.as_slice())
+    }
+
     /// Sprint (or walk again). Tells the server, like the vanilla client, and changes the stride.
     pub fn set_sprint(&mut self, on: bool) -> io::Result<()> {
         let action = if on { PlayerAction::StartSprinting } else { PlayerAction::StopSprinting };

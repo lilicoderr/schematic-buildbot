@@ -133,6 +133,13 @@ impl<B: Body> Run<B> {
         if self.shelter_failed == Some(night) {
             return Ok(());
         }
+        if self.bed_tried != Some(night) {
+            self.bed_tried = Some(night);
+            if self.sleep_through()? {
+                self.say("dawn: slept through the night in a bed");
+                return Ok(());
+            }
+        }
         self.say(format!("dusk (time {}), armor {}: sheltering until dawn", time.rem_euclid(24000), self.body.armor_points()));
         let _ = self.eat_up();
         let shelter = match self.dig_in() {
