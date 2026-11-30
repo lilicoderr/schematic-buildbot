@@ -88,6 +88,10 @@ pub trait Body {
     fn is_night(&self) -> bool {
         false
     }
+    /// Game time of day in ticks (the world-time packet), when known.
+    fn day_time(&self) -> Option<i64> {
+        None
+    }
     fn health(&self) -> f32 {
         20.0
     }

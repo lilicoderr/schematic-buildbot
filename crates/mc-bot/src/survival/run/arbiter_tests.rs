@@ -5,7 +5,7 @@ use crate::survival::run::mock::Mock;
 use crate::survival::run::{Run, State};
 
 fn calm() -> Facts {
-    Facts { hazard: false, health: 20.0, hunger: 20, armor: 0, threat: Threat { sword_damage: 1.0, ..Threat::default() } }
+    Facts { hazard: false, health: 20.0, hunger: 20, armor: 0, threat: Threat { sword_damage: 1.0, ..Threat::default() }, night: false, blocks: 0 }
 }
 
 fn with(f: impl FnOnce(&mut Facts)) -> Facts {
@@ -199,4 +199,43 @@ fn the_loop_skips_its_own_meal_while_a_higher_duty_holds_and_logs_the_duty() {
     run.upkeep().unwrap();
     assert_eq!((run.body.meals, run.body.hunger), (2, 5));
     assert!(lines.borrow().iter().any(|l| l.contains("duty Block")), "{:?}", lines.borrow());
+}
+
+#[test]
+fn at_night_with_a_stone_sword_and_no_armor_two_zombies_mean_shelter_not_a_cycle() {
+    let f = with(|f| {
+        zombies(2)(f);
+        (f.night, f.blocks, f.threat.sword_damage) = (true, 12, 5.0);
+    });
+    assert_eq!(pick(&f).0, Duty::Shelter, "capacity 5 > 2 but the bot is unarmored at night");
+    let by_day = with(|f| {
+        zombies(2)(f);
+        (f.blocks, f.threat.sword_damage) = (12, 5.0);
+    });
+    assert_eq!(pick(&by_day).0, Duty::Fight);
+    let no_blocks = with(|f| {
+        zombies(3)(f);
+        f.night = true;
+    });
+    assert_eq!(pick(&no_blocks).0, Duty::Flee, "nothing to wall in with");
+    let hazard = with(|f| {
+        zombies(2)(f);
+        (f.night, f.blocks, f.hazard) = (true, 12, true);
+    });
+    assert_eq!(pick(&hazard).0, Duty::Hazard);
+}
+
+#[test]
+fn a_night_attack_gets_the_bot_walled_in_and_the_mobs_stay_out() {
+    let mut mock = Mock::new(flat);
+    mock.time = Some(15_000);
+    mock.inv.add("cobblestone", 20, None);
+    mock.threat = Threat { hostiles: 2, nearest: Some((3, 64, 0)), sword_damage: 5.0, ..Threat::default() };
+    let mut a = Arbiter::new(Spy::default());
+    assert!(a.watch(&mut mock).unwrap());
+    assert_eq!(a.last, Duty::Shelter);
+    assert!(walled_in(&mock), "sealed on all sides with a roof");
+    assert_eq!(mock.feet, (0, 64, 0), "did not run");
+    assert!(!a.watch(&mut mock).unwrap(), "nothing left to place: the guard is asked");
+    assert_eq!(a.inner.asked, 1);
 }

@@ -17,8 +17,14 @@ use std::collections::BTreeMap;
 /// Animals of a species left alive near the bot (breeding stock).
 pub const KEEP: usize = 2;
 const SEARCH: f64 = 40.0;
-/// Horizontal distance from which a hit lands.
-const REACH: i32 = 2;
+/// Horizontal distance (blocks, between cell centers) the bot closes in to before it swings:
+/// the real reach is 3.0 from the eye to the hitbox, and the animal keeps wandering.
+pub const CLOSE: f64 = 2.5;
+/// Failed attempts on one animal before it is left alone.
+const GIVE_UP_ON: u32 = 3;
+/// Distance a herd mate counts from, and what each one is worth against distance (blocks).
+const HERD_RADIUS: f64 = 6.0;
+const HERD_PULL: f64 = 0.25;
 const SWINGS: u32 = 16;
 /// Rounds without an animal in sight before the task gives up.
 const PATIENCE: u32 = 14;
@@ -49,7 +55,18 @@ pub fn choose<'a>(
         .iter()
         .filter(|a| species.contains(&a.species) && !a.baby && !a.named && (!white_only || a.white))
         .filter(|a| adults(animals, a.species) > keep && safe(a.at))
-        .min_by(|a, b| gap(feet, a.at).total_cmp(&gap(feet, b.at)).then(a.id.cmp(&b.id)))
+        .min_by(|a, b| score(animals, feet, a).total_cmp(&score(animals, feet, b)).then(a.id.cmp(&b.id)))
+}
+
+/// Distance to an animal, a little shorter for each herd mate near it (herds feed several hits).
+fn score(animals: &[Animal], feet: Cell, a: &Animal) -> f64 {
+    let mates = animals.iter().filter(|o| o.id != a.id && o.species == a.species && gap(o.at, a.at) <= HERD_RADIUS).count().min(3);
+    gap(feet, a.at) - HERD_PULL * mates as f64
+}
+
+pub fn near_enough(from: Cell, at: Cell) -> bool {
+    let d = |p: i32, q: i32| f64::from(p - q).powi(2);
+    (from.1 - at.1).abs() <= 1 && (d(from.0, at.0) + d(from.2, at.2)).sqrt() <= CLOSE
 }
 
 /// Whether an animal at `c` may be walked up to: ground under it, no liquid around, and no drop
@@ -123,6 +140,7 @@ impl<B: Body> Run<B> {
         let species: Vec<&str> = mobs.iter().map(String::as_str).collect();
         let total = self.body.count(item) + count;
         let (mut idle, mut misses) = (0, 0);
+        let mut failed: BTreeMap<i32, u32> = BTreeMap::new();
         for _ in 0..MAX_ROUNDS {
             self.upkeep()?;
             if self.body.free_slots() <= 4 {
@@ -143,7 +161,8 @@ impl<B: Body> Run<B> {
                 self.wait_for_monsters(explorer)?;
                 continue;
             }
-            let animals = self.body.animals(SEARCH);
+            let mut animals = self.body.animals(SEARCH);
+            animals.retain(|a| failed.get(&a.id).is_none_or(|n| *n < GIVE_UP_ON));
             let target = choose(&animals, self.body.feet(), &species, item == "white_wool", KEEP, &|c| self.safe_prey_spot(c)).cloned();
             let Some(target) = target else {
                 idle += 1;
@@ -161,6 +180,7 @@ impl<B: Body> Run<B> {
                 Ok(()) => misses = 0,
                 Err(Fail::Soft(why)) => {
                     misses += 1;
+                    *failed.entry(target.id).or_default() += 1;
                     self.say(format!("hunting {item}: {why}"));
                     if misses >= 6 {
                         return soft(format!("hunting {item}: {why}"));
@@ -176,7 +196,7 @@ impl<B: Body> Run<B> {
     /// Walk to where an animal at `at` can be hit or fed (it may wander off meanwhile; the
     /// caller looks again).
     pub(super) fn approach(&mut self, at: Cell) -> Res<()> {
-        let close = |c: Cell| (c.0 - at.0).abs().max((c.2 - at.2).abs()) <= REACH && (c.1 - at.1).abs() <= 1;
+        let close = |c: Cell| near_enough(c, at);
         if close(self.body.feet()) {
             return Ok(());
         }
@@ -192,6 +212,14 @@ impl<B: Body> Run<B> {
             }
             self.approach(now.at)?;
             self.upkeep()?;
+            // swing only with the animal in reach and in sight; it may have wandered meanwhile
+            let still = self.body.animals(SEARCH).into_iter().find(|a| a.id == prey.id);
+            let Some(still) = still else { return Ok(()) };
+            let (here, p) = (self.body.feet(), still.at);
+            if !near_enough(here, p) || !self.body.can_reach(BlockPos::new(p.0, p.1, p.2)) {
+                self.body.rest(100)?;
+                continue;
+            }
             self.body.attack(now.id)?;
         }
         soft("the animal got away")

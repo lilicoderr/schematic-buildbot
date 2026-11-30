@@ -60,6 +60,19 @@ pub fn may_go_out(night: bool, armed: bool) -> bool {
     armed || !night
 }
 
+/// Ticks before dusk (12000) at which a weak bot stops surface work, and the time of day it
+/// may come out again (the sky is light by then).
+pub const DUSK_MARGIN: i64 = 600;
+pub const DAWN: i64 = 23000;
+/// Armor points from which the bot braves the night (capacity covers a zombie or two).
+pub const NIGHT_ARMOR: u32 = 10;
+
+/// Dusk is near or the night is on, and the bot is too weakly armored for it: stay in shelter.
+pub fn shelter_wanted(time: i64, armor: u32) -> bool {
+    let t = time.rem_euclid(24000);
+    armor < NIGHT_ARMOR && (12000 - DUSK_MARGIN..DAWN).contains(&t)
+}
+
 /// Eat first when the bar is not fit and the way leads below [`SWORD_DEPTH`] + 10.
 pub fn eat_before_descent(to: i32, food: i32) -> bool {
     to < SWORD_DEPTH + 10 && food < FIT_FOOD

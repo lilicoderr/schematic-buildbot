@@ -68,6 +68,8 @@ pub struct Run<B: Body> {
     /// The cell whose sides were sealed for the rest, and what the last death cost (items).
     pub(super) niche: Option<crate::nav::Cell>,
     pub(super) lost_items: u32,
+    /// The night (day number) in which no shelter could be made.
+    pub(super) shelter_failed: Option<i64>,
     /// Food and readiness gates (off in `new`, on in `survive_until`).
     pub gates: super::readiness::Gates,
     /// Answers of the dig rules for one gather task (the bot's own tunnels change nothing in them).
@@ -106,6 +108,7 @@ impl<B: Body> Run<B> {
             surface: None,
             niche: None,
             lost_items: 0,
+            shelter_failed: None,
             gates: Default::default(),
             dig_ok: std::collections::HashMap::new(),
         }

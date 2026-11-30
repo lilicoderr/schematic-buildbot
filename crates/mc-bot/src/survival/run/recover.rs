@@ -19,6 +19,10 @@ impl<B: Body> Run<B> {
         self.state.death_at = Some(now());
         self.state.save();
         self.body.respawn()?;
+        match self.mind_night() {
+            Ok(()) | Err(Fail::Soft(_)) => {}
+            Err(e) => return Err(e),
+        }
         self.recover_drops()
     }
 

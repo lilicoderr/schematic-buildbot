@@ -191,9 +191,11 @@ impl Body for Mock {
         let item = super::ctx::SCAFFOLD.iter().copied().find(|s| self.inv.items.get(*s).is_some_and(|n| *n > 0));
         let Some(item) = item else { return soft("no block") };
         let cells = super::care::wall_cells(self.feet, toward);
-        let free = cells.into_iter().find(|p| passable(self.get(*p)));
-        let Some(p) = free else { return Ok(()) };
-        self.put(item, p)
+        let free: Vec<_> = cells.into_iter().filter(|p| passable(self.get(*p))).collect();
+        for p in free {
+            self.put(item, p)?;
+        }
+        Ok(())
     }
     fn respawn(&mut self) -> Res<()> {
         let died = self.feet;
@@ -277,7 +279,16 @@ impl Body for Mock {
     fn crop_age(&self, p: BlockPos) -> Option<u8> {
         matches!(self.get(p), "wheat" | "carrots" | "potatoes" | "beetroots").then(|| self.ages.get(&p).copied().unwrap_or(0))
     }
-    fn rest(&mut self, _millis: u64) -> Res<()> {
+    fn day_time(&self) -> Option<i64> {
+        self.time
+    }
+    fn is_night(&self) -> bool {
+        self.time.is_some_and(crate::survival::act::wear::night)
+    }
+    fn rest(&mut self, millis: u64) -> Res<()> {
+        if let Some(t) = self.time.as_mut() {
+            *t += (millis / 50) as i64;
+        }
         if self.hunger >= 18 {
             self.health = (self.health + 1.0).min(20.0);
         }

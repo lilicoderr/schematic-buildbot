@@ -237,3 +237,22 @@ fn cooking_the_raw_meat_held_does_not_ask_for_more_hunting() {
     }).sum();
     assert_eq!(hunted, 2, "four cooked beef, two raw already in the bag");
 }
+
+#[test]
+fn a_herd_beats_a_loner_a_little_farther_away_but_distance_still_wins_by_far() {
+    let mut a = vec![animal(1, "cow", (0, 64, 4))];
+    a.extend((0..3).map(|i| animal(10 + i, "cow", (4 + i, 64, 0))));
+    assert_eq!(choose(&a, (0, 64, 0), &["cow"], false, 1, &anywhere).map(|x| x.id), Some(10), "herd of 3 at 4 blocks vs a loner at 4");
+    a[0].at = (0, 64, 1);
+    assert_eq!(choose(&a, (0, 64, 0), &["cow"], false, 1, &anywhere).map(|x| x.id), Some(1), "a loner next to the bot is not passed by");
+}
+
+#[test]
+fn the_bot_closes_in_to_two_and_a_half_blocks_before_it_swings() {
+    use super::hunt::{near_enough, CLOSE};
+    assert_eq!(CLOSE, 2.5);
+    assert!(near_enough((0, 64, 0), (2, 64, 1)));
+    assert!(!near_enough((0, 64, 0), (2, 64, 2)), "2.83 diagonal is too far");
+    assert!(!near_enough((0, 64, 0), (3, 64, 0)));
+    assert!(!near_enough((0, 64, 0), (1, 66, 0)));
+}

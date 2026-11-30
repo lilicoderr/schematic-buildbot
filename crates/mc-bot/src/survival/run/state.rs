@@ -19,6 +19,10 @@ pub struct State {
     pub home: Option<Cell>,
     /// The server and goal this file belongs to ([`identity`]).
     pub world: Option<String>,
+    /// Seconds of run time used by earlier sessions (the `--minutes` budget carries over).
+    pub elapsed: u64,
+    /// When this session began; `None` counts no time (tests, in-memory states).
+    pub since: Option<std::time::Instant>,
     /// Where to save; `None` keeps it in memory.
     pub path: Option<PathBuf>,
 }
@@ -37,6 +41,8 @@ impl State {
     pub fn to_text(&self) -> String {
         let mut out = format!("{HEADER}\n");
         out.extend(self.world.as_ref().map(|w| format!("world {w}\n")));
+        out.push_str(&format!("elapsed {}
+", self.used()));
         out.extend(self.home.map(|c| format!("home {}\n", show(c))));
         out.extend(self.death.map(|c| format!("death {} {}\n", show(c), self.death_at.unwrap_or(0))));
         out.extend(self.stations.iter().map(|(n, &c)| format!("station {n} {}\n", show(c))));
@@ -58,6 +64,7 @@ impl State {
             let w: Vec<&str> = line.split_whitespace().collect();
             match *w.first()? {
                 "world" => s.world = Some(w.get(1)?.to_string()),
+                "elapsed" => s.elapsed = w.get(1)?.parse().ok()?,
                 "home" => s.home = Some(cell(&w[1..])?),
                 "death" => {
                     s.death = Some(cell(&w[1..])?);
@@ -80,6 +87,11 @@ impl State {
             }
         }
         Some(s)
+    }
+
+    /// Seconds of run time used so far, this session and the earlier ones.
+    pub fn used(&self) -> u64 {
+        self.elapsed + self.since.map_or(0, |t| t.elapsed().as_secs())
     }
 
     /// A missing file is a fresh start; an unreadable one is an error, never overwritten.
@@ -135,6 +147,16 @@ mod tests {
         assert!(s.bind(&here) && s.bind(&here));
         let mut back = State::parse(&s.to_text()).unwrap();
         assert!(back.bind(&here) && !back.bind("other"));
+    }
+
+    #[test]
+    fn the_time_budget_carries_over_a_restart() {
+        let mut s = State { elapsed: 540, ..Default::default() };
+        assert_eq!(s.used(), 540);
+        s.since = Some(std::time::Instant::now() - std::time::Duration::from_secs(60));
+        assert!(s.used() >= 600);
+        let back = State::parse(&s.to_text()).unwrap();
+        assert!(back.elapsed >= 600 && back.since.is_none(), "saved as the sum, this session's clock restarts");
     }
 
     #[test]
