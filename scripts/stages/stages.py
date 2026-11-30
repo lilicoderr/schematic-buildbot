@@ -85,6 +85,13 @@ def count_item(r, p, item):
     return int(m.group(1)) if m else 0
 
 
+def carried_in_log(text, item):
+    """`clear` needs the player online and the bot has left by the time the check runs: the bot's
+    own final inventory line (`carried: {...}`) is the offline evidence."""
+    m = re.search(r'"%s":\s*(\d+)' % re.escape(item), text[text.rfind("carried:"):] if "carried:" in text else "")
+    return int(m.group(1)) if m else 0
+
+
 def has_adv(r, p, adv):
     out = r.cmd(f"advancement test {p} {adv}").lower()
     return "has all" in out or "has the" in out and "does not" not in out
@@ -170,6 +177,9 @@ def setup3a(r, p, c):
         raise RuntimeError("no fortress located")
     fx, fz = loc
     r.cmd(f"execute in minecraft:the_nether run forceload add {fx-32} {fz-32} {fx+48} {fz+64}")
+    # blazes pile up between runs (the spawner keeps filling a forceloaded fortress): start each run from a fresh camp
+    r.cmd("execute in minecraft:the_nether run kill @e[type=minecraft:blaze]")
+    r.cmd("execute in minecraft:the_nether run kill @e[type=minecraft:small_fireball]")
     # the bot's earlier covers (cobblestone; the fortress has none) would block the next run's stand
     for y0 in range(36, 92, 8):
         r.cmd(f"execute in minecraft:the_nether run fill {fx-10} {y0} {fz-10} {fx+40} {y0+7} {fz+60} minecraft:air replace minecraft:cobblestone")
@@ -239,7 +249,8 @@ STAGES = {
     "1": dict(setup=setup1, goal="gear", minutes=20, check=lambda r, p: count_item(r, p, "diamond_pickaxe") > 0),
     "2": dict(setup=setup2, goal="nether-portal", minutes=15,
               check=lambda r, p: portal_lit(r, 6000, 6000)),
-    "3a": dict(setup=setup3a, goal="blaze-rods", minutes=30, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7),
+    "3a": dict(setup=setup3a, goal="blaze-rods", minutes=30, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7,
+               log_check=lambda t: carried_in_log(t, "blaze_rod") >= 7),
     "3b": dict(setup=setup3b, late=late3b, goal="ender-pearls", minutes=20, check=lambda r, p: count_item(r, p, "ender_pearl") >= 12),
     "4": dict(setup=setup4, goal="enter-end", minutes=40, check=lambda r, p: has_adv(r, p, "minecraft:story/enter_the_end")),
     "5": dict(setup=setup5, goal="kill-dragon", minutes=30, check=check_dragon),
@@ -322,7 +333,8 @@ def run_stage(a, rc, name, spec):
             info = parse_log(text, code)
             m = re.search(r"(\d+)", rc.cmd(f"scoreboard players get {a.player} deaths"))
             deaths = int(m.group(1)) if m else 0
-            ok = info["passed"] and not timed_out and deaths == 0 and bool(spec["check"](rc, a.player))
+            in_world = bool(spec["check"](rc, a.player)) or bool(spec.get("log_check") and spec["log_check"](text))
+            ok = info["passed"] and not timed_out and deaths == 0 and in_world
             err = None
         except Exception as e:  # setup/RCON failure counts as a failed run
             info, code, timed_out, deaths, ok, err = {}, None, False, 0, False, str(e)
