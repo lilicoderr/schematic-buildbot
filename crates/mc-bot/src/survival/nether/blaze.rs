@@ -18,7 +18,7 @@ pub const EAT_HEALTH: f32 = 14.0;
 /// Close enough for the sword.
 pub const MELEE_RANGE: f64 = 3.0;
 /// Blazes this close get the shield between sword swings.
-const CLOSE: f64 = 6.0;
+const CLOSE: f64 = 4.0;
 /// Blazes that keep out of reach and out of fire are walked up to when closer than this.
 pub const ADVANCE_RANGE: f64 = 12.0;
 /// Seconds without a hit, a kill or a volley before the bot goes out to them.
@@ -164,7 +164,9 @@ pub fn decide(c: &Camp) -> Act {
             return Act::Shield(i);
         }
     }
-    if c.idle && c.health >= RESUME_HEALTH {
+    // no bow while one is near: swapping to it resets the sword's swing; so walk up instead
+    let crowded = c.blazes.iter().any(|b| b.sees_me && b.distance < CLOSE + 2.0);
+    if (c.idle || crowded) && c.health >= RESUME_HEALTH {
         if let Some(i) = nearest(c, |b| b.sees_me && b.distance > MELEE_RANGE && b.distance <= ADVANCE_RANGE) {
             return Act::Advance(i);
         }
@@ -174,8 +176,6 @@ pub fn decide(c: &Camp) -> Act {
             return Act::Shield(i);
         }
     }
-    // no bow while one is near: swapping to it resets the sword's swing
-    let crowded = c.blazes.iter().any(|b| b.sees_me && b.distance < CLOSE + 2.0);
     if c.arrows > 0 && !crowded {
         if let Some(i) = nearest(c, |b| b.sees_me && b.distance > MELEE_RANGE) {
             return Act::Shoot(i);
@@ -243,7 +243,7 @@ mod tests {
         c.swing_ready = false;
         assert_eq!(decide(&c), Act::Shield(0), "between swings the shield stays up against the close one");
         c.shield = false;
-        assert_eq!(decide(&c), Act::Wait, "no bow with one close: swapping resets the sword");
+        assert_eq!(decide(&c), Act::Advance(1), "no bow with one close (swapping resets the sword): walk up");
         c.blazes = vec![blaze(12.0, true, false)];
         assert_eq!(decide(&c), Act::Shoot(0));
         c.arrows = 0;

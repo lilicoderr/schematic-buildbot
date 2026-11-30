@@ -179,7 +179,7 @@ impl Body for Fighter {
         let h = &self.hands;
         let grid = crate::survival::combat::world_grid::WorldGrid::new(h.client.ver.tables, &h.client.chunks, feet);
         let balls = self.tracker.projectiles();
-        let incoming = balls.iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball);
+        let incoming = balls.iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball && p.pos.dist(feet) < 12.0);
         if std::env::var_os("SURVIVAL_DIAG").is_some() {
             static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 40 == 0 {

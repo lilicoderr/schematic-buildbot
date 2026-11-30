@@ -3,7 +3,7 @@
 //! [`Body`]; a body that cannot fight a camp (`camp_move`) ends the run `Stuck`. **Not live-tested.**
 
 use super::blaze::{choose_spot, cover_cells, decide, Act, BlazeView, Camp, Spot, IDLE_SECS, RESUME_HEALTH, VOLLEY_GAP_SECS};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use super::fortress::{fortress_in_sight, pick_axis, sweep, Target};
 use super::world::View;
 use crate::survival::run::body::CampMove;
@@ -118,6 +118,7 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
     let mut last_volley = Instant::now();
     let (mut last_event, mut last_health, mut last_act) = (Instant::now(), run.body.health(), String::new());
     let started = Instant::now();
+    let (mut shield_since, mut ignore_volley): (Option<Instant>, Option<Instant>) = (None, None);
     for tick in 0..MAX_TICKS {
         if started.elapsed() > CAMP_TIME {
             break;
@@ -127,9 +128,16 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
             return Outcome::Done;
         }
         let seen = near_blazes(&run.body);
-        let views = seen.iter().map(|b| BlazeView { distance: b.distance, sees_me: b.sees_me, volley: b.volley }).collect();
+        // a volley flag that stays up for seconds while nothing hits is stale (an unverified
+        // metadata bit): ignore it for a while so the bot fights instead of hiding forever
+        if shield_since.is_some_and(|t| t.elapsed() > Duration::from_secs(4)) {
+            ignore_volley = Some(Instant::now());
+            shield_since = None;
+        }
+        let ignoring = ignore_volley.is_some_and(|t| t.elapsed() < Duration::from_secs(3));
+        let views = seen.iter().map(|b| BlazeView { distance: b.distance, sees_me: b.sees_me, volley: b.volley && !ignoring }).collect();
         let arrows = if run.body.has_bow() { run.body.count("arrow") as i32 } else { 0 };
-        if views_volley(&seen) {
+        if !ignoring && views_volley(&seen) {
             last_volley = Instant::now();
             last_event = last_volley;
         }
@@ -137,7 +145,7 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
             last_event = Instant::now();
         }
         last_health = run.body.health();
-        let soon = !seen.is_empty() && last_volley.elapsed().as_secs_f64() >= VOLLEY_GAP_SECS;
+        let soon = !ignoring && !seen.is_empty() && last_volley.elapsed().as_secs_f64() >= VOLLEY_GAP_SECS;
         let c = Camp { volley_soon: soon, idle: last_event.elapsed().as_secs_f64() >= IDLE_SECS, health: run.body.health(), rods, in_fire: run.body.on_fire(), shield: run.body.has_shield(), has_food: true, arrows, swing_ready: swing >= CHARGE, blazes: views };
         let before = seen.len();
         let act = decide(&c);
@@ -146,6 +154,9 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
             last_act = name;
             let near: Vec<String> = seen.iter().map(|b| format!("{:.0}{}", b.distance, if b.sees_me { "s" } else { "" })).collect();
             run.say(format!("blaze camp: hp {:.0} rods {rods} blazes {near:?} {act:?}", c.health));
+        }
+        if !matches!(act, Act::Shield(_)) || last_health > run.body.health() {
+            shield_since = None;
         }
         let moved = match act {
             Act::Recover => match recover(run, spot, item) {
@@ -157,7 +168,10 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
             },
             Act::Done => return Outcome::Done,
             Act::StepOutOfFire => run.body.camp_move(CampMove::StepOutOfFire),
-            Act::Shield(i) => run.body.camp_move(CampMove::Shield(seen[i].id)),
+            Act::Shield(i) => {
+                shield_since.get_or_insert_with(Instant::now);
+                run.body.camp_move(CampMove::Shield(seen[i].id))
+            }
             Act::Strike(i) => {
                 swing = 0;
                 run.body.camp_move(CampMove::Strike(seen[i].id))
@@ -165,7 +179,10 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
             Act::Shoot(i) => run.body.camp_move(CampMove::Shoot(seen[i].id)),
             Act::Advance(i) => {
                 let (x, z) = seen[i].at;
-                let _ = run.travel_to(x, z, 2);
+                if let Err(e) = run.travel_to(x, z, 2) {
+                    run.say(format!("blaze camp: advance failed: {e}"));
+                    let _ = run.body.rest(300);
+                }
                 last_event = Instant::now();
                 Ok(())
             }
@@ -209,8 +226,19 @@ pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32, targets: &[Target]) -> Outc
     let level = move |c: crate::nav::Cell| c.1 == want.1 && (c.0 - want.0).abs() + (c.2 - want.2).abs() <= 2;
     if !level(run.body.feet()) {
         let dist = move |c: crate::nav::Cell| ((c.0 - want.0).abs() + (c.1 - want.1).abs() * 2 + (c.2 - want.2).abs()) as u32;
-        if let Err(e) = run.go(&|_, c| level(c), &|c| dist(c) * 10) {
-            return Outcome::Stuck(format!("cannot reach the stand level: {e}"));
+        // a fortress is a maze of stairs: a failed plan is retried from where the walk ended
+        let mut last = String::new();
+        for _ in 0..3 {
+            match run.go(&|_, c| level(c), &|c| dist(c) * 10) {
+                Ok(()) => break,
+                Err(e) => {
+                    last = e.to_string();
+                    let _ = run.travel_to(spot.feet.x, spot.feet.z, 4);
+                }
+            }
+        }
+        if !level(run.body.feet()) && run.body.feet().1 != want.1 {
+            return Outcome::Stuck(format!("cannot reach the stand level: {last}"));
         }
     }
     // the cover is built around where the bot really stands, not around the chosen cell
