@@ -7,6 +7,7 @@ use super::care::shelter_wanted;
 use super::ctx::{Run, SCAFFOLD};
 use super::ground::{carries, falls, liquid, passable};
 use crate::nav::Cell;
+use crate::survival::nether::dimension::Dim;
 use crate::world::BlockPos;
 
 const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -120,6 +121,10 @@ impl<B: Body> Run<B> {
     /// Dusk or night with little armor: shelter and wait for dawn. Called between rounds and
     /// after a respawn. `Ok` also when it cannot (no blocks): the normal loop goes on then.
     pub(super) fn mind_night(&mut self) -> Res<()> {
+        // the clock keeps running in the Nether and the End, but there is no night to hide from
+        if matches!(self.body.dimension(), Some(Dim::Nether | Dim::End)) {
+            return Ok(());
+        }
         let Some(time) = self.body.day_time() else { return Ok(()) };
         if !shelter_wanted(time, self.body.armor_points()) || self.underground() {
             return Ok(());

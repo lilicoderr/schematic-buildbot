@@ -63,6 +63,8 @@ pub struct Mock {
     pub drowned: u32,
     /// Boats rowed.
     pub rowed: u32,
+    /// The dimension the body knows it is in (`None`: unknown).
+    pub dim: Option<crate::survival::nether::dimension::Dim>,
 }
 
 impl Mock {
@@ -72,7 +74,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, spill: None,
-            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0,
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None,
         }
     }
 

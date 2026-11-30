@@ -59,6 +59,18 @@ fn an_armored_bot_or_a_bright_day_does_not_shelter() {
 }
 
 #[test]
+fn there_is_no_night_to_hide_from_in_the_nether_or_the_end() {
+    use crate::survival::nether::dimension::Dim;
+    for dim in [Dim::Nether, Dim::End] {
+        let mut r = run(flat, 14_000, 20);
+        r.body.dim = Some(dim);
+        r.mind_night().unwrap();
+        assert_eq!(r.body.time, Some(14_000), "{dim:?}: no waiting");
+        assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "air", "{dim:?}: no hut");
+    }
+}
+
+#[test]
 fn respawning_into_the_night_shelters_at_once() {
     let mut r = run(flat, 14_000, 0);
     r.body.inv.add("cobblestone", 20, None);
