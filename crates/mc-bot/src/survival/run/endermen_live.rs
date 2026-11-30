@@ -10,6 +10,7 @@ use super::ground::{liquid, passable};
 use super::runner::Outcome;
 use crate::nav::{cell_feet, Cell};
 use crate::survival::nether::barter;
+use crate::survival::nether::dimension::Dim;
 use crate::world::BlockPos;
 
 fn name_at<B: Body>(b: &B, c: Cell) -> Option<&'static str> {
@@ -122,6 +123,11 @@ pub fn options<B: Body>(b: &B) -> Options {
         // seen or remembered, else over the surface) instead of stopping
         endermen: true,
         strong: strong(b),
+        in_nether: b.dimension() == Some(Dim::Nether),
+        warped_clue: {
+            let feet = b.feet();
+            warped_clue(&|c| name_at(b, c), feet, 48, feet.1 + 12, feet.1 - 24).is_some()
+        },
     }
 }
 

@@ -73,10 +73,29 @@ fn the_source_is_the_cheaper_one_that_is_possible() {
     // a full purse of gold ingots makes trading the cheaper way
     let rich = Options { gold_ingots: 400, ..both };
     assert_eq!(choose_source(12, &rich), Some(Source::Barter));
-    // weak: no hunting
+    // weak: no hunting, so the purse decides: trade with 400 ingots, nothing with 0
     let weak = Options { strong: false, ..both };
-    assert_eq!(choose_source(12, &weak), Some(Source::Barter));
+    assert_eq!(choose_source(12, &Options { gold_ingots: 400, ..weak }), Some(Source::Barter));
+    assert_eq!(choose_source(12, &weak), None);
     assert_eq!(choose_source(12, &Options { piglins: false, ..both }), Some(Source::Hunt));
+}
+
+#[test]
+fn in_the_nether_the_bot_searches_for_the_warped_forest_and_never_trades_under_250_gold() {
+    let base = Options { in_nether: true, piglins: true, endermen: true, strong: true, gold_armor: true, ..Options::default() };
+    // no warped nylium in view: hunting is the search for it, and 249 ingots are not a trade
+    assert_eq!(choose_source(12, &Options { gold_ingots: 249, ..base }), Some(Source::Hunt));
+    // with the forest in view the hunt goes ahead whatever the gold
+    assert_eq!(choose_source(12, &Options { gold_ingots: 249, warped_clue: true, ..base }), Some(Source::Hunt));
+    // without the strength to hunt, a short purse leaves no source at all rather than a trade
+    assert_eq!(choose_source(12, &Options { gold_ingots: 249, strong: false, ..base }), None);
+}
+
+#[test]
+fn barter_needs_250_gold_in_hand_when_hunting_is_not_possible() {
+    let base = Options { in_nether: true, piglins: true, endermen: false, strong: true, gold_armor: true, ..Options::default() };
+    assert_eq!(choose_source(12, &Options { gold_ingots: 249, ..base }), None);
+    assert_eq!(choose_source(12, &Options { gold_ingots: 250, ..base }), Some(Source::Barter));
 }
 
 #[derive(Default)]
