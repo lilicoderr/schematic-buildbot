@@ -23,6 +23,7 @@ use std::time::Duration;
 pub const LEG: f64 = 6.0;
 /// Ticks an eye is followed at most (about a second and a half).
 const FOLLOW_TICKS: u32 = 30;
+const WALK_REPLANS: u32 = 3;
 
 pub trait StrongBody: View {
     fn cell(&self) -> Cell;
@@ -201,6 +202,13 @@ impl StrongBody for Hands {
 
     fn travel(&mut self, goal: Cell, within: i32) -> Result<()> {
         let near = move |c: Cell| (c.0 - goal.0).abs().max((c.2 - goal.2).abs()) <= within;
+        // a walk that ends a block off its route (a slab, a ledge, a short fall) is planned again from where it stands
+        for _ in 0..WALK_REPLANS {
+            match crate::survival::nether::travel::travel_until(self, goal, &near, &mut crate::survival::nether::travel::no_guard) {
+                Err(e) if e.to_string().contains("the walk ended at") => {}
+                done => return done,
+            }
+        }
         crate::survival::nether::travel::travel_until(self, goal, &near, &mut crate::survival::nether::travel::no_guard)
     }
 }

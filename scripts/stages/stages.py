@@ -290,8 +290,11 @@ def run_bot(a, goal, minutes, log_path, rc=None, after_join=None, late=None):
         f.unlink()
     cmd = [os.path.abspath(a.bot), "survival", "--goal", goal, f"127.0.0.1:{a.port}", "--name", a.player,
            "--minutes", str(minutes), "--allow-gather-anywhere"] + a.bot_arg
+    real_cmd = list(cmd)
     if after_join:
         cleanup(rc)
+        # the throwaway session must not act on the kit (the goal's dragon-run hook would throw the eyes)
+        cmd = [("iron" if cmd[i - 1] == "--goal" else c) for i, c in enumerate(cmd)] if "--goal" in cmd else cmd
         warm_log = open(os.path.join(a.out, "warm.log"), "w", encoding="utf-8")
         warm = subprocess.Popen(cmd, stdout=warm_log, stderr=subprocess.STDOUT, cwd=a.out)
         try:
@@ -308,10 +311,13 @@ def run_bot(a, goal, minutes, log_path, rc=None, after_join=None, late=None):
             if a.player not in rc.cmd("list"):
                 break
             time.sleep(1)
+        for f in pathlib.Path(a.out).glob("survival-*.state"):  # the throwaway goal's resume file
+            f.unlink()
         if late:
             late()
         cleanup(rc) if not late else None  # blazes alive at join are never announced to the bot: let them respawn live
         time.sleep(3)
+    cmd = real_cmd
     with open(log_path, "w", encoding="utf-8") as lf:
         p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, cwd=a.out)
         try:
