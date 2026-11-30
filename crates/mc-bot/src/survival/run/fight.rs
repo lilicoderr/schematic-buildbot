@@ -179,12 +179,30 @@ impl Body for Fighter {
         let h = &self.hands;
         let grid = crate::survival::combat::world_grid::WorldGrid::new(h.client.ver.tables, &h.client.chunks, feet);
         let balls = self.tracker.projectiles();
-        let incoming = balls.iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball && p.pos.dist(feet) < 12.0);
+        let flight = |p: &crate::survival::combat::projectile::Projectile| p.kind == crate::survival::combat::projectile::Kind::Fireball && p.pos.dist(feet) < 12.0;
+        let volley_on = balls.iter().any(flight);
+        // a fireball that will reach the shield's front within the ticks it takes to raise it
+        // a fireball at rest is no threat (a stale entry would keep the shield up for good)
+        let coming = |p: &crate::survival::combat::projectile::Projectile| flight(p) && p.vel.dist(crate::world::Vec3::new(0.0, 0.0, 0.0)) > 0.05 && crate::survival::combat::projectile::arrival_within(p, feet, 1.5).is_some_and(|t| t <= 8);
+        let incoming = balls.iter().any(coming);
+        if incoming && std::env::var_os("SURVIVAL_DIAG").is_some() {
+            for p in balls.iter().filter(|p| coming(p)) {
+                eprintln!("diag incoming fireball pos=({:.1},{:.1},{:.1}) vel=({:.2},{:.2},{:.2}) me=({:.1},{:.1},{:.1})", p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, feet.x, feet.y, feet.z);
+            }
+        }
         self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Other(crate::data::entities::BLAZE)).map(|m| super::body::BlazeSeen {
             id: m.id(),
             distance: m.pos.dist(feet),
             sees_me: crate::survival::combat::sight::mob_sees(&grid, m, feet),
-            volley: m.drawing || incoming,
+            volley: m.drawing || volley_on,
+            eye_dist: crate::survival::combat::sight::eye_distance(feet, m),
+            dy: m.pos.y - feet.y,
+            health: m.health,
+            line: {
+                let e = crate::survival::combat::sight::eye(feet);
+                crate::survival::combat::ranged::arrow_speed(crate::survival::combat::ranged::FULL_DRAW).and_then(|sp| crate::survival::combat::ranged::solve(e, m.center(), m.vel, sp).map(|a| crate::survival::combat::ranged::path_clear(&grid, e, &a, sp))).unwrap_or(false)
+            },
+            incoming,
             at: (m.pos.x.floor() as i32, m.pos.z.floor() as i32),
         }).collect()
     }
@@ -199,9 +217,23 @@ impl Body for Fighter {
         let target = |f: &Fighter, id: i32| f.tracker.mob(id).map(|m| m.center());
         let decision = match m {
             CampMove::Shield(id) => target(self, id).map(|face| Decision::Block { face, path: Vec::new() }),
-            CampMove::Strike(id) => target(self, id).map(|aim| Decision::Strike { id, aim, sprint: false, path: Vec::new() }),
-            CampMove::Shoot(id) => target(self, id).map(|t| {
-                let (yaw, pitch) = crate::world::look_at(eye(self.body.feet), t);
+            CampMove::Strike(id) => {
+                // a stand is built from the hotbar: the block (or the bow) can still be in hand
+                let held = crate::survival::combat::kit::held(&self.hands);
+                if !held.is_some_and(|h| h.ends_with("_sword") || h.ends_with("_axe")) {
+                    if let Some(w) = crate::survival::combat::supply_live::sturdy_weapon(&self.hands) {
+                        let r = self.hands.equip(w);
+                        sorted(&self.hands, r)?;
+                    }
+                }
+                target(self, id).map(|aim| Decision::Strike { id, aim, sprint: false, path: Vec::new() })
+            }
+            CampMove::Shoot(id) => self.tracker.mob(id).map(|m| {
+                // lead and gravity: the arrow is slow and the blaze drifts; flat aim at its centre
+                // only when no arc reaches it
+                let e = eye(self.body.feet);
+                let aim = crate::survival::combat::ranged::arrow_speed(FULL_DRAW).and_then(|sp| crate::survival::combat::ranged::solve(e, m.center(), m.vel, sp));
+                let (yaw, pitch) = aim.map_or_else(|| crate::world::look_at(e, m.center()), |a| (a.yaw, a.pitch));
                 Decision::Shoot { yaw, pitch, release: self.drawn >= FULL_DRAW }
             }),
             CampMove::StepOutOfFire => {
@@ -213,6 +245,9 @@ impl Body for Fighter {
                 };
             }
         };
+        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+            self.diag_camp_move(m);
+        }
         let r = match decision {
             Some(d) => self.execute(d),
             None => self.hold(),
@@ -298,5 +333,18 @@ mod tests {
         assert!(engages(&close, &guard.given_up, now + RETRY, 20.0), "tried again after a pause");
         assert!(!engages(&far, &guard.given_up, now + RETRY, 17.0), "still left alone while far");
         assert!(engages(&[(7, 12.0), (9, 20.0)], &guard.given_up, now, 20.0), "another mob still counts");
+    }
+}
+
+impl Fighter {
+    /// SURVIVAL_DIAG only: held item, eye to hitbox distance and height offset of the target.
+    fn diag_camp_move(&self, m: super::body::CampMove) {
+        use super::body::CampMove;
+        let (CampMove::Strike(id) | CampMove::Shoot(id) | CampMove::Shield(id)) = m else { return };
+        let Some(mob) = self.tracker.mob(id) else { return };
+        let feet = self.hands.client.feet;
+        let held = crate::survival::combat::kit::held(&self.hands).unwrap_or("-");
+        let ed = crate::survival::combat::sight::eye_distance(feet, mob);
+        eprintln!("diag camp {m:?} held={held} eye_dist={ed:.2} dy={:.2} flat={:.2} drawn={} blaze=({:.1},{:.1},{:.1}) me=({:.1},{:.1},{:.1})", mob.pos.y - feet.y, mob.pos.horiz_dist(feet), self.drawn, mob.pos.x, mob.pos.y, mob.pos.z, feet.x, feet.y, feet.z);
     }
 }

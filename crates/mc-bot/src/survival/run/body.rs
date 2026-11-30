@@ -231,6 +231,16 @@ pub struct BlazeSeen {
     pub distance: f64,
     pub sees_me: bool,
     pub volley: bool,
+    /// Eye to the nearest point of its hitbox (the sword's reach is measured from here).
+    pub eye_dist: f64,
+    /// Its feet minus mine.
+    pub dy: f64,
+    /// Its health as the tracker knows it (shots are focused on the weakest).
+    pub health: f32,
+    /// An arrow loosed from here along its arc reaches it (no wall of the cover in the way).
+    pub line: bool,
+    /// A fireball is predicted to reach me within a few ticks (same for every blaze).
+    pub incoming: bool,
     /// Where it hovers (block x and z).
     pub at: (i32, i32),
 }
