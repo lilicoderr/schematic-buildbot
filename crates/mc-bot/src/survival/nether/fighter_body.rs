@@ -7,6 +7,7 @@ use crate::nav::{cell_feet, Cell};
 use crate::survival::act::error::Result;
 use crate::survival::combat::bowplay::type_id;
 use crate::survival::combat::fighter::Fighter;
+use crate::survival::combat::view::Decision;
 use crate::survival::moves::clutch::Dim;
 use crate::world::{BlockPos, Face, Vec3};
 
@@ -76,8 +77,32 @@ impl NetherBody for Fighter {
         self.hands.drops(item)
     }
 
+    fn mobs_near(&self) -> Vec<(i32, f64)> {
+        let feet = self.hands.client.feet;
+        self.tracker.mobs().iter().map(|m| (type_id(m), feet.dist(m.pos))).collect()
+    }
+    fn worn(&self) -> Vec<&'static str> {
+        let h = &self.hands;
+        (5..9).filter_map(|i| h.inv.player.slots[i]).map(|s| h.item_name(s.item)).collect()
+    }
+    fn watch_threats(&mut self) -> Result<()> {
+        self.sense();
+        if !self.tracker.projectiles().iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball) {
+            // nothing flying: the shield comes down again
+            return if self.blocking { self.lower_shield() } else { Ok(()) };
+        }
+        let decision = self.fireball_decision();
+        if matches!(decision, Decision::Done) {
+            return Ok(());
+        }
+        self.execute(decision)
+    }
+
     fn cross_gap(&mut self, goal: Cell) -> Result<bool> {
         self.sense();
+        if let Some(why) = super::safety::bridge_forbidden(&self.mobs_near()) {
+            return crate::survival::act::error::fail(why);
+        }
         let feet = self.body.feet;
         let shield = self.tracker.mobs().iter().any(|m| type_id(m) == GHAST && feet.dist(m.pos) < GHAST_RANGE);
         let goal = cell_feet(goal);

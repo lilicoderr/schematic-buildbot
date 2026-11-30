@@ -4,6 +4,7 @@
 pub mod deadend;
 pub mod dodge;
 pub mod dodge_move;
+pub mod fireball;
 pub mod exposure;
 pub mod projectile;
 pub mod ring;

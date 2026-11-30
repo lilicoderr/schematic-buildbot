@@ -32,6 +32,7 @@ pub mod report;
 pub mod route;
 pub mod run;
 pub mod run_frame;
+pub mod safety;
 pub mod search;
 pub mod travel;
 pub mod world;
@@ -56,3 +57,5 @@ mod tests_review;
 mod tests_safety;
 #[cfg(test)]
 mod tests_search;
+#[cfg(test)]
+mod tests_travel_safety;

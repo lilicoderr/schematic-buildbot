@@ -184,3 +184,38 @@ fn a_meal_is_let_go_of_when_a_threat_comes() {
     assert_eq!(go(&[fuse]), Decision::StopEat);
     assert_eq!(go(&[mob(1, 23, 6.5, 0.5)]), Decision::StopEat);
 }
+
+/// A ghast's fireball flying at the bot on a flat floor: the shield goes up when there is one,
+/// else the bot steps out of the line (travel in the Nether relies on both).
+#[test]
+fn a_fireball_is_blocked_with_a_shield_and_dodged_without() {
+    use super::fireball::fireball_reaction;
+    use super::projectile::{Kind as PKind, Projectile};
+    let g = TestGrid::flat(64);
+    let ball = [Projectile {
+        id: 2,
+        kind: PKind::Fireball,
+        pos: Vec3::new(0.5, 65.0, 20.5),
+        vel: Vec3::new(0.0, 0.0, -1.0),
+    }];
+    let mut v = view(&g, &[], false);
+    assert_eq!(fireball_reaction(&v, &mut Memory::default()), None);
+    v.projectiles = &ball;
+    let with = fireball_reaction(&v, &mut Memory::default());
+    assert!(matches!(with, Some(Decision::Block { .. })), "{with:?}");
+    v.me.shield = false;
+    let without = fireball_reaction(&v, &mut Memory::default());
+    assert!(
+        matches!(without, Some(Decision::Dodge { .. })),
+        "{without:?}"
+    );
+    // a ball flying past the bot is none of its business
+    let wide = [Projectile {
+        vel: Vec3::new(1.0, 0.0, 0.0),
+        pos: Vec3::new(-15.5, 65.0, 10.5),
+        ..ball[0]
+    }];
+    let mut far = view(&g, &[], false);
+    far.projectiles = &wide;
+    assert_eq!(fireball_reaction(&far, &mut Memory::default()), None);
+}

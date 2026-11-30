@@ -25,6 +25,12 @@ pub struct Fake {
     /// Bridges over lava along +x when asked (the gap bridge of the live body, in short).
     pub bridges: bool,
     pub gap_calls: u32,
+    /// Looks for threats between stretches of a walk, and a sidestep to make at the first.
+    pub looks: u32,
+    pub dodge_once: Option<(i32, i32)>,
+    /// Mobs in sight (type id, distance) and the armor worn.
+    pub mobs: Vec<(i32, f64)>,
+    pub armor: Vec<&'static str>,
 }
 
 pub fn name(s: &str) -> &'static str {
@@ -37,7 +43,7 @@ pub fn name(s: &str) -> &'static str {
 
 impl Fake {
     pub fn new(world: Synth, cell: Cell, items: &[(&'static str, i32)]) -> Self {
-        Fake { world, feet: cell_feet(cell), inv: items.iter().copied().collect(), sneaking: false, mine: Default::default(), dry_water: false, bridges: false, gap_calls: 0 }
+        Fake { world, feet: cell_feet(cell), inv: items.iter().copied().collect(), sneaking: false, mine: Default::default(), dry_water: false, bridges: false, gap_calls: 0, looks: 0, dodge_once: None, mobs: Vec::new(), armor: Vec::new() }
     }
 
     fn eye(&self) -> Vec3 {
@@ -92,6 +98,19 @@ impl View for Fake {
 }
 
 impl NetherBody for Fake {
+    fn mobs_near(&self) -> Vec<(i32, f64)> {
+        self.mobs.clone()
+    }
+    fn worn(&self) -> Vec<&'static str> {
+        self.armor.clone()
+    }
+    fn watch_threats(&mut self) -> Result<()> {
+        self.looks += 1;
+        if let Some((dx, dz)) = self.dodge_once.take() {
+            self.feet = Vec3::new(self.feet.x + f64::from(dx), self.feet.y, self.feet.z + f64::from(dz));
+        }
+        Ok(())
+    }
     fn cross_gap(&mut self, _goal: Cell) -> Result<bool> {
         if !self.bridges {
             return Ok(false);
