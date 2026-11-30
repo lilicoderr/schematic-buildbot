@@ -13,6 +13,7 @@ pub mod ctx;
 mod explore;
 mod explore_land;
 pub mod fight;
+pub mod portal_live;
 pub mod foodplan;
 mod gates;
 pub mod readiness;

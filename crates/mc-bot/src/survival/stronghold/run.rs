@@ -219,9 +219,16 @@ fn step_to(body: &mut dyn StrongBody, dir: Dir, drop: i32) -> Result<Option<(Dir
     for &c in &cells {
         body.dig(c)?;
     }
-    let to = (feet.x + d.0, feet.y - drop, feet.z + d.1);
+    let (x, z) = (feet.x + d.0, feet.z + d.1);
+    let top = feet.y - drop;
+    // after breaking in from above, the floor may be a few blocks lower: step on, then fall to it
+    let low = super::dig::settle(&*body, x, z, top).unwrap_or(top);
     let from = body.cell();
-    body.walk(&[from, to])?;
+    if low < top {
+        body.walk(&[from, (x, top, z), (x, low, z)])?;
+    } else {
+        body.walk(&[from, (x, top, z)])?;
+    }
     Ok(Some((d, names)))
 }
 

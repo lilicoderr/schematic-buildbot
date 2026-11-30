@@ -66,6 +66,8 @@ pub struct Fighter {
     last_why: Option<Why>,
     /// Login and respawn packets `sense` set aside for a layer that tracks the dimension.
     pub dim_packets: std::collections::VecDeque<(i32, mc_proto::buf::PacketBuf)>,
+    /// The dimension the last login or respawn packet named (`None` until one came).
+    pub world_dim: Option<crate::survival::nether::dimension::Dim>,
 }
 
 impl Fighter {
@@ -86,7 +88,7 @@ impl Fighter {
         let hands = Hands::join_watching(addr, (host, port), name, tapped, watch)?;
         let body = Body::at(hands.client.feet);
         let (teleports, health) = (hands.client.teleports, hands.vitals.health);
-        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, pumpkin: Default::default(), wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None, dim_packets: Default::default(), recovery: Default::default(), dim: crate::survival::moves::clutch::Dim::Overworld })
+        Ok(Fighter { hands, tracker: Tracker::default(), body, memory: Memory::default(), stats: Stats::default(), since_swing: 100, blocking: false, drawn: 0, sprinting: false, trace: false, pumpkin: Default::default(), wall_blocks: Vec::new(), eating: 0, eat_item: None, team: None, slowest: Default::default(), teleports, health, in_dead_end: false, place_ban_until: 0, place_fails: 0, last_why: None, dim_packets: Default::default(), world_dim: None, recovery: Default::default(), dim: crate::survival::moves::clutch::Dim::Overworld })
     }
 
     /// Take the server's position as the body's: after a teleport (death, rubber-band) or when
@@ -108,6 +110,11 @@ impl Fighter {
         let own = self.hands.client.entity_id;
         while let Some((id, mut body)) = self.hands.watched.pop_front() {
             if id == wire::CB_LOGIN || id == wire::CB_RESPAWN {
+                let mut copy = body.clone();
+                let dim = if id == wire::CB_LOGIN { crate::survival::nether::dimension::parse_login(&mut copy) } else { crate::survival::nether::dimension::parse_respawn(&mut copy) };
+                if dim.is_some() {
+                    self.world_dim = dim;
+                }
                 self.dim_packets.push_back((id, body));
                 continue;
             }

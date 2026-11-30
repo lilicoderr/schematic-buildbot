@@ -91,6 +91,8 @@ impl Guard<Fighter> for CombatGuard {
 impl Body for Fighter {
     fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> { Some(self) }
     fn end_body(&mut self) -> Option<&mut dyn crate::survival::end::driver::EndBody> { Some(self) }
+    fn dimension(&self) -> Option<crate::survival::nether::dimension::Dim> { self.world_dim }
+    fn use_portal(&mut self) -> Res<()> { super::portal_live::cross(self) }
     fn feet(&self) -> Cell { Body::feet(&self.hands) }
     fn block(&self, p: BlockPos) -> Option<&'static str> { self.hands.block(p) }
     fn carried(&self) -> Inventory { self.hands.carried() }

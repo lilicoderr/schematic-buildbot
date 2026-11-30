@@ -14,6 +14,20 @@ const MAX_FLOOD: usize = 4096;
 const MAX_FALL: i32 = 16;
 const REACH: f64 = 4.5;
 
+/// What lava turns into when water touches it from above or the side (vanilla `LiquidBlock`):
+/// a source (level 0) becomes obsidian, flowing lava becomes cobblestone. Water that touches the
+/// lava from below does nothing.
+pub fn water_meets_lava(lava_level: Option<u8>) -> &'static str {
+    if lava_level == Some(0) { "obsidian" } else { "cobblestone" }
+}
+
+/// What a water bucket emptied into a cell leaves there. A lava cell is replaceable:
+/// the water source takes its place and no reaction happens (the lava is just gone), so a cast
+/// pours the water onto the lava, never into it. In the Nether the water evaporates (`None`).
+pub fn water_bucket_into(nether: bool) -> Option<&'static str> {
+    (!nether).then_some("water")
+}
+
 /// Every cell lava starting in `from` could occupy (a superset of the vanilla flow; unknown
 /// cells count as open).
 pub fn lava_reach(v: &dyn View, from: &[BlockPos], spread: i32) -> HashSet<BlockPos> {
@@ -196,4 +210,25 @@ pub fn plan_cast(v: &dyn View, target: BlockPos) -> Result<CastPlan, &'static st
         }
     }
     Err("no safe standing place sees into the mould (a platform would be needed)")
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+
+    #[test]
+    fn water_makes_obsidian_of_a_lava_source_and_cobblestone_of_flowing_lava() {
+        assert_eq!(water_meets_lava(Some(0)), "obsidian");
+        for level in 1..=7 {
+            assert_eq!(water_meets_lava(Some(level)), "cobblestone");
+        }
+        // a falling column of lava (flowing, no level known) is not a source either
+        assert_eq!(water_meets_lava(None), "cobblestone");
+    }
+
+    #[test]
+    fn a_water_bucket_emptied_into_lava_replaces_it_and_evaporates_in_the_nether() {
+        assert_eq!(water_bucket_into(false), Some("water"));
+        assert_eq!(water_bucket_into(true), None);
+    }
 }

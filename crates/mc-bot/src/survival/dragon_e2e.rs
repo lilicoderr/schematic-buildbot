@@ -156,19 +156,6 @@ fn new_run() -> Run<super::dragon_e2e_body::E2e> {
     run
 }
 
-/// Known bug (reported, in `run/endermen_live.rs`): the speedrun kit has no armor but the
-/// pearl hunt refuses a body under 10 armor points. This documents what happens today.
-#[test]
-fn speedrun_kit_cannot_hunt_endermen_without_armor() {
-    let _bound = crate::watchdog::watchdog(80);
-    let mut run = new_run();
-    let out = survive_until(&mut run, &Goal::Speedrun);
-    assert!(matches!(&out, Outcome::Stuck(w) if w.contains("ender pearls")), "{out:?}");
-    // everything before it worked: the portal was lit and used, and the rods are in the pack
-    assert_eq!(run.body.dim, Dim::Nether);
-    assert_eq!(Body::count(&run.body, "blaze_rod"), 7);
-}
-
 /// What every full run must leave behind, stage by stage.
 fn assert_full_run(run: &Run<super::dragon_e2e_body::E2e>, out: &Outcome) {
     let b = &run.body;
@@ -201,8 +188,8 @@ fn assert_full_run(run: &Run<super::dragon_e2e_body::E2e>, out: &Outcome) {
 fn speedrun_from_nothing() {
     let _bound = crate::watchdog::watchdog(80);
     let mut run = new_run();
-    // the speedrun kit has no armor, which the pearl hunt refuses (see the test above): worn here
-    run.body.m.armor = 13;
+    // no armor in the speedrun kit: the pearl hunt fights from cover with a sword and food
+    assert_eq!(run.body.armor_worn(), 0);
     let out = survive_until(&mut run, &Goal::Speedrun);
     assert_full_run(&run, &out);
     // the kit of the speedrun: no diamonds

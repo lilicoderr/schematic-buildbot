@@ -187,6 +187,34 @@ fn fills_every_empty_frame_and_sees_the_portal() {
 }
 
 #[test]
+fn a_room_forty_odd_blocks_away_is_walked_to_in_legs() {
+    let mut f = portal_room(12, 0);
+    f.at = (10, 64, -37);
+    let fill = fill_frames(&mut f).unwrap();
+    assert_eq!(fill.placed, 12);
+    assert!(fill.open());
+}
+
+#[test]
+fn a_room_behind_a_wall_is_dug_into_but_never_through_infested_blocks() {
+    let mut f = portal_room(12, 0);
+    f.at = (10, 64, -2);
+    // a wall around the room, wider than the route looks, with infested bricks where the
+    // straight way in is
+    for i in -60..=60 {
+        for y in 64..=66 {
+            for z in [3, 4] {
+                f.set(i, y, z, if i == 10 { "infested_stone_bricks" } else { "stone_bricks" });
+            }
+        }
+    }
+    let fill = fill_frames(&mut f).unwrap();
+    assert!(fill.open(), "{fill:?} at {:?} dug {:?}", f.at, f.dug);
+    assert!(f.dug.iter().all(|p| f.block(*p) == Some("air")));
+    assert!(!f.dug.is_empty());
+}
+
+#[test]
 fn too_few_eyes_stop_before_any_is_placed() {
     let mut f = portal_room(5, 0);
     assert!(fill_frames(&mut f).is_err());

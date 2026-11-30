@@ -221,7 +221,8 @@ impl NetherBody for Fake {
         if fluid == "water" {
             let touched = [before.below(), before.offset(Face::North), before.offset(Face::South), before.offset(Face::East), before.offset(Face::West)];
             for p in touched.into_iter().filter(|&p| self.world.block(p) == Some("lava")).collect::<Vec<_>>() {
-                self.world.set(p, "obsidian");
+                let level = self.fluid_level(p);
+                self.world.set(p, crate::survival::nether::lava::water_meets_lava(level));
             }
         }
         self.add(item, -1);

@@ -42,6 +42,8 @@ fn tunnel_here<B: Body>(b: &B, c: Cell) -> Option<super::endermen::Tunnel> {
 pub struct RunEnder<'a, B: Body> {
     pub run: &'a mut Run<B>,
     pub explorer: Explorer,
+    /// The nearest warped nylium seen so far: where to head when none is in view any more.
+    pub clue: Option<Cell>,
 }
 
 impl<B: Body> EnderBody for RunEnder<'_, B> {
@@ -81,22 +83,31 @@ impl<B: Body> EnderBody for RunEnder<'_, B> {
     fn explore(&mut self) -> Res<()> {
         // a warped forest has the most endermen: head for its nylium when one is in view
         let feet = self.run.body.feet();
-        let clue = warped_clue(&|c| name_at(&self.run.body, c), feet, 48, feet.1 + 12, feet.1 - 24);
-        if let Some(at) = clue {
-            let near = |c: Cell| (c.0 - at.0).abs() + (c.2 - at.2).abs() <= 6;
-            return self.run.go(&|_, c| near(c), &|c| ((c.0 - at.0).abs() + (c.2 - at.2).abs()) as u32 * 10);
+        if let Some(c) = warped_clue(&|c| name_at(&self.run.body, c), feet, 48, feet.1 + 12, feet.1 - 24) {
+            self.clue = Some(c);
         }
-        if !self.run.body.is_night() && clue.is_none() {
-            return self.run.body.rest(2000);
+        if let Some(at) = self.clue {
+            let near = |c: Cell| (c.0 - at.0).abs() + (c.2 - at.2).abs() <= 6;
+            if near(feet) {
+                // got there and nothing is about: forget it, look further
+                self.clue = None;
+            } else {
+                return self.run.go(&|_, c| near(c), &|c| ((c.0 - at.0).abs() + (c.2 - at.2).abs()) as u32 * 10);
+            }
         }
         self.run.explore_surface(&mut self.explorer)
     }
     fn rest(&mut self, millis: u64) -> Res<()> { self.run.body.rest(millis) }
 }
 
-/// Armor and a sword: what the readiness gate asks of every fight.
+/// A sword and either armor (what the readiness gate asks of every fight) or food in the pack.
+/// The hunt never trades blows in the open: it stands under a roof two up, where a 2.9 tall
+/// enderman cannot reach, so armor is not needed there. Iron armor would cost the speedrun about
+/// 24 ingots worth of smelting (over 4 minutes); standing in cover costs nothing.
 pub fn strong<B: Body>(b: &B) -> bool {
-    b.armor_points() >= super::readiness::MIN_ARMOR && super::gear_pick::best_sword(&b.carried()).is_some()
+    let inv = b.carried();
+    let food = inv.items.iter().any(|(n, c)| *c > 0 && crate::survival::act::tables::nutrition(n).is_some());
+    (b.armor_points() >= super::readiness::MIN_ARMOR || food) && super::gear_pick::best_sword(&inv).is_some()
 }
 
 /// What the choice between bartering and hunting looks at.
@@ -107,7 +118,9 @@ pub fn options<B: Body>(b: &B) -> Options {
         // trading only makes sense with the gold in hand; the Nether trip comes with it
         piglins: gold >= barter::ingots_budget(1),
         gold_armor: ["golden_helmet", "golden_chestplate", "golden_leggings", "golden_boots"].iter().any(|n| b.count(n) > 0),
-        endermen: b.is_night() || warped_clue(&|c| name_at(b, c), b.feet(), 48, b.feet().1 + 12, b.feet().1 - 24).is_some(),
+        // never a reason to give up: with none in view the hunt searches (toward a warped forest
+        // seen or remembered, else over the surface) instead of stopping
+        endermen: true,
         strong: strong(b),
     }
 }
@@ -132,7 +145,7 @@ pub fn get_pearls<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
         }
     }
     let still = n.saturating_sub(run.body.count("ender_pearl"));
-    let mut ender = RunEnder { run, explorer: Explorer::default() };
+    let mut ender = RunEnder { run, explorer: Explorer::default(), clue: None };
     match hunt(&mut ender, still) {
         Ok(_) => Outcome::Done,
         Err(super::body::Fail::Soft(why)) => Outcome::Stuck(why),

@@ -37,6 +37,29 @@ fn is_air(name: &str) -> bool {
     matches!(name, "air" | "cave_air" | "void_air")
 }
 
+/// Longest fall a dug step may end in (3 blocks hurt nothing).
+pub const MAX_FALL: i32 = 3;
+
+/// Where the bot ends up after stepping onto the column `(x, z)` with its feet at `landing`: that
+/// level when there is a floor, or up to [`MAX_FALL`] lower when the column is open below (breaking
+/// into a corridor or room from above). `Err` names the hazard (no floor within reach, fluid,
+/// unloaded chunk).
+pub fn settle(v: &dyn View, x: i32, z: i32, landing: i32) -> Result<i32, &'static str> {
+    for k in 0..=MAX_FALL {
+        let Some(n) = v.block(BlockPos::new(x, landing - k - 1, z)) else { return Err("chunk not loaded") };
+        if is_fluid(n) {
+            return Err("fluid below");
+        }
+        if n == "bedrock" {
+            return Err("bedrock below");
+        }
+        if !is_air(n) && !crate::survival::act::terrain::is_passable(n) {
+            return Ok(landing - k);
+        }
+    }
+    Err("no floor")
+}
+
 /// Whether the step from `feet` one column on in direction `dir`, down by `drop` (0 or 1), is
 /// safe to dig, and which cells it needs broken. The landing cell and the one above it, and
 /// for a drop also the cell at the old head height, must be open afterwards; the floor under
@@ -79,13 +102,9 @@ pub fn check_step(v: &dyn View, feet: BlockPos, dir: Dir, drop: i32) -> Verdict 
             }
         }
     }
-    let floor = BlockPos::new(x, landing - 1, z);
-    match v.block(floor) {
-        None => Verdict::Hazard("chunk not loaded"),
-        Some(n) if is_fluid(n) => Verdict::Hazard("fluid below"),
-        Some(n) if is_air(n) || crate::survival::act::terrain::is_passable(n) => Verdict::Hazard("no floor"),
-        Some("bedrock") => Verdict::Hazard("bedrock below"),
-        Some(_) => Verdict::Clear(dig),
+    match settle(v, x, z, landing) {
+        Ok(_) => Verdict::Clear(dig),
+        Err(why) => Verdict::Hazard(why),
     }
 }
 
@@ -162,9 +181,29 @@ mod tests {
     #[test]
     fn no_floor_unloaded_and_depth_limit() {
         let mut w = stone();
-        w.set(BlockPos::new(1, 58, 0), "air");
+        for y in 54..=58 {
+            w.set(BlockPos::new(1, y, 0), "air");
+        }
         assert_eq!(check_step(&w, BlockPos::new(0, 60, 0), (1, 0), 1), Verdict::Hazard("no floor"));
         assert_eq!(check_step(&stone(), BlockPos::new(0, MIN_Y, 0), (1, 0), 1), Verdict::Hazard("too deep"));
+    }
+
+    #[test]
+    fn breaking_into_a_corridor_from_above_lands_on_its_floor() {
+        // a corridor floor 2 below the landing: the step is fine and ends there
+        let mut w = stone();
+        for y in 57..=58 {
+            w.set(BlockPos::new(1, y, 0), "air");
+        }
+        assert!(matches!(check_step(&w, BlockPos::new(0, 60, 0), (1, 0), 1), Verdict::Clear(_)));
+        assert_eq!(settle(&w, 1, 0, 59), Ok(57));
+        // a drop of more than three is refused, and so is a pool below
+        for y in 54..=58 {
+            w.set(BlockPos::new(1, y, 0), "air");
+        }
+        assert_eq!(settle(&w, 1, 0, 59), Err("no floor"));
+        w.set(BlockPos::new(1, 56, 0), "water");
+        assert!(matches!(check_step(&w, BlockPos::new(0, 60, 0), (1, 0), 1), Verdict::Hazard(_)));
     }
 
     #[test]
