@@ -95,6 +95,11 @@ fn surface(view: &View, c: Cell) -> bool {
     view(at(c)) == Some("water") && view(at((c.0, c.1 + 1, c.2))).is_some_and(passable)
 }
 
+/// Water over the head: the bot cannot breathe there.
+fn deep(view: &View, c: Cell) -> bool {
+    view(at(c)) == Some("water") && view(at((c.0, c.1 + 1, c.2))) == Some("water")
+}
+
 fn floor_ok(view: &View, c: Cell) -> bool {
     view(at((c.0, c.1 - 1, c.2))).is_some_and(carries)
 }
@@ -103,6 +108,8 @@ pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
     let (x, y, z) = from;
     // a bot already in water may wade through it to get out; it never walks in by itself
     let wet = view(at(from)) == Some("water");
+    // only one already under water may go through deep water (to get out); no one dives in by choice
+    let drowning = wet && deep(view, from);
     let mut out = Vec::new();
     let on_leaves = view(pos_below(from)).is_some_and(|n| n.ends_with("leaves"));
     let mut push = |to: Cell, kind: Kind, digs: Vec<BlockPos>, cost: u32| {
@@ -119,7 +126,9 @@ pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
         if let Some(c) = gear.clear(view, &[pos(nx, y + 1, nz), pos(nx, y, nz)], wet || swims, &mut digs) {
             // swimming at the surface (or, once wet, through deeper water) costs extra
             if swims || (wet && view(at(level)) == Some("water")) {
-                push(level, Kind::Walk, digs, 60 + c);
+                if drowning || !deep(view, level) {
+                    push(level, Kind::Walk, digs, 60 + c);
+                }
             } else if floor_ok(view, level) {
                 push(level, Kind::Walk, digs, 10 + c);
             } else if !wet && gear.scaffold > 0 && !gear.rules.protected(pos(nx, y - 1, nz)) && view(pos(nx, y - 1, nz)).is_some_and(|n| passable(n) && !liquid(n)) {
@@ -139,6 +148,9 @@ pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
             let splash = surface(view, down);
             if !splash && !floor_ok(view, down) {
                 continue;
+            }
+            if !drowning && !splash && view(at(down)) == Some("water") {
+                break;
             }
             let column: Vec<BlockPos> = (y - drop..=y + 1).rev().map(|yy| pos(nx, yy, nz)).collect();
             let mut digs = Vec::new();
@@ -166,4 +178,33 @@ pub fn moves(view: &View, gear: &Gear, from: Cell) -> Vec<Move> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A deep lake (water y 52..=62, floor at 51) for x >= 1; dry land (top at y 62) for x <= 0.
+    fn lake(p: BlockPos) -> &'static str {
+        match (p.x >= 1, p.y) {
+            (_, 51) | (false, ..=61) => "stone",
+            (true, 52..=62) => "water",
+            _ => "air",
+        }
+    }
+
+    #[test]
+    fn never_dives_into_deep_water() {
+        let view = |p: BlockPos| Some(lake(p));
+        let gear = Gear::default();
+        // on the shore and at the surface: no move may end in water with water above it
+        for from in [(0, 63, 0), (1, 62, 0), (2, 62, 0)] {
+            for m in moves(&view, &gear, from) {
+                let deep_end = view(BlockPos::new(m.to.0, m.to.1, m.to.2)) == Some("water") && view(BlockPos::new(m.to.0, m.to.1 + 1, m.to.2)) == Some("water");
+                assert!(!deep_end, "from {from:?} {m:?}");
+            }
+        }
+        // already submerged: the way out stays open
+        assert!(moves(&view, &gear, (3, 55, 0)).iter().any(|m| m.kind == Kind::Swim));
+    }
 }
