@@ -175,7 +175,14 @@ pub struct Options {
     /// Endermen about: night on the surface, or a warped forest.
     pub endermen: bool,
     pub strong: bool,
+    /// Standing in the Nether (endermen do not spawn there, only in a warped forest).
+    pub in_nether: bool,
+    /// Warped nylium in view: the forest is near, so hunting is the way.
+    pub warped_clue: bool,
 }
+
+/// Barter only with this much gold in hand: fewer ingots than this are not worth a Nether trip.
+pub const BARTER_MIN_GOLD: u32 = 250;
 
 pub const TRADE_SECS: f64 = 7.0;
 /// Mining and smelting one more ingot from nether gold ore or raw gold.
@@ -186,7 +193,7 @@ pub const NO_ARMOR_SECS: f64 = 4.0 * INGOT_SECS;
 
 /// Seconds to get `pearls` by bartering with what is held.
 pub fn barter_secs(pearls: u32, o: &Options) -> Option<f64> {
-    if !o.piglins {
+    if !o.piglins || o.gold_ingots < BARTER_MIN_GOLD {
         return None;
     }
     let budget = barter::ingots_budget(pearls);
@@ -202,6 +209,10 @@ pub fn hunt_secs(pearls: u32, o: &Options) -> Option<f64> {
 
 /// Barter or hunt for `pearls`: the cheaper one that is possible; barter on a tie (no fight).
 pub fn choose_source(pearls: u32, o: &Options) -> Option<Source> {
+    // in the Nether with a warped forest in view: hunt its endermen (no trade needed)
+    if o.in_nether && o.warped_clue && hunt_secs(pearls, o).is_some() {
+        return Some(Source::Hunt);
+    }
     match (barter_secs(pearls, o), hunt_secs(pearls, o)) {
         (Some(b), Some(h)) => Some(if b <= h { Source::Barter } else { Source::Hunt }),
         (Some(_), None) => Some(Source::Barter),

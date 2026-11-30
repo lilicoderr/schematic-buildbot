@@ -118,9 +118,9 @@ pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
 }
 
 /// Stage 3: `n` ender pearls (piglin bartering first, endermen as backup).
-/// Owner: `nether/barter.rs`. No dimension check: endermen are overworld-only, so the source choice
-/// (barter in the Nether, hunt in the overworld) decides where the bot needs to be.
+/// Owner: `nether/barter.rs`.
 pub fn ender_pearls<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
+    ensure!(run, Dim::Nether);
     crate::survival::run::endermen_live::get_pearls(run, n)
 }
 
