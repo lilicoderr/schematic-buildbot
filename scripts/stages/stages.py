@@ -192,23 +192,40 @@ def setup3a(r, p, c):
     r.cmd(f"effect give {p} minecraft:saturation 5 5 true")
 
 
-ENDERMEN_3B = [(8, 0), (-8, 0), (0, 8), (0, -8), (6, 6), (-6, -6)]  # cap 6, a few blocks off the roofed spot
+ENDERMEN_3B = [(8, 0), (-9, 5), (4, -10)]  # 3 endermen (cap 6), all within 15 blocks of the pit
+
+
+def pit_3b(r, x, z):
+    """A real pit on grass at night: 1x2 footprint, 2 deep (cells y 98-99, ground surface y 99),
+    solid walls around it, a stone roof over it, and one 1-wide 2-high side entrance at x-1."""
+    ov = "execute in minecraft:overworld run "
+    r.cmd(ov + f"fill {x-16} 94 {z-16} {x+16} 108 {z+16} minecraft:air")  # clear the old test area
+    r.cmd(ov + f"fill {x-16} 94 {z-16} {x+16} 97 {z+16} minecraft:stone")  # solid base
+    r.cmd(ov + f"fill {x-16} 98 {z-16} {x+16} 98 {z+16} minecraft:dirt")  # walls at 98
+    r.cmd(ov + f"fill {x-16} 99 {z-16} {x+16} 99 {z+16} minecraft:grass_block")  # surface at 99
+    r.cmd(ov + f"fill {x} 98 {z} {x+1} 99 {z} minecraft:air")  # the pit
+    r.cmd(ov + f"fill {x} 100 {z} {x+1} 100 {z} minecraft:stone")  # roof over the pit
+    r.cmd(ov + f"fill {x-1} 99 {z} {x-1} 100 {z} minecraft:air")  # side entrance, 1 wide, 2 high
 
 
 def setup3b(r, p, c):
-    """Overworld hunt: grass at night, a roofed 2-high pocket to fight from, gear and food. No gold:
-    the Nether has no endermen, so the Nether variant (piglin bartering) only sent the bot wandering."""
-    x, z, y = c["x"], c["z"], 100
-    reset(r, p, x, z, dim="overworld", y=y)
+    """Overworld hunt at night: the bot starts inside the pit, with gear and food, and 3 endermen
+    within 15 blocks. No gold: the Nether has no endermen, so the Nether variant only sent the bot wandering."""
+    x, z = c["x"], c["z"]
+    pit_3b(r, x, z)  # built first, so the bot is never put inside a wall
+    reset(r, p, x, z, dim="overworld", y=98)  # feet in the pit (cell y 98)
     r.cmd("time set night")
+    r.cmd("gamerule doWeatherCycle false")  # rain makes the bot refuse the hunt ("rain makes endermen teleport")
+    r.cmd("weather clear 1000000")
     r.cmd("kill @e[type=minecraft:enderman]")
     r.cmd("kill @e[type=minecraft:item]")
-    platform(r, "overworld", x, y, z, 16, "grass_block")
-    r.cmd(f"execute in minecraft:overworld run fill {x-1} {y+2} {z-1} {x+1} {y+2} {z+1} minecraft:stone")  # roof
-    r.cmd(f"execute in minecraft:overworld run fill {x-1} {y} {z-1} {x+1} {y+1} {z+1} minecraft:air")  # 2 high
     give_kit(r, p)
     give(r, p, ["cooked_beef 32"])
-    summon_endermen_3b(r, x, z, y)
+    # worn, not just carried: an unworn set makes the bot shelter ("armor 0") instead of fighting
+    for slot, it in (("head", "diamond_helmet"), ("chest", "diamond_chestplate"), ("legs", "diamond_leggings"),
+                     ("feet", "diamond_boots")):
+        r.cmd(f"item replace entity {p} armor.{slot} with minecraft:{it}")
+    summon_endermen_3b(r, x, z, 100)
 
 
 def summon_endermen_3b(r, x, z, y):
