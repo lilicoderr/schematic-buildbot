@@ -88,7 +88,17 @@ fn lands(grid: &dyn Grid, (x, y, z): (i32, i32, i32), dy: i32, dim: Dim) -> bool
     landing(grid, x, ly, z)
 }
 
-fn build(dir: (i32, i32), n: i32, rise: i32, drop: i32, blind: bool, land: Option<BlockPos>, blocks: i32, threats: bool, dim: Dim) -> Result<Crossing, &'static str> {
+/// The geometry of a crossing before the block budget is checked.
+struct Leg {
+    dir: (i32, i32),
+    n: i32,
+    rise: i32,
+    drop: i32,
+    blind: bool,
+    land: Option<BlockPos>,
+}
+
+fn build(Leg { dir, n, rise, drop, blind, land }: Leg, blocks: i32, threats: bool, dim: Dim) -> Result<Crossing, &'static str> {
     let need = blocks_needed(n - rise, false) + blocks_needed(rise, true);
     if blocks - need < BLOCK_RESERVE {
         return Err("not enough blocks for the gap");
@@ -108,7 +118,7 @@ fn blind_leg(dir: (i32, i32), n_max: i32, far: i32, blocks: i32, threats: bool) 
     if n < 1 {
         return Err("the far side is not loaded");
     }
-    build(dir, n, 0, 0, true, None, blocks, threats, Dim::End)
+    build(Leg { dir, n, rise: 0, drop: 0, blind: true, land: None }, blocks, threats, Dim::End)
 }
 
 fn scan(grid: &dyn Grid, (x0, y, z0): (i32, i32, i32), dir: (i32, i32), far: i32, threats: bool, blocks: i32, dim: Dim) -> Result<Crossing, &'static str> {
@@ -138,7 +148,7 @@ fn scan(grid: &dyn Grid, (x0, y, z0): (i32, i32, i32), dir: (i32, i32), far: i32
             if k == 1 && dy <= 0 {
                 return Err("a ground path exists");
             }
-            return build(dir, k - 1, dy.max(0), (-dy).max(0), false, Some(BlockPos::new(x, y + dy, z)), blocks, threats, dim);
+            return build(Leg { dir, n: k - 1, rise: dy.max(0), drop: (-dy).max(0), blind: false, land: Some(BlockPos::new(x, y + dy, z)) }, blocks, threats, dim);
         }
     }
     if dim == Dim::End && far > MAX_GAP + 1 {
