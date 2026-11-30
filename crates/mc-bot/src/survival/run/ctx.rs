@@ -74,6 +74,8 @@ pub struct Run<B: Body> {
     pub gates: super::readiness::Gates,
     /// Answers of the dig rules for one gather task (the bot's own tunnels change nothing in them).
     pub(super) dig_ok: std::collections::HashMap<crate::world::BlockPos, bool>,
+    /// The sign-of-people answers kept alongside `dig_ok` (a block of space is scanned once per task).
+    pub(super) sign_ok: std::collections::HashMap<(i32, i32, i32), bool>,
 }
 
 impl<B: Body> Run<B> {
@@ -111,6 +113,7 @@ impl<B: Body> Run<B> {
             shelter_failed: None,
             gates: Default::default(),
             dig_ok: std::collections::HashMap::new(),
+            sign_ok: std::collections::HashMap::new(),
         }
     }
 
@@ -122,6 +125,7 @@ impl<B: Body> Run<B> {
         self.farm = None;
         self.vein.clear();
         self.dig_ok.clear();
+        self.sign_ok.clear();
     }
 
     pub fn say(&mut self, text: impl AsRef<str>) {

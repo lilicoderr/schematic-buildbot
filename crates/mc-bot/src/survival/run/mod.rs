@@ -70,6 +70,8 @@ mod safety_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod stall_tests;
+#[cfg(test)]
 mod residual_tests;
 #[cfg(test)]
 mod wired_tests;
