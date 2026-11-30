@@ -2,10 +2,11 @@
 //! about one of them. [`Hostile`] is the only thing that can be attacked, and it can only be made
 //! from an allowed entity type, so a player can never be a target.
 
+use crate::data::entities as E;
 use crate::world::Vec3;
 
-pub const PLAYER_TYPE: i32 = 128;
-pub const ARROW_TYPE: i32 = 4;
+pub const PLAYER_TYPE: i32 = crate::data::entities::PLAYER;
+pub const ARROW_TYPE: i32 = crate::data::entities::ARROW;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MobKind {
@@ -21,10 +22,10 @@ impl MobKind {
     /// The allowlist: every other entity type (players above all) is `None`.
     pub fn from_type(type_id: i32) -> Option<MobKind> {
         match type_id {
-            124 => Some(MobKind::Zombie),
-            91 => Some(MobKind::Skeleton),
-            23 => Some(MobKind::Creeper),
-            100 => Some(MobKind::Spider),
+            E::ZOMBIE => Some(MobKind::Zombie),
+            E::SKELETON => Some(MobKind::Skeleton),
+            E::CREEPER => Some(MobKind::Creeper),
+            E::SPIDER => Some(MobKind::Spider),
             t => super::mobdata::profile(t).map(|_| MobKind::Other(t)),
         }
     }
@@ -100,7 +101,7 @@ impl Hostile {
         self.kind
     }
     fn scale(&self) -> f64 {
-        let slime = matches!(self.kind, MobKind::Other(93 | 67));
+        let slime = matches!(self.kind, MobKind::Other(E::SLIME | E::MAGMA_CUBE));
         (if self.baby { 0.5 } else { 1.0 }) * if slime { f64::from(self.size) } else { 1.0 }
     }
     pub fn height(&self) -> f64 {

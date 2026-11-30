@@ -3,19 +3,20 @@
 //! crystals, dragon fireballs, breath clouds and endermen. Fed by `combat::tracker::Tracker`.
 
 use super::dragon::Phase;
+use crate::data::entities as E;
 use super::{Cloud, Crystal, DragonSeen};
 use crate::survival::combat::projectile::{Kind, Projectile};
 use crate::survival::combat::wire::DataValue;
 use crate::world::Vec3;
 use std::collections::HashMap;
 
-pub const AREA_EFFECT_CLOUD: i32 = 1;
-pub const DRAGON_FIREBALL: i32 = 26;
-pub const END_CRYSTAL: i32 = 30;
-pub const ENDER_DRAGON: i32 = 31;
-pub const ENDERMAN: i32 = 33;
+pub const AREA_EFFECT_CLOUD: i32 = E::AREA_EFFECT_CLOUD;
+pub const DRAGON_FIREBALL: i32 = E::DRAGON_FIREBALL;
+pub const END_CRYSTAL: i32 = E::END_CRYSTAL;
+pub const ENDER_DRAGON: i32 = E::ENDER_DRAGON;
+pub const ENDERMAN: i32 = E::ENDERMAN;
 /// EnderDragon.DATA_PHASE: an int after the mob's own data (living 8-14, mob 15).
-pub const PHASE_INDEX: u8 = 16;
+pub const PHASE_INDEX: u8 = E::DATA_DRAGON_PHASE;
 /// How far in front of the body the head part is (the dragon model's head offset).
 pub const HEAD_REACH: f64 = 6.5;
 /// The dragon's sub parts have the ids after its own, head first (EnderDragon.setId).

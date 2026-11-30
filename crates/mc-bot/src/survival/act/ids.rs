@@ -40,7 +40,7 @@ pub const MENU_CRAFTING: i32 = 12;
 pub const MENU_FURNACE: i32 = 14;
 
 /// Entity type id of a dropped item.
-pub const ENTITY_ITEM: i32 = 58;
+pub const ENTITY_ITEM: i32 = crate::data::entities::ITEM;
 
 /// The protocol these ids belong to.
 pub const PROTOCOL: i32 = 767;

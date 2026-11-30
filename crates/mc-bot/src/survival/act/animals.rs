@@ -16,13 +16,13 @@ use mc_proto::buf::PacketBuf;
 use std::collections::HashMap;
 use std::time::Duration;
 
-pub const CHICKEN: i32 = 19;
-pub const COW: i32 = 22;
-pub const PIG: i32 = 77;
-pub const RABBIT: i32 = 84;
-pub const SHEEP: i32 = 87;
+pub const CHICKEN: i32 = crate::data::entities::CHICKEN;
+pub const COW: i32 = crate::data::entities::COW;
+pub const PIG: i32 = crate::data::entities::PIG;
+pub const RABBIT: i32 = crate::data::entities::RABBIT;
+pub const SHEEP: i32 = crate::data::entities::SHEEP;
 /// Entities that are not creatures at all: experience orbs, arrows.
-const LIFELESS: [i32; 3] = [ENTITY_ITEM, 38, 4];
+const LIFELESS: [i32; 3] = [ENTITY_ITEM, crate::data::entities::EXPERIENCE_ORB, crate::data::entities::ARROW];
 
 const SB_INTERACT: i32 = 22;
 /// Furthest an animal may be (horizontally) for a hit.

@@ -151,7 +151,7 @@ impl Body for Fighter {
                         continue;
                     }
                 }
-                MobKind::Other(120) if d < 6.0 => t.wither = true,
+                MobKind::Other(crate::data::entities::WITHER_SKELETON) if d < 6.0 => t.wither = true,
                 _ if d >= super::arbiter::NEAR => continue,
                 _ => {}
             }
@@ -169,7 +169,7 @@ impl Body for Fighter {
         let grid = crate::survival::combat::world_grid::WorldGrid::new(h.client.ver.tables, &h.client.chunks, feet);
         let balls = self.tracker.projectiles();
         let incoming = balls.iter().any(|p| p.kind == crate::survival::combat::projectile::Kind::Fireball);
-        self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Other(8)).map(|m| super::body::BlazeSeen {
+        self.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Other(crate::data::entities::BLAZE)).map(|m| super::body::BlazeSeen {
             id: m.id(),
             distance: m.pos.dist(feet),
             sees_me: crate::survival::combat::sight::mob_sees(&grid, m, feet),

@@ -212,7 +212,7 @@ pub fn act(sim: &mut Sim) {
         let d = a.mob.pos.horiz_dist(feet);
         let walks;
         match kind {
-            MobKind::Other(8) => {
+            MobKind::Other(crate::data::entities::BLAZE) => {
                 // a blaze hovers within sight and looses a volley of three fireballs
                 walks = !a.holds && !(sees && d <= BLAZE_HOVER);
                 if a.volley > 0 {
