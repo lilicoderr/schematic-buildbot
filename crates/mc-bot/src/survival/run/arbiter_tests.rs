@@ -5,7 +5,7 @@ use crate::survival::run::mock::Mock;
 use crate::survival::run::{Run, State};
 
 fn calm() -> Facts {
-    Facts { hazard: false, health: 20.0, hunger: 20, armor: 0, threat: Threat { sword_damage: 1.0, ..Threat::default() }, night: false, blocks: 0 }
+    Facts { hazard: false, health: 20.0, hunger: 20, armor: 0, threat: Threat { sword_damage: 1.0, ..Threat::default() }, night: false, blocks: 0, avoid: false }
 }
 
 fn with(f: impl FnOnce(&mut Facts)) -> Facts {
