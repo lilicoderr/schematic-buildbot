@@ -93,7 +93,7 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
         }
         let views: Vec<BlazeView> = blazes.iter().map(|(b, _)| BlazeView { distance: b.x.hypot(b.z), sees_me: b.sees(), volley: b.volley() && b.sees(), eye_dist: (b.x.hypot(b.z) - 0.4).max(0.0), dy: 0.0, health: b.hp, line: b.sees() }).collect();
         let incoming = views.iter().any(|v| v.volley);
-        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, arrows, swing_ready: swing >= CHARGE, incoming, hold_shield: shield > 0 && shield < 8, cooling: false, idle: false, blazes: views };
+        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, arrows, swing_ready: swing >= CHARGE, incoming, hold_shield: shield > 0 && shield < 8, cooling: false, hide_cooling: false, idle: false, blazes: views };
         let mut act = decide(&c);
         if act == Act::Recover && !recovering {
             (recovering, recoveries) = (true, recoveries + 1);
