@@ -89,7 +89,7 @@ impl Guard<Fighter> for CombatGuard {
 
 #[rustfmt::skip]
 impl Body for Fighter {
-    fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> { Some(&mut self.hands) }
+    fn nether(&mut self) -> Option<&mut dyn crate::survival::nether::body::NetherBody> { Some(self) }
     fn end_body(&mut self) -> Option<&mut dyn crate::survival::end::driver::EndBody> { Some(self) }
     fn feet(&self) -> Cell { Body::feet(&self.hands) }
     fn block(&self, p: BlockPos) -> Option<&'static str> { self.hands.block(p) }
@@ -263,6 +263,15 @@ impl Body for Fighter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The nether hooks of a fighting bot run on the Fighter itself (which can bridge), not on its hands.
+    #[test]
+    fn the_nether_body_of_a_fighter_is_the_fighter() {
+        fn nether_body<B: crate::survival::nether::body::NetherBody>() {}
+        nether_body::<Fighter>();
+        let f: fn(&mut Fighter) -> Option<&mut dyn crate::survival::nether::body::NetherBody> = <Fighter as Body>::nether;
+        let _ = f;
+    }
 
     #[test]
     fn a_mob_that_cannot_be_got_at_stops_starting_fights() {
