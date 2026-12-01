@@ -14,6 +14,32 @@ use std::collections::BTreeMap;
 const MOVE_ON: u32 = 3;
 const GIVE_UP: u32 = 8;
 const MAX_ROUNDS: u32 = 5000;
+
+/// Whether a task's failure counts toward giving up on it. A food hunt with no such animal near is
+/// not a stuck bot: it searches farther, and the run goes on (the time bound ends the run). Other
+/// hunts (a bed's wool) still end, so the order moves on.
+pub fn counts_toward_give_up(why: &str) -> bool {
+    const FOOD: [&str; 5] = ["beef", "porkchop", "mutton", "chicken", "rabbit"];
+    let missing_food = why.starts_with("no ") && why.contains(" left to hunt for ") && FOOD.iter().any(|f| why.ends_with(f));
+    !missing_food
+}
+
+#[cfg(test)]
+mod give_up_tests {
+    use super::counts_toward_give_up;
+
+    /// Live R11: "no cow left to hunt for beef" ended the whole run as stuck at 28 minutes. A
+    /// species that is not near is not a stuck bot: the hunt searches farther and the run goes on.
+    #[test]
+    fn a_missing_species_does_not_end_the_run() {
+        assert!(!counts_toward_give_up("no cow left to hunt for beef"));
+        assert!(!counts_toward_give_up("no sheep/pig/chicken left to hunt for porkchop"));
+        assert!(counts_toward_give_up("the path to the stone is blocked"));
+        // a bed's wool is not food: the order moves on as before
+        assert!(counts_toward_give_up("no sheep left to hunt for a bed"));
+        assert!(counts_toward_give_up("no shelter possible: no block"));
+    }
+}
 /// Rests of two seconds waited for dusk when only monsters are left to hunt (about a day).
 const MAX_DAY_WAITS: u32 = 400;
 
@@ -165,6 +191,14 @@ impl<B: Body> Run<B> {
                 }
             }
             if why == "the tool is gone" {
+                continue;
+            }
+            if !counts_toward_give_up(&why) {
+                match self.explore_surface(&mut explorer) {
+                    Ok(()) | Err(Fail::Soft(_)) => {}
+                    Err(Fail::Died) => self.recover()?,
+                    Err(e) => return Err(e),
+                }
                 continue;
             }
             let n = failures.entry(key.clone()).or_default();
