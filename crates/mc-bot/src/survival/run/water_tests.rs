@@ -176,3 +176,74 @@ fn wide_water_is_never_swum_when_the_boat_fails() {
     assert_eq!(r.body.drowned, 0);
     assert!(out.is_err(), "{log:?}");
 }
+
+/// Water of `wet` blocks in x on a floor at 51, dry land at top 62 on either side.
+fn column(p: BlockPos, wet: bool) -> &'static str {
+    match p.y {
+        63.. => "air",
+        52..=62 if wet => "water",
+        _ => "stone",
+    }
+}
+
+/// A 46 wide lake, x 1..=46.
+fn lake46(p: BlockPos) -> &'static str {
+    column(p, (1..=46).contains(&p.x))
+}
+
+/// An 80 wide lake, x 1..=80.
+fn lake80(p: BlockPos) -> &'static str {
+    column(p, (1..=80).contains(&p.x))
+}
+
+#[test]
+fn a_lake_wider_than_the_swim_limit_is_seen_on_a_long_line() {
+    // the 46 wide lake lies past the first 48 blocks of a 100 block line: it must still be measured
+    let (r, _out, log) = go_to(lake46, |_| {}, 100);
+    assert!(log.iter().any(|l| l.contains("46 wide")), "{log:?}");
+    assert!(!log.iter().any(|l| l.ends_with("Swim")), "{log:?}");
+    assert!(r.body.feet.0 <= 0, "swum into the lake: {:?} {log:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}
+
+#[test]
+fn a_walk_across_wide_water_is_never_planned_as_a_swim() {
+    // hunt, collect and the other plain walks go through `go`: the planner itself keeps out
+    let mut mock = Mock::new(lake46);
+    mock.feet = (0, 63, 0);
+    let mut r = Run::new(mock, State::default());
+    let out = r.go(&|_, c| c.0 >= 47, &|c| c.0.unsigned_abs() * 10);
+    assert!(out.is_err(), "{:?}", r.body.feet);
+    assert!(r.body.feet.0 <= 0, "{:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}
+
+#[test]
+fn a_bot_in_the_middle_of_wide_water_swims_out_to_the_shore() {
+    // 40 blocks from either shore: more than the swim limit, but the way out is never capped
+    let mut mock = Mock::new(lake80);
+    mock.feet = (40, 62, 0);
+    let mut r = Run::new(mock, State::default());
+    let out = r.go(&|_, c| c.0 <= 0, &|c| c.0.unsigned_abs() * 10);
+    assert_eq!(out, Ok(()), "{:?}", r.body.feet);
+    assert!(r.body.feet.0 <= 0, "{:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}
+
+#[test]
+fn a_boat_that_keeps_failing_from_the_shore_is_given_up() {
+    // no water under the boat from the shore: after the tries the crossing is dropped with a line
+    let lines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let mut mock = Mock::new(ocean);
+    mock.feet = (0, 63, 0);
+    mock.inv.add("oak_planks", 5, None);
+    let mut r = Run::new(mock, State::default());
+    let sink = lines.clone();
+    r.log = Box::new(move |l| sink.borrow_mut().push(l.to_string()));
+    for _ in 0..3 {
+        r.cross_water(200, 0, 1).unwrap();
+    }
+    let log = lines.borrow().clone();
+    assert!(log.iter().any(|l| l.contains("giving up this crossing")), "{log:?}");
+    assert_eq!(r.body.rowed, 0);
+}

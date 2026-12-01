@@ -67,6 +67,8 @@ pub struct Run<B: Body> {
     pub(super) hurt: bool,
     /// How water on the way is treated (set per crossing by `cross_water`).
     pub water: super::moves::WaterMode,
+    /// Boat launches that failed in a row from the shore being left (see `cross_water`).
+    pub(super) boat_fails: u32,
     /// The (x, z) a long walk is heading to, for telling why no way was found.
     pub(super) toward: Option<(i32, i32)>,
     /// Breath, tracked from the time spent with the head under water.
@@ -107,6 +109,7 @@ impl<B: Body> Run<B> {
             squeeze: false,
             walk_only: false,
             water: Default::default(),
+            boat_fails: 0,
             toward: None,
             breath: Default::default(),
             protected: Vec::new(),
