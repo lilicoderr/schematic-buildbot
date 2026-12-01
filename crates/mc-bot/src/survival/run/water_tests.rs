@@ -1,7 +1,7 @@
 //! Crossing water in the synthetic world: lakes, an ocean, a pond, and breath.
 
 use super::mock::Mock;
-use super::water::{choose, why_stuck, Crossing, Water};
+use super::water::{choose, why_stuck, Crossing, Water, MAX_SWIM};
 use super::{Run, State};
 use crate::world::BlockPos;
 use std::cell::RefCell;
@@ -150,4 +150,14 @@ fn the_words_tell_water_from_unloaded_ground() {
         why_stuck(&|_| Some("stone"), (0, 63, 0), 40, 0),
         "no safe way found"
     );
+}
+
+#[test]
+fn water_wider_than_the_swim_limit_is_never_swum() {
+    // the 46 wide lake of the live run: 66 blocks in the bag, 3 planks: bridge, not swim
+    let w = |width, around, blocks, planks| Water { width, around, direct: width + 6, blocks, planks };
+    assert_eq!(choose(&w(46, None, 66, 3)), Crossing::Bridge);
+    assert_eq!(choose(&w(46, None, 0, 3)), Crossing::Around, "no way across: go round, never swim");
+    assert_eq!(choose(&w(46, None, 0, 5)), Crossing::Boat);
+    assert_ne!(choose(&w(MAX_SWIM + 1, None, 0, 0)), Crossing::Swim);
 }
