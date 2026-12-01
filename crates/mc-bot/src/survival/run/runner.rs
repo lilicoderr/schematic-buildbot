@@ -72,6 +72,7 @@ impl<B: Body> Run<B> {
         let mut day_waits = 0;
         let mut last_left: Vec<String> = Vec::new();
         for _ in 0..MAX_ROUNDS {
+            self.heartbeat();
             self.state.save();
             match self.mind_health() {
                 Err(Fail::Died) => {
@@ -88,6 +89,16 @@ impl<B: Body> Run<B> {
                 }
                 Err(Fail::Soft(_)) => {}
                 other => other?,
+            }
+            if self.prepare {
+                match self.prepare_blocks() {
+                    Err(Fail::Died) => {
+                        self.recover()?;
+                        continue;
+                    }
+                    Err(Fail::Soft(_)) => {}
+                    other => other?,
+                }
             }
             match self.sword_first(wanted, &mut sword_tries) {
                 Err(Fail::Died) => {

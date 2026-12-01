@@ -3,9 +3,11 @@
 //! itself in, eats, and waits for dawn. Also used right after a respawn at night.
 
 use super::body::{soft, Body, Fail, Res};
-use super::care::shelter_wanted;
+use super::care::{shelter_wanted, DAWN};
 use super::ctx::{Run, SCAFFOLD};
 use super::ground::{carries, falls, liquid, passable};
+use super::safety::safe_to_dig;
+use super::vein;
 use crate::nav::Cell;
 use crate::survival::nether::dimension::Dim;
 use crate::world::BlockPos;
@@ -24,7 +26,24 @@ const WIDE_HUT_BLOCKS: u32 = 15;
 pub(super) struct Shelter {
     pub door: [BlockPos; 2],
     pub dir: Option<(i32, i32)>,
+    /// A staircase underground: the cells stood in, surface first. Its door is closed from inside
+    /// and is dug open again before the climb at dawn.
+    pub stairs: Option<Vec<Cell>>,
 }
+
+/// Steps of a staircase shelter: two or three below the surface.
+const STAIR_STEPS: usize = 3;
+const STAIR_MIN: usize = 2;
+/// Blocks carried before dusk: a hut takes [`HUT_BLOCKS`], so the spare stock is that many.
+pub const SPARE_BLOCKS: u32 = HUT_BLOCKS;
+/// From this time of day (ticks, dusk is 12000) the spare blocks are gathered, not waited for.
+pub const PREP_FROM: i64 = 9_000;
+/// Soft blocks a bot may dig for a shelter from the ground around it (dirt, grass, stone).
+const SOFT_DIG: [&str; 3] = ["dirt", "grass_block", "stone"];
+/// Passes over the cells around the bot when gathering soft blocks (each pass may open new ones).
+const GATHER_PASSES: u32 = 4;
+/// Skeletons this close (in blocks, per axis) are walled off when the bot is out at night.
+const SKELETON_REACH: i32 = 16;
 
 impl<B: Body> Run<B> {
     fn block_count(&self) -> u32 {
@@ -77,7 +96,7 @@ impl<B: Body> Run<B> {
         let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block".into()))?;
         self.body.place_at(item, BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
         self.body.place_at(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
-        Ok(Shelter { door: [BlockPos::new(f.0 + 1, f.1, f.2), BlockPos::new(f.0 + 1, f.1 + 1, f.2)], dir: None })
+        Ok(Shelter { door: [BlockPos::new(f.0 + 1, f.1, f.2), BlockPos::new(f.0 + 1, f.1 + 1, f.2)], dir: None, stairs: None })
     }
 
     /// The hut of two cells (west to east): walls round both, the east wall is the door.
@@ -96,7 +115,7 @@ impl<B: Body> Run<B> {
             self.body.place_at(item, BlockPos::new(x, f.1 + 2, f.2))?;
         }
         self.body.step(f)?;
-        Ok(Shelter { door: [BlockPos::new(e.0 + 1, f.1, f.2), BlockPos::new(e.0 + 1, f.1 + 1, f.2)], dir: Some((1, 0)) })
+        Ok(Shelter { door: [BlockPos::new(e.0 + 1, f.1, f.2), BlockPos::new(e.0 + 1, f.1 + 1, f.2)], dir: Some((1, 0)), stairs: None })
     }
 
     /// Get into a shelter at the spot, whichever kind fits (a hillside one cell deeper when a
@@ -110,12 +129,243 @@ impl<B: Body> Run<B> {
                 break;
             }
             match self.dig_into_hill(side, depth) {
-                Ok(door) => return Ok(Shelter { door, dir: Some(side) }),
+                Ok(door) => return Ok(Shelter { door, dir: Some(side), stairs: None }),
                 Err(Fail::Soft(_)) => break,
                 Err(e) => return Err(e),
             }
         }
-        self.build_hut()
+        match self.dig_stairs() {
+            Ok(shelter) => return Ok(shelter),
+            Err(Fail::Soft(why)) => self.say(format!("no staircase down here ({why}): a hut instead")),
+            Err(e) => return Err(e),
+        }
+        // a hut needs its blocks in the bag: a few more soft ones are dug from the ground first
+        if self.block_count() < HUT_BLOCKS {
+            let got = self.gather_soft(HUT_BLOCKS)?;
+            self.say(format!("dug {got} soft blocks for a hut"));
+        }
+        match self.build_hut() {
+            Ok(shelter) => Ok(shelter),
+            Err(Fail::Soft(why)) => {
+                self.say(format!("no hut here ({why}): standing sealed on a column instead"));
+                self.stand_in_place()
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether a failed shelter is tried again: the bot stands somewhere else, or a hut's worth of
+    /// blocks (`HUT_BLOCKS`) is carried, or more blocks than when it failed.
+    pub(super) fn shelter_retry_due(&self) -> bool {
+        match self.shelter_spot {
+            None => true,
+            Some((at, blocks)) => at != self.body.feet() || self.block_count() >= HUT_BLOCKS || self.block_count() > blocks,
+        }
+    }
+
+    /// Outside at night with no shelter: a skeleton in sight gets a block put between it and the bot
+    /// (its arrows need a clear line), and the bot does not stand in the open with it aimed.
+    fn shield_from_skeleton(&mut self) -> Res<()> {
+        let feet = self.body.feet();
+        let near = self.body.foes().into_iter().filter(|f| f.skeleton).min_by_key(|f| (f.at.0 - feet.0).pow(2) + (f.at.2 - feet.2).pow(2));
+        let Some(foe) = near else { return Ok(()) };
+        if (foe.at.0 - feet.0).abs().max((foe.at.2 - feet.2).abs()) > SKELETON_REACH {
+            return Ok(());
+        }
+        match self.body.wall_off(foe.at) {
+            Ok(()) => {
+                self.say("a skeleton in sight: a block put between it and me");
+                Ok(())
+            }
+            Err(Fail::Soft(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// No hut or stair fits: stand on a column of two blocks, capped above the head, and wall the
+    /// sides with whatever blocks are left. Needs three blocks (two under, one on top). Also what
+    /// keeps the bot off the open surface at night when it carries too few for anything else.
+    fn stand_in_place(&mut self) -> Res<Shelter> {
+        let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block to stand in".into()))?;
+        if self.block_count() < 3 {
+            return soft(format!("not enough blocks to stand sealed: {} of 3", self.block_count()));
+        }
+        self.body.pillar(item)?;
+        self.body.pillar(item)?;
+        let top = self.body.feet();
+        let cap = BlockPos::new(top.0, top.1 + 2, top.2);
+        self.body.place_at(item, cap)?;
+        for (dx, dz) in SIDES {
+            if self.block_count() == 0 {
+                break;
+            }
+            match self.body.wall_off((top.0 + dx, top.1, top.2 + dz)) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        self.say(format!("standing sealed on a column at {top:?}"));
+        Ok(Shelter { door: [cap, BlockPos::new(top.0, top.1 + 1, top.2)], dir: None, stairs: None })
+    }
+
+    /// Soft blocks (dirt, grass, stone) dug from the cells within two of the bot, on the sides at
+    /// floor, feet and head level (never the cell under the feet), until `want` are carried or none
+    /// is safe to take. Each one is picked up at once. Returns how many came into the bag.
+    pub(super) fn gather_soft(&mut self, want: u32) -> Res<u32> {
+        let start = self.block_count();
+        let rules = self.rules();
+        // stone drops only when dug with a pickaxe; without one it would be gone for nothing
+        let pick = self.body.carried().tools.iter().any(|t| t.0.ends_with("_pickaxe"));
+        for _ in 0..GATHER_PASSES {
+            let before = self.block_count();
+            if before >= want {
+                break;
+            }
+            let f = self.body.feet();
+            let cells: Vec<BlockPos> = SIDES
+                .iter()
+                .flat_map(|&(dx, dz)| (1..=2).flat_map(move |k| (-1..2).map(move |dy| BlockPos::new(f.0 + dx * k, f.1 + dy, f.2 + dz * k))))
+                .collect();
+            let mut dug_at_feet = Vec::new();
+            for p in cells {
+                if self.block_count() >= want {
+                    break;
+                }
+                let Some(name) = self.body.block(p) else { continue };
+                if !SOFT_DIG.contains(&name) || (name == "stone" && !pick) || !self.body.can_reach(p) {
+                    continue;
+                }
+                let body = &self.body;
+                if !safe_to_dig(&|q| body.block(q), &rules, p) || !super::safety::no_lava_near(&|q| body.block(q), (p.x, p.y, p.z)) {
+                    continue;
+                }
+                match self.body.dig(p) {
+                    Ok(()) => self.forget_placed(p),
+                    Err(Fail::Soft(_)) => continue,
+                    Err(e) => return Err(e),
+                }
+                if (f.1 - 1..=f.1).contains(&p.y) {
+                    dug_at_feet.push(p);
+                }
+                self.pick_up_drops()?;
+            }
+            if self.block_count() >= want || self.block_count() == before {
+                break;
+            }
+            // a pass opened cells at feet level: walk into one, and the next pass reaches further
+            if let Some(&into) = dug_at_feet.iter().find(|c| (c.x - f.0).abs() + (c.z - f.2).abs() == 1) {
+                match self.body.step((into.x, into.y, into.z)) {
+                    Ok(()) => {}
+                    Err(Fail::Soft(_)) => break,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(self.block_count().saturating_sub(start))
+    }
+
+    /// From [`PREP_FROM`] on (late afternoon, through the night) the spare blocks of a shelter are
+    /// kept in the bag: soft blocks are dug around now, not when dusk has come and no shelter can
+    /// be built. Not in the Nether or the End.
+    pub(super) fn prepare_blocks(&mut self) -> Res<()> {
+        if matches!(self.body.dimension(), Some(Dim::Nether | Dim::End)) {
+            return Ok(());
+        }
+        let Some(time) = self.body.day_time() else { return Ok(()) };
+        if !(PREP_FROM..DAWN).contains(&time.rem_euclid(24000)) || self.block_count() >= SPARE_BLOCKS {
+            return Ok(());
+        }
+        let got = self.gather_soft(SPARE_BLOCKS)?;
+        self.say(format!("dusk ahead: {got} soft blocks dug for the shelter"));
+        Ok(())
+    }
+
+    /// Walk to the drops within reach and take them (what a dig left behind is a shelter's block).
+    fn pick_up_drops(&mut self) -> Res<()> {
+        match self.body.collect(&[], 5.0) {
+            Ok(()) | Err(Fail::Soft(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Open a shelter's door again (at dawn, or before the climb of a staircase).
+    fn open_door(&mut self, door: [BlockPos; 2]) -> Res<()> {
+        for p in door {
+            match self.body.dig(p) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// Flat ground with no bed: a staircase of 2 or 3 steps down (never straight down), its
+    /// opening above sealed with a block from inside. Each step is checked first: no lava or
+    /// water near, no gravel or sand overhead, solid ground under the new floor (no cave void).
+    fn dig_stairs(&mut self) -> Res<Shelter> {
+        let f = self.body.feet();
+        // no block is needed to start: the stair is dug first and its drops seal it (see below)
+        for (dx, dz) in SIDES {
+            let dir = (dx, dz);
+            // plan the whole staircase before the first dig
+            let mut cur = f;
+            let mut steps = Vec::new();
+            for _ in 0..STAIR_STEPS {
+                let next = {
+                    let body = &self.body;
+                    let view = |p: BlockPos| body.block(p);
+                    vein::stair_down(&view, cur, dir)
+                };
+                let Some(next) = next else { break };
+                if !self.stair_clear(next) {
+                    break;
+                }
+                steps.push(next);
+                cur = next;
+            }
+            if steps.len() < STAIR_MIN {
+                continue;
+            }
+            let mut trail = vec![f];
+            for &to in &steps {
+                let rules = self.rules();
+                for y in [to.1 + 1, to.1] {
+                    let p = BlockPos::new(to.0, y, to.2);
+                    let body = &self.body;
+                    if body.block(p).is_some_and(|n| !passable(n)) && !safe_to_dig(&|q| body.block(q), &rules, p) {
+                        return soft("a block on the stair is not safe to dig");
+                    }
+                    self.body.dig(p)?;
+                }
+                self.body.step(to)?;
+                trail.push(to);
+                self.pick_up_drops()?;
+            }
+            // the stair's own drops seal it; a few more soft blocks when they fall short
+            if SCAFFOLD.iter().all(|s| self.body.count(s) == 0) {
+                self.gather_soft(1)?;
+            }
+            let Some(item) = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0) else {
+                // nothing to seal with: back up to the surface, so the hut can be tried instead
+                for &c in trail.iter().rev().skip(1) {
+                    self.body.step(c)?;
+                }
+                return soft("no block to seal the stair");
+            };
+            // the opening: the cell beside the first step, level with the ground (above the stair)
+            let opening = BlockPos::new(f.0 + dx, f.1, f.2 + dz);
+            self.body.place_at(item, opening)?;
+            return Ok(Shelter { door: [opening, BlockPos::new(f.0 + dx, f.1 + 1, f.2 + dz)], dir: Some(dir), stairs: Some(trail) });
+        }
+        soft("no safe staircase from here")
+    }
+
+    /// A cell of a planned stair: the ground under it is solid, no liquid, no lava near, nothing
+    /// that falls above it.
+    fn stair_clear(&self, to: Cell) -> bool {
+        let view = |p: BlockPos| self.body.block(p);
+        let overhead_ok = (1..=2).all(|k| view(BlockPos::new(to.0, to.1 + k, to.2)).is_some_and(|n| !falls(n) && !liquid(n)));
+        overhead_ok && super::safety::no_lava_near(&view, to)
     }
 
     /// Dusk or night with little armor: shelter and wait for dawn. Called between rounds and
@@ -130,8 +380,8 @@ impl<B: Body> Run<B> {
             return Ok(());
         }
         let night = time.div_euclid(24000);
-        if self.shelter_failed == Some(night) {
-            return Ok(());
+        if self.shelter_failed == Some(night) && !self.shelter_retry_due() {
+            return self.shield_from_skeleton();
         }
         // a bed carried at dusk, before it can be slept in: wait for it rather than dig in, so the
         // bed is still tried this night (the bot works on until then)
@@ -153,6 +403,7 @@ impl<B: Body> Run<B> {
                 Fail::Soft(why) => {
                     self.say(format!("no shelter possible: {why}"));
                     self.shelter_failed = Some(night);
+                    self.shelter_spot = Some((self.body.feet(), self.block_count()));
                     return Ok(());
                 }
                 other => return Err(other),
@@ -164,6 +415,9 @@ impl<B: Body> Run<B> {
             }
         }
         let mut tunnel = super::night_mine::Tunnel::start(self.body.feet(), shelter.dir);
+        if let Some(trail) = shelter.stairs.clone() {
+            tunnel.set_trail(trail);
+        }
         let (mut rests, mut turns) = (0, 0);
         while rests < WAIT_ROUNDS && turns < MAX_TURNS {
             turns += 1;
@@ -181,12 +435,14 @@ impl<B: Body> Run<B> {
             self.body.rest(2000)?;
             rests += 1;
         }
+        // a staircase's door is opened before the climb (the way up goes through it)
+        let stairs = shelter.stairs.is_some();
+        if stairs {
+            self.open_door(shelter.door)?;
+        }
         self.climb_out(&tunnel)?;
-        for p in shelter.door {
-            match self.body.dig(p) {
-                Ok(()) | Err(Fail::Soft(_)) => {}
-                Err(e) => return Err(e),
-            }
+        if !stairs {
+            self.open_door(shelter.door)?;
         }
         self.say("dawn: back to work");
         Ok(())

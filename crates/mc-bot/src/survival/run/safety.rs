@@ -41,6 +41,22 @@ pub fn safe_to_dig_with(view: &View, rules: &Rules, p: BlockPos, has_sign: &dyn 
         || (rules.may_dig_in(p) && tree() && !near_crafted(view, rules, p) && super::structure::built_near_with(view, &own, p, has_sign).is_none())
 }
 
+/// A bed that stands alone (for the bed step only): exactly one other bed half beside it, no
+/// crafted block and no sign of people within reach (both halves are left out of that check),
+/// nothing protected and the digging allowed. Beds are crafted, so [`safe_to_dig`] never takes one.
+pub fn lone_bed(view: &View, rules: &Rules, p: BlockPos, has_sign: &dyn Fn((i32, i32, i32)) -> bool) -> bool {
+    let Some(name) = view(p) else { return false };
+    if !name.ends_with("_bed") || rules.protected(p) || !rules.may_dig_in(p) {
+        return false;
+    }
+    let halves: Vec<BlockPos> = SIDES.iter().map(|&s| p.offset(s)).filter(|q| view(*q).is_some_and(|n| n.ends_with("_bed"))).collect();
+    let &[half] = halves.as_slice() else { return false };
+    let masked = |q: BlockPos| if q == p || q == half { None } else { view(q) };
+    let dry = SIDES.iter().all(|&s| view(p.offset(s)).is_some_and(|n| !liquid(n)));
+    let no_own = |_: BlockPos| false;
+    dry && !view(p.offset(Face::Up)).is_some_and(falls) && !near_crafted(&masked, rules, p) && super::structure::built_near_with(&masked, &no_own, p, has_sign).is_none()
+}
+
 /// No lava beside the feet, the head or the floor of cell `c`, nor right above the head.
 pub fn no_lava_near(view: &View, c: Cell) -> bool {
     let lava = |x, y, z| view(BlockPos::new(x, y, z)) == Some("lava");

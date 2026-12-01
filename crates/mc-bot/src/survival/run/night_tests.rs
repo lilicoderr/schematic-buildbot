@@ -30,21 +30,83 @@ fn a_weak_bot_digs_into_a_hill_before_dusk_and_waits_for_dawn() {
     assert_eq!(r.body.deaths, 0);
 }
 
+/// Flat ground with a lava lake two to three blocks under it (the stair must not reach it).
+fn lava_below(p: BlockPos) -> &'static str {
+    if p.y <= 62 && p.y >= 60 && p.x.abs() <= 6 && p.z.abs() <= 6 {
+        return "lava";
+    }
+    flat(p)
+}
+
+/// Flat ground with a cave void under the first step of the stair (x 1, y 61..62).
+fn cave_below(p: BlockPos) -> &'static str {
+    if p.x == 1 && p.z == 0 && (61..=62).contains(&p.y) {
+        return "air";
+    }
+    flat(p)
+}
+
+/// Flat ground with gravel just over the first step (it would fall on the bot).
+fn gravel_overhead(p: BlockPos) -> &'static str {
+    if p.x == 1 && p.z == 0 && p.y == 65 {
+        return "gravel";
+    }
+    flat(p)
+}
+
+fn logs_of(r: &mut Run<Mock>) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    lines
+}
+
 #[test]
-fn on_flat_ground_it_walls_and_roofs_itself_in() {
+fn on_flat_ground_it_digs_a_stair_down_seals_it_and_climbs_out_at_dawn() {
     let mut r = run(flat, 12_100, 20);
-    let seen = std::rc::Rc::new(std::cell::RefCell::new(0));
-    let probe = seen.clone();
-    r.log = Box::new(move |l| if l.contains("sheltering") { *probe.borrow_mut() += 1 });
+    let lines = logs_of(&mut r);
     r.mind_night().unwrap();
-    assert_eq!(*seen.borrow(), 1);
-    assert!(r.body.time.unwrap() >= 23_000);
-    // the roof and the three walls that are not the door stay
-    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone");
-    assert_eq!(r.body.get(BlockPos::new(-1, 64, 0)), "cobblestone");
-    assert_eq!(r.body.get(BlockPos::new(0, 65, 1)), "cobblestone");
-    // at dawn the door was opened again
+    assert!(lines.borrow().iter().any(|l| l.starts_with("dusk")), "{:?}", lines.borrow());
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn");
+    // back on the surface, on the cell it dug from
+    assert_eq!(r.body.feet, (0, 64, 0), "{:?}", lines.borrow());
+    // the stair went down two or three steps: the first step is dug, and it was not a hut
+    assert_eq!(r.body.get(BlockPos::new(1, 63, 0)), "air");
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "air", "no roof: no hut");
+    // the bot never dug straight down under its feet
+    assert_eq!(r.body.get(BlockPos::new(0, 63, 0)), "stone");
+    // the opening was sealed while underground and opened again at dawn
     assert_eq!(r.body.get(BlockPos::new(1, 64, 0)), "air");
+    assert_eq!(r.body.deaths, 0);
+}
+
+#[test]
+fn a_staircase_is_refused_over_lava_and_the_bot_builds_a_hut() {
+    let mut r = run(lava_below, 12_100, 20);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(lines.borrow().iter().any(|l| l.contains("no staircase down here")), "{:?}", lines.borrow());
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "a hut was made instead: {:?}", lines.borrow());
+    assert_eq!(r.body.get(BlockPos::new(1, 63, 0)), "stone", "nothing dug down the stair");
+}
+
+/// The stair refused toward the hazard goes down another side: the hazard cell is never dug.
+#[test]
+fn a_cave_void_under_one_side_is_not_dug_into() {
+    let mut r = run(cave_below, 12_100, 20);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.get(BlockPos::new(1, 63, 0)), "stone", "the stair was not dug into the void");
+    assert_eq!(r.body.get(BlockPos::new(1, 62, 0)), "air", "the void is still there, untouched");
+    assert_eq!(r.body.feet, (0, 64, 0), "back on the surface at dawn");
+}
+
+#[test]
+fn gravel_overhead_on_one_side_is_not_dug_under() {
+    let mut r = run(gravel_overhead, 12_100, 20);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.get(BlockPos::new(1, 63, 0)), "stone", "no step under the gravel");
+    assert_eq!(r.body.get(BlockPos::new(1, 65, 0)), "gravel", "the gravel stays where it is");
+    assert_eq!(r.body.feet, (0, 64, 0), "back on the surface at dawn");
 }
 
 #[test]
@@ -72,7 +134,7 @@ fn there_is_no_night_to_hide_from_in_the_nether_or_the_end() {
 
 #[test]
 fn respawning_into_the_night_shelters_at_once() {
-    let mut r = run(flat, 14_000, 0);
+    let mut r = run(lava_below, 14_000, 0);
     r.body.inv.add("cobblestone", 20, None);
     r.body.spill = None;
     r.body.feet = (3, 64, 3);
@@ -85,8 +147,66 @@ fn respawning_into_the_night_shelters_at_once() {
 }
 
 #[test]
+fn an_empty_bag_digs_its_own_stair_and_seals_it_with_the_drops() {
+    // no block carried at dusk: the stair is dug first, its drops are picked up and seal the door
+    let mut r = run(flat, 12_100, 0);
+    r.body.inv.add("wooden_pickaxe", 1, None);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000, "{:?}", lines.borrow());
+    assert_eq!(r.body.feet, (0, 64, 0), "back on the surface at dawn: {:?}", lines.borrow());
+    assert_eq!(r.body.get(BlockPos::new(1, 63, 0)), "air", "the first step was dug: {:?}", lines.borrow());
+    assert_eq!(r.shelter_failed, None, "a shelter was made: {:?}", lines.borrow());
+}
+
+/// Bedrock under the surface: nothing soft to dig, so no shelter can be made from the ground.
+fn bedrock_floor(p: BlockPos) -> &'static str {
+    if p.y >= 64 { "air" } else { "bedrock" }
+}
+
+#[test]
+fn the_spare_blocks_are_gathered_from_late_afternoon_on_and_not_by_day() {
+    use super::night::SPARE_BLOCKS;
+    let mut r = run(flat, 9_500, 0);
+    r.body.inv.add("wooden_pickaxe", 1, None);
+    r.prepare_blocks().unwrap();
+    let spare: u32 = crate::survival::run::ctx::SCAFFOLD.iter().map(|s| r.body.count(s)).sum();
+    assert!(spare >= SPARE_BLOCKS, "{spare}");
+    let mut r = run(flat, 5_000, 0);
+    r.prepare_blocks().unwrap();
+    assert_eq!(r.body.dug, 0, "no digging for the spare blocks by day");
+}
+
+#[test]
+fn no_room_for_a_hut_the_bot_stands_sealed_on_a_column() {
+    // bedrock: no stair, no hut; three blocks make a two-block column with a cap above the head
+    let mut r = run(bedrock_floor, 12_100, 3);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn: {:?}", lines.borrow());
+    assert_eq!(r.body.feet.1, 66, "stood on the column: {:?}", lines.borrow());
+    assert_eq!(r.shelter_failed, None, "a shelter was made: {:?}", lines.borrow());
+    assert_eq!(r.body.deaths, 0);
+}
+
+#[test]
+fn a_failed_shelter_is_tried_again_when_more_blocks_come() {
+    let mut r = run(bedrock_floor, 12_100, 2);
+    r.mind_night().unwrap();
+    assert_eq!(r.shelter_failed, Some(0), "two blocks: no shelter");
+    assert_eq!(r.body.time, Some(12_100));
+    // the same spot with the same blocks is not tried again ...
+    r.mind_night().unwrap();
+    assert_eq!(r.body.time, Some(12_100), "no second try without a change");
+    // ... but with more blocks it is
+    r.body.inv.add("cobblestone", 8, None);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000, "the second try sheltered");
+}
+
+#[test]
 fn without_blocks_it_goes_on_and_does_not_retry_all_night() {
-    let mut r = run(flat, 13_000, 0);
+    let mut r = run(bedrock_floor, 13_000, 0);
     r.mind_night().unwrap();
     assert_eq!(r.body.time, Some(13_000));
     assert_eq!(r.shelter_failed, Some(0));
@@ -182,7 +302,7 @@ fn a_torch_in_the_bag_makes_the_shelter_one_cell_bigger_and_is_placed() {
     r.mind_night().unwrap();
     assert_eq!(r.body.count("torch"), 1, "a torch stands in the hill");
     // flat ground: a hut of two cells
-    let mut r = run(flat, 12_100, 30);
+    let mut r = run(lava_below, 12_100, 30);
     r.body.inv.add("torch", 2, None);
     r.mind_night().unwrap();
     assert_eq!(r.body.count("torch"), 1, "a torch stands in the hut");
@@ -230,7 +350,7 @@ fn a_bed_is_never_laid_in_the_nether_or_the_end() {
 #[test]
 fn a_refused_sleep_gets_up_takes_the_bed_back_and_shelters() {
     use crate::survival::nether::dimension::Dim;
-    let mut r = bed_run(flat, 13_000, Some(Dim::Overworld));
+    let mut r = bed_run(lava_below, 13_000, Some(Dim::Overworld));
     r.body.refuse_sleep = true;
     r.mind_night().unwrap();
     assert_eq!(r.body.beds_placed, 1);
@@ -247,7 +367,7 @@ fn a_bed_is_not_tried_by_day_or_without_a_bed() {
     let mut r = bed_run(flat, 5_000, Some(Dim::Overworld));
     r.mind_night().unwrap();
     assert_eq!(r.body.beds_placed, 0, "day: not sleepable");
-    let mut r = run(flat, 13_000, 20);
+    let mut r = run(lava_below, 13_000, 20);
     r.body.dim = Some(Dim::Overworld);
     r.mind_night().unwrap();
     assert_eq!(r.body.beds_placed, 0, "no bed carried: unchanged");
@@ -271,7 +391,7 @@ fn a_bed_waits_for_the_sleepable_time_and_the_attempt_is_not_used_up_before_it()
 #[test]
 fn monsters_close_means_no_bed_now_and_the_attempt_is_kept() {
     use crate::survival::nether::dimension::Dim;
-    let mut r = bed_run(flat, 13_000, Some(Dim::Overworld));
+    let mut r = bed_run(lava_below, 13_000, Some(Dim::Overworld));
     r.body.hostiles = 1;
     r.mind_night().unwrap();
     assert_eq!(r.body.beds_placed, 0, "no bed with a mob close");
@@ -283,7 +403,7 @@ fn monsters_close_means_no_bed_now_and_the_attempt_is_kept() {
 #[test]
 fn a_hit_in_the_bed_gets_the_bot_up_at_once_and_it_shelters() {
     use crate::survival::nether::dimension::Dim;
-    let mut r = bed_run(flat, 13_000, Some(Dim::Overworld));
+    let mut r = bed_run(lava_below, 13_000, Some(Dim::Overworld));
     r.body.refuse_sleep = true;
     r.body.mob_in_bed = true;
     r.mind_night().unwrap();

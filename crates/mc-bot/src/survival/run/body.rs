@@ -280,6 +280,9 @@ pub struct Animal {
     pub named: bool,
     /// Not sheared or dyed (matters for sheep and `white_wool`; true for the others).
     pub white: bool,
+    /// The sheep's wool byte: colour in the low four bits (0 white), 0x10 when sheared; 0 for the
+    /// others. A sheep is unsheared when `wool & 0x10 == 0`.
+    pub wool: u8,
 }
 
 /// A blaze in sight: `volley` is true from just before its fireballs leave until they landed.

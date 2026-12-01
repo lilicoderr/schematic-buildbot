@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 fn animal(id: i32, species: &'static str, at: (i32, i32, i32)) -> Animal {
-    Animal { id, species, at, baby: false, named: false, white: true }
+    Animal { id, species, at, baby: false, named: false, white: true, wool: 0 }
 }
 
 fn herd(n: i32, species: &'static str) -> Vec<Animal> {

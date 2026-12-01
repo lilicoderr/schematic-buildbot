@@ -8,7 +8,10 @@ use super::safety::at;
 use crate::world::BlockPos;
 use super::state::State;
 use super::wood::Woods;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// The most silence allowed: a status line is printed at least this often while a run works.
+pub const BEAT: Duration = Duration::from_secs(20);
 
 /// Blocks the bot places under itself, cheapest first.
 pub const SCAFFOLD: [&str; 8] =
@@ -78,10 +81,15 @@ pub struct Run<B: Body> {
     pub(super) lost_items: u32,
     /// The night (day number) in which no shelter could be made.
     pub(super) shelter_failed: Option<i64>,
+    /// Where the failed shelter was tried, and how many blocks were carried then: a new try waits
+    /// for a new spot or for more blocks (see `night::shelter_retry_due`).
+    pub(super) shelter_spot: Option<(crate::nav::Cell, u32)>,
     /// The night (day number) in which a bed was tried already.
     pub(super) bed_tried: Option<i64>,
     /// What the run is after (the night work looks in the plan of it for stone, coal and iron).
     pub(super) wanted: std::collections::BTreeMap<String, u32>,
+    /// The early order is running: the spare shelter blocks are kept from late afternoon on.
+    pub prepare: bool,
     /// Food and readiness gates (off in `new`, on in `survive_until`).
     pub gates: super::readiness::Gates,
     /// Answers of the dig rules for one gather task (the bot's own tunnels change nothing in them).
@@ -134,8 +142,10 @@ impl<B: Body> Run<B> {
             niche: None,
             lost_items: 0,
             shelter_failed: None,
+            shelter_spot: None,
             bed_tried: None,
             wanted: Default::default(),
+            prepare: false,
             gates: Default::default(),
             dig_ok: std::collections::HashMap::new(),
             sign_ok: std::collections::HashMap::new(),
@@ -176,7 +186,7 @@ impl<B: Body> Run<B> {
         let inv = self.body.carried();
         let tools = inv.tools.iter().map(|t| t.0.clone()).collect();
         let scaffold = SCAFFOLD.iter().filter_map(|s| inv.items.get(*s)).sum();
-        Gear { tools, scaffold, may_dig: !self.walk_only, water: self.water, rules: self.rules(), checked: Default::default(), signs: Default::default() }
+        Gear { tools, scaffold, may_dig: !self.walk_only, water: self.water, rules: self.rules(), checked: Default::default(), signs: Default::default(), beds: false }
     }
 
     /// What may not be damaged, and what is the bot's own.
@@ -211,10 +221,11 @@ impl<B: Body> Run<B> {
         SCAFFOLD.into_iter().find(|s| inv.items.get(*s).is_some_and(|n| *n > 0))
     }
 
-    /// Once a minute: where the bot is, how it is, what it carries and what it is doing.
-    fn heartbeat(&mut self) {
+    /// Every [`BEAT`]: where the bot is, how it is, what it carries and what it is doing. Called
+    /// from every step and every planning round, so a line comes at least every 30 seconds.
+    pub(super) fn heartbeat(&mut self) {
         let now = Instant::now();
-        if self.last_beat.is_some_and(|t| now.duration_since(t).as_secs() < 60) {
+        if self.last_beat.is_some_and(|t| now < t + BEAT) {
             return;
         }
         self.last_beat = Some(now);

@@ -74,6 +74,22 @@ fn an_aimed_skeleton_beats_a_meal_with_the_shield() {
 }
 
 #[test]
+fn a_mob_hitting_during_a_stationary_task_beats_the_task() {
+    // chopping logs or waiting at the furnace is Duty::Task (0): a zombie in reach and an aimed
+    // skeleton both take the body before it, so the bot defends and the task resumes after
+    let zombie = with(zombies(1));
+    assert_ne!(pick(&zombie).0, Duty::Task, "{:?}", pick(&zombie));
+    assert!(pick(&zombie).1 > 0);
+    let aimed = with(|f| {
+        zombies(1)(f);
+        f.threat.aimed = true;
+    });
+    assert_eq!(pick(&aimed), (Duty::Block, 65));
+    // nothing around: the task keeps the body
+    assert_eq!(pick(&calm()).0, Duty::Task);
+}
+
+#[test]
 fn low_health_with_zombies_is_danger_even_when_strong_enough() {
     let f = with(|f| {
         zombies(2)(f);

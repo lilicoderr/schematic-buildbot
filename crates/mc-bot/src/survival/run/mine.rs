@@ -7,14 +7,16 @@ use super::gather::{Quarry, DROPS};
 use super::path::Limits;
 
 /// A search for the way to one block is short: the targets are the nearest ones.
-const MINE: Limits = Limits { nodes: 6_000, radius: 32 };
+const MINE: Limits = Limits { nodes: 6_000, radius: 32, time: std::time::Duration::from_secs(5) };
 use std::collections::HashSet;
 
 impl<B: Body> Run<B> {
     /// Break one source block and pick up what it drops; `false` when none is in sight.
     pub(super) fn mine_one(&mut self, quarry: &Quarry, banned: &mut HashSet<crate::world::BlockPos>) -> Res<bool> {
         let blocks = self.harvestable(&quarry.blocks)?;
-        let gear = self.gear();
+        let mut gear = self.gear();
+        // only a search for beds (the bed step) may dig a lone bed; everything else keeps the rules
+        gear.beds = quarry.blocks.iter().any(|b| b.ends_with("_bed"));
         gear.checked.replace(std::mem::take(&mut self.dig_ok));
         gear.signs.replace(std::mem::take(&mut self.sign_ok));
         let found = {
