@@ -11,6 +11,13 @@ const TUNNEL: u32 = 24;
 const SIDE: u32 = 5;
 const STEPS_PER_CALL: u32 = 6;
 
+impl Explorer {
+    /// Turn the search direction half a turn (a stalled walk tries the other way round).
+    pub(super) fn turn_back(&mut self) {
+        self.dir = (self.dir + 2) % 4;
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Explorer {
     pub(super) waypoint: i32,

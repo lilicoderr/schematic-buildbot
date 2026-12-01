@@ -20,6 +20,12 @@ pub const DANGER: u32 = 70;
 pub const AVOID: u32 = 68;
 pub const BLOCK: u32 = 65;
 pub const FIGHT: u32 = 65;
+/// The owner's fight rule: a close hostile is fought above flight, shelter and keep-away.
+pub const OWNER_FIGHT: u32 = 85;
+/// Blocks within which a hostile is close enough for the owner's fight rule.
+pub const FIGHT_CLOSE: f64 = 6.0;
+/// Health at or under which the owner's fight rule does not apply (eat and regain first).
+pub const OWNER_FIGHT_HEALTH: f32 = 6.0;
 pub const EAT: u32 = 55;
 pub const CREEPER_BASE: u32 = 50;
 
@@ -96,6 +102,8 @@ pub struct Facts {
     pub blocks: u32,
     /// Keep-away applies: a keep-away mob is near and the bot can step off, not in melee.
     pub avoid: bool,
+    /// A hostile within [`FIGHT_CLOSE`] blocks (or a skeleton aiming): the owner's fight rule applies.
+    pub close: bool,
 }
 
 /// How many hostiles the bot can take on: AltoClef's `canDealWith`.
@@ -151,6 +159,12 @@ pub fn pick(f: &Facts) -> (Duty, u32) {
         if on && p > best.1 {
             best = (duty, p);
         }
+    }
+    // owner's fight rule: a hostile close (within reach, or a skeleton aiming) is fought head-on, not
+    // fled, walled in or walked round. Exceptions: a lit creeper, health at 6 or less (regain first)
+    let close = (t.hostiles > 0 || t.aimed || f.close) && !t.creeper && f.health > OWNER_FIGHT_HEALTH;
+    if close && matches!(best.0, Duty::Flee | Duty::Shelter | Duty::Danger | Duty::Avoid) {
+        return (Duty::Fight, OWNER_FIGHT);
     }
     best
 }
@@ -379,7 +393,9 @@ fn facts<B: Body>(body: &B) -> Facts {
     let centers = keep_away(body);
     // going round mobs is a walk's business: stationary tasks fight as they always did
     let avoid = walking() && avoiding(body, &centers);
-    Facts { hazard: hazard_at(body, body.feet()), health: body.health(), hunger: body.food(), armor: body.armor_points(), threat: body.threat(), night: body.is_night(), blocks: blocks(body), avoid }
+    let feet = body.feet();
+    let close = body.foes().iter().any(|f| horiz(f.at, feet) <= FIGHT_CLOSE);
+    Facts { hazard: hazard_at(body, feet), health: body.health(), hunger: body.food(), armor: body.armor_points(), threat: body.threat(), night: body.is_night(), blocks: blocks(body), avoid, close }
 }
 
 /// The arbiter between the loop and the combat guard: it takes the body for the duties of its

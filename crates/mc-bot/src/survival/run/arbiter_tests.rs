@@ -5,7 +5,7 @@ use crate::survival::run::mock::Mock;
 use crate::survival::run::{Run, State};
 
 fn calm() -> Facts {
-    Facts { hazard: false, health: 20.0, hunger: 20, armor: 0, threat: Threat { sword_damage: 1.0, ..Threat::default() }, night: false, blocks: 0, avoid: false }
+    Facts { hazard: false, health: 20.0, hunger: 20, armor: 0, threat: Threat { sword_damage: 1.0, ..Threat::default() }, night: false, blocks: 0, avoid: false, close: false }
 }
 
 fn with(f: impl FnOnce(&mut Facts)) -> Facts {
@@ -31,7 +31,8 @@ fn capacity_follows_the_altoclef_formula() {
 #[test]
 fn the_capacity_boundary_splits_fight_and_flee() {
     assert_eq!(pick(&with(zombies(1))).0, Duty::Fight, "fists, capacity 2 > 1");
-    assert_eq!(pick(&with(zombies(2))).0, Duty::Flee, "capacity 2 is not more than 2");
+    // owner's fight rule: close hostiles are fought (the capacity matters only above five)
+    assert_eq!(pick(&with(zombies(2))).0, Duty::Fight, "two close zombies: fought");
     let armed = with(|f| {
         zombies(4)(f);
         (f.armor, f.threat.sword_damage) = (10, 5.0);
@@ -223,7 +224,8 @@ fn at_night_with_a_stone_sword_and_no_armor_two_zombies_mean_shelter_not_a_cycle
         zombies(2)(f);
         (f.night, f.blocks, f.threat.sword_damage) = (true, 12, 5.0);
     });
-    assert_eq!(pick(&f).0, Duty::Shelter, "capacity 5 > 2 but the bot is unarmored at night");
+    // owner's fight rule: no walling in, even unarmored at night
+    assert_eq!(pick(&f).0, Duty::Fight, "two close zombies at night: fought");
     let by_day = with(|f| {
         zombies(2)(f);
         (f.blocks, f.threat.sword_damage) = (12, 5.0);
@@ -233,7 +235,7 @@ fn at_night_with_a_stone_sword_and_no_armor_two_zombies_mean_shelter_not_a_cycle
         zombies(3)(f);
         f.night = true;
     });
-    assert_eq!(pick(&no_blocks).0, Duty::Flee, "nothing to wall in with");
+    assert_eq!(pick(&no_blocks).0, Duty::Fight, "three close zombies: fought (no wall needed)");
     let hazard = with(|f| {
         zombies(2)(f);
         (f.night, f.blocks, f.hazard) = (true, 12, true);
@@ -242,16 +244,42 @@ fn at_night_with_a_stone_sword_and_no_armor_two_zombies_mean_shelter_not_a_cycle
 }
 
 #[test]
-fn a_night_attack_gets_the_bot_walled_in_and_the_mobs_stay_out() {
+fn a_night_attack_is_fought_and_the_bot_does_not_run() {
     let mut mock = Mock::new(flat);
     mock.time = Some(15_000);
     mock.inv.add("cobblestone", 20, None);
     mock.threat = Threat { hostiles: 2, nearest: Some((3, 64, 0)), sword_damage: 5.0, ..Threat::default() };
     let mut a = Arbiter::new(Spy::default());
-    assert!(a.watch(&mut mock).unwrap());
-    assert_eq!(a.last, Duty::Shelter);
-    assert!(walled_in(&mock), "sealed on all sides with a roof");
+    // owner's fight rule: two close hostiles at night are fought where the bot stands (the fight code
+    // is asked; the bot does not wall itself in and does not run)
+    a.watch(&mut mock).unwrap();
+    assert_eq!(a.last, Duty::Fight);
+    assert_eq!(a.inner.asked, 1, "the fight code is asked");
     assert_eq!(mock.feet, (0, 64, 0), "did not run");
-    assert!(!a.watch(&mut mock).unwrap(), "nothing left to place: the guard is asked");
-    assert_eq!(a.inner.asked, 1);
+}
+
+/// Owner's policy (fight rule): a hostile close (within reach, or a skeleton aiming) is fought
+/// head-on: no flight, no shelter, no keep-away at health above 6. Creepers keep their own rule.
+#[test]
+fn a_close_hostile_is_fought_head_on_not_fled_or_walled_in() {
+    use super::{pick, Duty, Facts, Threat};
+    let close = Facts {
+        hazard: false,
+        health: 20.0,
+        hunger: 20,
+        armor: 0,
+        threat: Threat { hostiles: 1, sword_damage: 4.0, ..Threat::default() },
+        night: true,
+        blocks: 10,
+        avoid: true,
+        close: true,
+    };
+    assert_eq!(pick(&close).0, Duty::Fight, "one zombie at night, no armour: fight it");
+    let aimed = Facts { threat: Threat { aimed: true, sword_damage: 4.0, ..Threat::default() }, ..close };
+    assert_eq!(pick(&aimed).0, Duty::Fight, "an aiming skeleton is fought too");
+    // the exceptions: health at 6 or less is the old rule (eat and get away first)
+    let hurt = Facts { health: 5.0, ..close };
+    assert_ne!(pick(&hurt).0, Duty::Fight, "health 6 or less: regain first");
+    let creeper = Facts { threat: Threat { creeper: true, fuse: 0.5, sword_damage: 4.0, ..Threat::default() }, ..close };
+    assert_eq!(pick(&creeper).0, Duty::Creeper, "a lit creeper keeps its own rule");
 }

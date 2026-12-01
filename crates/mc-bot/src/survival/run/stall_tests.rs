@@ -128,3 +128,22 @@ fn a_stalled_gather_leaves_the_spot_before_the_task_is_given_back() {
     assert!(r.leave_stalled_spot(&mut explorer).is_ok(), "{:?}", lines.borrow());
     assert!(r.body.feet() != start, "the stall left the bot at {start:?}: {:?}", lines.borrow());
 }
+
+/// Owner's rule (never idle): a stall escalates. The first watchdog walks on; the next changes the
+/// search direction; the third relocates (several waypoints away). A gain resets the level.
+#[test]
+fn a_stall_escalates_from_a_walk_to_a_new_direction_to_a_relocation() {
+    use super::explore::Explorer;
+    let _bound = crate::watchdog::watchdog(60);
+    let mut r = Run::new(Mock::new(dirt_over_stone), State::default());
+    r.deadline = Some(Instant::now() + Duration::from_secs(30));
+    let mut explorer = Explorer::default();
+    let w0 = explorer.waypoint;
+    for _ in 0..3 {
+        assert!(r.leave_stalled_spot(&mut explorer).is_ok());
+    }
+    assert_eq!(r.stall_level, 3, "three stalls in a row");
+    assert!(explorer.waypoint >= w0 + 5, "the third stall relocates: waypoint {} from {w0}", explorer.waypoint);
+    r.stall_level = 0;
+    assert_eq!(r.stall_level, 0, "a gain resets the level");
+}

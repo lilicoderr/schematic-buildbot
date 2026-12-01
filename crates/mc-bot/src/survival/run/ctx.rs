@@ -118,6 +118,8 @@ pub struct Run<B: Body> {
     pub goal_wanted: std::collections::BTreeMap<String, u32>,
     /// `--allow-gather-anywhere`: others' builds may be dug (see `Rules::anywhere`).
     pub anywhere: bool,
+    /// Watchdog stalls in a row without a gain (see `gather::leave_stalled_spot`).
+    pub(super) stall_level: u32,
     /// Game seconds spent sealed in a shelter with nothing to do, and sealed but working.
     pub sealed_idle_secs: f64,
     pub sealed_work_secs: f64,
@@ -190,6 +192,7 @@ impl<B: Body> Run<B> {
             wanted: Default::default(),
             goal_wanted: Default::default(),
             anywhere: false,
+            stall_level: 0,
             sealed_idle_secs: 0.0,
             sealed_work_secs: 0.0,
             prepare: false,

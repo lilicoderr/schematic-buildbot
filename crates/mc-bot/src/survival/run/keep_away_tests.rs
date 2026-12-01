@@ -198,11 +198,11 @@ fn no_way_round_still_gives_a_way_and_hands_the_body_to_the_fight() {
 fn keep_away_is_only_for_a_walk_in_progress() {
     set_no_detour(false);
     let mut a = Arbiter::new(Spy::default());
-    a.watch(&mut mock_with(ground, vec![skeleton(3, 0)])).unwrap();
+    a.watch(&mut mock_with(ground, vec![skeleton(10, 0)])).unwrap();
     assert_ne!(a.last, Duty::Avoid, "stationary: no detour is held");
     assert_eq!(a.inner.asked, 1, "the fight code is asked, as it was before keep-away");
     let _walk = WalkScope::begin();
-    a.watch(&mut mock_with(ground, vec![skeleton(3, 0)])).unwrap();
+    a.watch(&mut mock_with(ground, vec![skeleton(10, 0)])).unwrap();
     assert_eq!(a.last, Duty::Avoid, "inside a walk: gone round");
 }
 
@@ -210,7 +210,7 @@ fn keep_away_is_only_for_a_walk_in_progress() {
 fn a_hit_while_going_round_falls_back_to_the_fight() {
     set_no_detour(false);
     let _walk = WalkScope::begin();
-    let mut m = mock_with(ground, vec![skeleton(3, 0)]);
+    let mut m = mock_with(ground, vec![skeleton(10, 0)]);
     let mut a = Arbiter::new(Spy::default());
     a.watch(&mut m).unwrap();
     assert_eq!(a.last, Duty::Avoid);
@@ -254,9 +254,9 @@ fn an_aimed_skeleton_with_a_shield_is_blocked_for_a_window_then_gone_round() {
         assert_eq!(a.last, Duty::Block);
     }
     assert_eq!(a.inner.asked, BLOCK_WINDOW, "the shield goes up through the fight code");
+    // owner's fight rule: the aiming skeleton is close, so the bot fights it (no detour)
     a.watch(&mut m).unwrap();
-    assert_eq!(a.last, Duty::Avoid, "then the detour goes on");
-    assert_eq!(a.inner.asked, BLOCK_WINDOW, "and no shield is raised during it");
+    assert_eq!(a.last, Duty::Fight, "then the fight goes on, not a detour");
 }
 
 #[test]
@@ -266,11 +266,11 @@ fn an_aimed_skeleton_without_a_shield_is_gone_round_every_tick() {
     let mut m = mock_with(ground, vec![skeleton(3, 0)]);
     m.threat = Threat { aimed: true, ..Threat::default() };
     let mut a = Arbiter::new(Spy::default());
+    // owner's fight rule: an aiming skeleton within reach is fought, not gone round
     for _ in 0..(BLOCK_WINDOW * 3) {
         a.watch(&mut m).unwrap();
-        assert_eq!(a.last, Duty::Avoid);
+        assert_eq!(a.last, Duty::Fight);
     }
-    assert_eq!(a.inner.asked, 0);
 }
 
 #[test]
@@ -279,22 +279,22 @@ fn a_skeleton_ahead_is_gone_round_and_no_fight_starts() {
     let _walk = WalkScope::begin();
     let mut a = Arbiter::new(Spy::default());
     let mut m = mock_with(ground, vec![skeleton(3, 0)]);
-    assert!(!a.watch(&mut m).unwrap());
-    assert_eq!(a.last, Duty::Avoid);
-    assert_eq!(a.inner.asked, 0);
+    // owner's fight rule: the skeleton close ahead is fought
+    a.watch(&mut m).unwrap();
+    assert_eq!(a.last, Duty::Fight);
 }
 
 #[test]
-fn five_zombies_ahead_are_gone_round_and_four_are_fought_as_before() {
+fn five_far_zombies_are_gone_round_and_four_far_are_fought_as_before() {
     set_no_detour(false);
     let _walk = WalkScope::begin();
-    let five: Vec<Foe> = zombies(&[(6, 0), (6, 1), (6, -1), (7, 0), (5, 0)]);
+    let five: Vec<Foe> = zombies(&[(10, 0), (10, 1), (10, -1), (11, 0), (9, 0)]);
     let mut a = Arbiter::new(Spy::default());
     a.watch(&mut mock_with(ground, five)).unwrap();
     assert_eq!(a.last, Duty::Avoid);
     assert_eq!(a.inner.asked, 0);
 
-    let four: Vec<Foe> = zombies(&[(6, 0), (6, 1), (6, -1), (7, 0)]);
+    let four: Vec<Foe> = zombies(&[(10, 0), (10, 1), (10, -1), (11, 0)]);
     let mut a = Arbiter::new(Spy::default());
     a.watch(&mut mock_with(ground, four)).unwrap();
     assert_eq!(a.inner.asked, 1, "the old behaviour");

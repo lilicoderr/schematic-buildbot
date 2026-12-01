@@ -43,7 +43,18 @@ impl<B: Body> Run<B> {
 
     /// A stalled gather leaves its spot: one walk in a new search direction (the explorer's next
     /// waypoint). A walk that cannot be made is no error here; the task is given back as soft.
+    /// Escalation (owner's rule, never idle): the first stall walks on; the second turns the search
+    /// direction; a third and later ones relocate several waypoints away. A gain resets the level.
     pub(super) fn leave_stalled_spot(&mut self, explorer: &mut Explorer) -> Res<()> {
+        self.stall_level += 1;
+        match self.stall_level {
+            1 => {}
+            2 => {
+                explorer.turn_back();
+                explorer.waypoint += 1;
+            }
+            _ => explorer.waypoint += 4,
+        }
         match self.explore_surface(explorer) {
             Ok(()) | Err(Fail::Soft(_)) => Ok(()),
             Err(e) => Err(e),
@@ -89,6 +100,7 @@ impl<B: Body> Run<B> {
             }
             let have = self.tally(quarry);
             if have > best {
+                self.stall_level = 0;
                 (best, idle, misses) = (have, 0, 0);
                 last_progress = Instant::now();
                 if have >= quarry.total {
