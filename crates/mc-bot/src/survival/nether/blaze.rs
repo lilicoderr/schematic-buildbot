@@ -38,8 +38,6 @@ pub const IDLE_SECS: f64 = 12.0;
 /// Blazes farther than `COUNT_RADIUS` are shot at from the cover only down to this many arrows:
 /// the last ones are kept for the blazes that hang close.
 pub const ARROW_RESERVE: i32 = 8;
-/// The bow reaches the far blazes of a pile-up out to this distance.
-pub const FAR_RANGE: f64 = 24.0;
 /// Hunger bar below which the bot eats (natural regeneration needs 18 or more).
 pub const REGEN_HUNGER: i32 = 18;
 
@@ -251,13 +249,6 @@ pub fn decide(c: &Camp) -> Act {
     // walk out toward the nearest, a blaze without a bow only if it hangs low enough to reach
     if c.idle && !c.cooling && near <= CROWD_COUNT && c.health >= RESUME_HEALTH && (c.arrows == 0 || !c.blazes.iter().any(|b| b.line)) {
         if let Some(i) = nearest(c, |b| !b.in_reach() && b.distance <= ADVANCE_RANGE && (c.arrows > 0 || (b.sees_me && b.dy <= LOW_BLAZE))) {
-            return Act::Advance(i);
-        }
-    }
-    // a pile-up hanging 11 to 24 blocks out with no line from the cover: step out for one (the
-    // bow only, above the arrow reserve), never with a crowd close or with the health low
-    if !c.cooling && near <= CROWD_COUNT && c.health >= RESUME_HEALTH && c.arrows > ARROW_RESERVE && reachable.is_none() {
-        if let Some(i) = nearest(c, |b| !b.line && !b.in_reach() && b.distance <= FAR_RANGE && b.distance > COUNT_RADIUS) {
             return Act::Advance(i);
         }
     }
@@ -584,18 +575,5 @@ mod tests {
         assert_ne!(decide(&c), Act::Shoot(0), "at the reserve: the last arrows stay for close blazes");
         c.blazes = vec![BlazeView { line: true, ..blaze(8.0, true, false) }];
         assert_eq!(decide(&c), Act::Shoot(0), "a close blaze takes the reserve too");
-    }
-
-    #[test]
-    fn a_pile_up_out_of_sight_is_walked_out_to_for_a_line() {
-        let mut c = camp();
-        c.arrows = ARROW_RESERVE + 4;
-        c.blazes = (0..6).map(|i| BlazeView { line: false, sees_me: false, ..blaze(12.0 + i as f64, false, false) }).collect();
-        assert_eq!(decide(&c), Act::Advance(0), "no line from the cover, 12 blocks out: step out");
-        c.cooling = true;
-        assert_eq!(decide(&c), Act::Wait, "no new walk right after one");
-        c.cooling = false;
-        c.health = 12.0;
-        assert_ne!(decide(&c), Act::Advance(0), "hurt: stay in cover");
     }
 }

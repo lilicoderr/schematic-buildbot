@@ -205,13 +205,8 @@ fn camp<B: Body>(run: &mut Run<B>, n: u32, spot: Spot, item: &str) -> Outcome {
                 run.body.camp_move(CampMove::Shoot(seen[i].id))
             }
             Act::Advance(i) => {
-                let (tx, tz) = seen[i].at;
-                // never far from the cover, and back into it afterwards: a blaze farther out is
-                // approached only as far as the limit, along the same line
-                let (dx, dz) = ((tx - spot.feet.x) as f64, (tz - spot.feet.z) as f64);
-                let reach = dx.abs().max(dz.abs());
-                let k = if reach > ADVANCE_FROM_COVER as f64 { ADVANCE_FROM_COVER as f64 / reach } else { 1.0 };
-                let (x, z) = (spot.feet.x + (dx * k).round() as i32, spot.feet.z + (dz * k).round() as i32);
+                let (x, z) = seen[i].at;
+                // never far from the cover, and back into it afterwards
                 if (x - spot.feet.x).abs().max((z - spot.feet.z).abs()) <= ADVANCE_FROM_COVER {
                     if let Err(e) = run.travel_to(x, z, 2) {
                         run.say(format!("blaze camp: advance failed: {e}"));
