@@ -47,7 +47,7 @@ impl Hands {
     }
 
     /// Rise through the water to where the head is in the air (never more than 40 blocks).
-    pub(super) fn come_up(&mut self) -> Result<()> {
+    pub(crate) fn come_up(&mut self) -> Result<()> {
         for _ in 0..40 {
             let c = self.cell();
             if !self.head_under(c) {

@@ -1,7 +1,7 @@
 //! A synthetic body that enforces what the server and the hands enforce (adjacent steps,
 //! reach, a visible face, items in the pack), and the portal and bridge runners on it.
 
-use super::body::NetherBody;
+use super::body::{lake_ahead, NetherBody, ROW_WIDTH};
 use super::frame::{best_frame, inspect, Axis, Frame};
 use super::lava::face_aim_from;
 use super::portal_build::find_site;
@@ -25,6 +25,8 @@ pub struct Fake {
     /// Bridges over lava along +x when asked (the gap bridge of the live body, in short).
     pub bridges: bool,
     pub gap_calls: u32,
+    /// A boat can be rowed (the far shore is where the water ends along the line).
+    pub boat: bool,
     /// Looks for threats between stretches of a walk, and a sidestep to make at the first.
     pub looks: u32,
     pub dodge_once: Option<(i32, i32)>,
@@ -43,7 +45,7 @@ pub fn name(s: &str) -> &'static str {
 
 impl Fake {
     pub fn new(world: Synth, cell: Cell, items: &[(&'static str, i32)]) -> Self {
-        Fake { world, feet: cell_feet(cell), inv: items.iter().copied().collect(), sneaking: false, mine: Default::default(), dry_water: false, bridges: false, gap_calls: 0, looks: 0, dodge_once: None, mobs: Vec::new(), armor: Vec::new() }
+        Fake { world, feet: cell_feet(cell), inv: items.iter().copied().collect(), sneaking: false, mine: Default::default(), dry_water: false, bridges: false, gap_calls: 0, boat: false, looks: 0, dodge_once: None, mobs: Vec::new(), armor: Vec::new() }
     }
 
     fn eye(&self) -> Vec3 {
@@ -130,6 +132,26 @@ impl NetherBody for Fake {
         self.add("cobblestone", -n);
         self.feet = cell_feet((x, c.1, c.2));
         Ok(n > 0)
+    }
+    fn row_over(&mut self, goal: Cell) -> Result<bool> {
+        if !self.boat {
+            return Ok(false);
+        }
+        let here = self.cell();
+        if lake_ahead(&self.world, here, goal).is_none_or(|w| w < ROW_WIDTH) {
+            return Ok(false);
+        }
+        // the boat lands the bot on the first dry cell past the water, on the line to the goal
+        let water = |x: i32| self.world.block(BlockPos::new(x, here.1 - 1, here.2)) == Some("water");
+        let mut x = here.0 + 1;
+        while x < here.0 + 512 && !water(x) {
+            x += 1;
+        }
+        while water(x) {
+            x += 1;
+        }
+        self.feet = cell_feet((x, here.1, here.2));
+        Ok(true)
     }
     fn cell(&self) -> Cell {
         crate::nav::feet_cell(self.feet)
