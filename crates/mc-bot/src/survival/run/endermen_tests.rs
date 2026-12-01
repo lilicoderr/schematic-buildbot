@@ -90,6 +90,9 @@ struct Mock {
     log: Vec<&'static str>,
     kills_left: u32,
     explored: u32,
+    rested: u32,
+    /// Rests taken before the first explore (None: never explored).
+    explore_rests: Option<u32>,
 }
 
 impl EnderBody for Mock {
@@ -121,9 +124,14 @@ impl EnderBody for Mock {
     fn collect(&mut self, _: &[&str], _: f64) -> Res<()> { Ok(()) }
     fn explore(&mut self) -> Res<()> {
         self.explored += 1;
+        self.log.push("explore");
+        self.explore_rests.get_or_insert(self.rested);
         Ok(())
     }
-    fn rest(&mut self, _: u64) -> Res<()> { Ok(()) }
+    fn rest(&mut self, _: u64) -> Res<()> {
+        self.rested += 1;
+        Ok(())
+    }
 }
 
 fn mock() -> Mock {
@@ -150,6 +158,108 @@ fn refuses_weak_rainy_coverless_and_empty_nights() {
     assert!(hunt(&mut m, 1).is_err() && !m.log.contains(&"stare"));
     let mut m = Mock { seen: vec![], ..mock() };
     assert!(hunt(&mut m, 1).is_err() && m.explored > 5);
+    // rain and low health: rest and retry before giving up
+    let mut m = Mock { rain: true, ..mock() };
+    assert!(hunt(&mut m, 1).is_err() && m.rested > 1);
+}
+
+#[test]
+fn an_idle_hunt_takes_cover_and_waits_before_it_explores() {
+    let mut m = Mock { seen: vec![], ..mock() };
+    assert!(hunt(&mut m, 1).is_err());
+    assert_eq!(m.log.first(), Some(&"cover"), "cover first, not a walk out of the pit");
+    let before = m.explore_rests.expect("the search does explore in the end");
+    assert!(before >= 1, "explored after {before} rests, must wait in cover first");
+    assert!(m.explored > 5);
+}
+
+#[test]
+fn take_cover_never_digs_out_of_a_walled_pit() {
+    use super::endermen_live::RunEnder;
+    use super::explore::Explorer;
+    use super::mock::Mock as Body;
+    use crate::survival::run::ctx::Run;
+    use crate::survival::run::state::State;
+    use crate::world::BlockPos;
+    // a pit at (0,64,0) walled on four sides, no roof; a hill of stone to the +x side
+    fn world(p: BlockPos) -> &'static str {
+        let (x, y, z) = (p.x, p.y, p.z);
+        if x == 0 && z == 0 && (64..=66).contains(&y) {
+            "air"
+        } else if x >= 1 || (x.abs() + z.abs() == 1 && (y == 64 || y == 65)) || y <= 63 || y == 66 {
+            "stone"
+        } else {
+            "air"
+        }
+    }
+    let mut body = Body::new(world);
+    body.feet = (0, 64, 0);
+    body.inv.items.insert("iron_pickaxe".into(), 1);
+    let mut run = Run::new(body, State::default());
+    let mut ender = RunEnder { run: &mut run, explorer: Explorer::default(), clue: None };
+    let _ = ender.take_cover();
+    assert_eq!(run.body.dug, 0, "no digging out through the pit's own wall");
+    assert_eq!(run.body.feet, (0, 64, 0));
+}
+
+#[test]
+fn a_pit_with_one_open_side_is_walked_out_of_not_dug_out_of() {
+    use super::endermen_live::RunEnder;
+    use super::explore::Explorer;
+    use super::mock::Mock as Body;
+    use crate::survival::run::ctx::Run;
+    use crate::survival::run::state::State;
+    use crate::world::BlockPos;
+    // a pit at (0,64,0) with walls on three sides and no roof; its open side leads west into a
+    // corridor with stone walls and roof, where the cells are cover
+    fn world(p: BlockPos) -> &'static str {
+        let (x, y, z) = (p.x, p.y, p.z);
+        if x == 0 && z == 0 && (64..=66).contains(&y) {
+            "air"
+        } else if y <= 63 || y == 66 {
+            "stone"
+        } else if (64..=65).contains(&y) && ((x == 1 && z == 0) || (z.abs() == 1 && (-6..=0).contains(&x))) {
+            // the pit's east and side walls, and the corridor's side walls
+            "stone"
+        } else if (64..=65).contains(&y) && z == 0 && (-6..=-1).contains(&x) {
+            "air"
+        } else if (64..=65).contains(&y) && z == 0 && x == -7 {
+            "stone"
+        } else {
+            "air"
+        }
+    }
+    let mut body = Body::new(world);
+    body.feet = (0, 64, 0);
+    body.inv.items.insert("iron_pickaxe".into(), 1);
+    let mut run = Run::new(body, State::default());
+    let found = RunEnder { run: &mut run, explorer: Explorer::default(), clue: None }.take_cover();
+    assert_eq!(found.ok(), Some(true), "cover lies out through the open side");
+    assert_eq!(run.body.feet, (-1, 64, 0));
+    assert_eq!(run.body.dug, 0, "walking out needs no digging");
+}
+
+#[test]
+fn a_rest_stops_for_a_hostile_and_a_quiet_rest_runs_its_whole_length() {
+    use super::endermen_live::RunEnder;
+    use super::explore::Explorer;
+    use super::mock::Mock as Body;
+    use crate::survival::run::ctx::Run;
+    use crate::survival::run::state::State;
+    use crate::world::BlockPos;
+    fn flat(p: BlockPos) -> &'static str {
+        if p.y <= 63 { "stone" } else { "air" }
+    }
+    let mut body = Body::new(flat);
+    body.time = Some(0);
+    body.hostiles = 1;
+    let mut run = Run::new(body, State::default());
+    RunEnder { run: &mut run, explorer: Explorer::default(), clue: None }.rest(15_000).unwrap();
+    assert_eq!(run.body.time, Some(20), "one slice, then back to the hunt");
+    run.body.hostiles = 0;
+    run.body.time = Some(0);
+    RunEnder { run: &mut run, explorer: Explorer::default(), clue: None }.rest(15_000).unwrap();
+    assert_eq!(run.body.time, Some(300), "fifteen slices when nothing is near");
 }
 
 #[test]
