@@ -5,7 +5,7 @@ use super::cage::CageJob;
 use super::crystals::{shoot_open, Spike};
 use super::dragon::{self, Phase};
 use super::{breath, endermen, void, Crystal, EndAct, Obs};
-use crate::world::Vec3;
+use crate::world::{BlockPos, Vec3};
 
 /// Why the fight stops when no arrow can be shot at the crystals (see [`no_ammo`]).
 pub const NO_ARROWS: &str = "the End crystals fall only to arrows, and no bow with arrows is carried: the dragon run needs a bow and arrows before the fight";
@@ -31,11 +31,15 @@ pub struct Fight {
     /// The island to reach first (the spawn platform lies across a void gap from it).
     goal: Option<Vec3>,
     crossings: u32,
+    /// The last approach act logged (each change is logged once, so a stall shows its act).
+    logged: String,
+    /// The pillar being built beside a wall: the cell its blocks are placed in.
+    pillar: Option<BlockPos>,
 }
 
 impl Fight {
     pub fn new(exit: Exit) -> Fight {
-        Fight { exit, cage: None, spot: None, goal: None, crossings: 0 }
+        Fight { exit, cage: None, spot: None, goal: None, crossings: 0, logged: String::new(), pillar: None }
     }
 
     /// Walk or bridge to the island around `goal` before anything else.
@@ -79,29 +83,44 @@ impl Fight {
         if let Some(a) = void::clutch(o.grid, o.feet, o.on_ground, o.blocks) {
             return a;
         }
-        // 0b. getting to the island across the gap (the guard blocks would fight the bridge)
+        // 0a. standing in breath: out of the cloud before anything else (a bridge run, a pillar or an
+        // approach that idles in the air would otherwise keep the bot in it)
+        if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
+            return a;
+        }
+        // 0b. a pillar in progress: the jump's apex must place its block, so the pillar's act is kept
+        // up in the air (the approach idles there, which never placed one live)
+        if !o.on_ground {
+            if let Some(cell) = self.pillar {
+                return EndAct::Rise { place: cell };
+            }
+        }
+        // 0c. getting to the island across the gap (the guard blocks would fight the bridge)
         if let Some(g) = self.goal {
             match super::route::approach(o, g, self.crossings) {
                 Ok(Some(a)) => {
                     self.crossings += u32::from(matches!(a, EndAct::Cross { .. }));
+                    self.pillar = if let EndAct::Rise { place } = a { Some(place) } else { None };
+                    let s = format!("{a:?}");
+                    if s != self.logged {
+                        eprintln!("end: approach {a:?} at {:?} on_ground {} blocks {}", o.feet, o.on_ground, o.blocks);
+                        self.logged = s;
+                    }
                     return a;
                 }
-                Ok(None) if o.on_ground => self.goal = None,
+                Ok(None) if o.on_ground => {
+                    self.goal = None;
+                    self.pillar = None;
+                }
                 Ok(None) => {}
-                Err(_) => self.goal = None,
+                Err(why) => {
+                    eprintln!("end: no way to the island from {:?}: {why}; the fight carries on here", o.feet);
+                    self.goal = None;
+                    self.pillar = None;
+                }
             }
         }
-        // 1. never stand where a stumble ends in the void (towers and pillar tops excepted)
-        let towering = self.cage.is_some();
-        if !towering && !void::safe_stand(o.grid, o.feet, void::EDGE_MARGIN) {
-            if let Some(g) = void::guard_block(o.grid, o.feet) {
-                return g;
-            }
-        }
-        // 2. breath clouds and fireballs
-        if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
-            return a;
-        }
+        // 2. fireballs (breath clouds were handled above)
         if let Some(a) = breath::shield_fireball(o.feet, o.projectiles) {
             return a;
         }
@@ -112,7 +131,12 @@ impl Fight {
             match dragon::phase_of(o, &d) {
                 Phase::Perched => dragon::strike(o, &d, charged),
                 Phase::Charging => EndAct::Shield { face: d.pos },
-                _ => dragon::shoot_flying(o, &d),
+                // no shot from here (the dragon is out of range or no clear line): wait at the island
+                // centre, not where the bot stands (the spawn platform, the end of a bridge)
+                _ => match dragon::shoot_flying(o, &d) {
+                    EndAct::Idle => centre_walk(o),
+                    shot => shot,
+                },
             }
         } else if o.dragon_dead {
             // the dragon died: into the exit portal (or stay)
@@ -123,11 +147,35 @@ impl Fight {
             centre_walk(o)
         };
         let act = match act {
-            EndAct::Walk { to } => EndAct::Walk { to: super::route::next_step(o.grid, o.feet, to) },
+            EndAct::Walk { to } => walk_or_guard(o, super::route::next_step(o.grid, o.feet, to)),
             other => other,
+        };
+        // standing still (a shot, a hold, a strike) at the edge: a guard block first, so that a
+        // stumble does not end in the void. A walk is never guarded this way: on a one-block bridge
+        // every cell is within the margin, and a guard there is placed forever instead of walking.
+        let towering = self.cage.is_some();
+        let act = if !towering && !matches!(act, EndAct::Walk { .. }) && !void::safe_stand(o.grid, o.feet, void::EDGE_MARGIN) {
+            void::guard_block(o.grid, o.feet).unwrap_or(act)
+        } else {
+            act
         };
         look_guard(o, act)
     }
+}
+
+/// A walk is taken only along floor: when the bot stands on floor, the straight line to `to` must
+/// be floored all the way (`next_step` falls back to the raw target when no floored path exists,
+/// and that line can leave the platform). Otherwise the bot waits instead.
+fn walk_or_guard(o: &Obs, to: Vec3) -> EndAct {
+    let (x, y, z) = (to.x.floor() as i32, o.feet.y.floor() as i32, to.z.floor() as i32);
+    if void::void_column(o.grid, x, y, z) {
+        return EndAct::Idle;
+    }
+    let on_floor = o.grid.kind(crate::world::BlockPos::new(o.feet.x.floor() as i32, y - 1, o.feet.z.floor() as i32)).is_solid();
+    if on_floor && !super::route::straight_ok(o.grid, o.feet, to) {
+        return EndAct::Idle;
+    }
+    EndAct::Walk { to }
 }
 
 /// A shot or a hold that would stare at an enderman is replaced by looking at the floor.
@@ -156,12 +204,11 @@ fn walk_to(o: &Obs, to: Vec3) -> EndAct {
     if o.feet.horiz_dist(to) < 0.3 {
         return EndAct::Idle;
     }
-    // a step that would leave the island is not taken: guard the edge instead
+    // a step into the void is never taken (a guard block is for standing still, see `step`: placing
+    // blocks to advance would walk the bot across a gap until its blocks run out)
     let step = Vec3::new(o.feet.x + (to.x - o.feet.x).clamp(-1.0, 1.0), o.feet.y, o.feet.z + (to.z - o.feet.z).clamp(-1.0, 1.0));
-    if !void::step_ok(o.grid, step, false) && !void::void_column(o.grid, to.x.floor() as i32, o.feet.y.floor() as i32, to.z.floor() as i32) {
-        if let Some(g) = void::guard_block(o.grid, o.feet) {
-            return g;
-        }
+    if void::void_column(o.grid, step.x.floor() as i32, o.feet.y.floor() as i32, step.z.floor() as i32) {
+        return EndAct::Idle;
     }
     EndAct::Walk { to }
 }

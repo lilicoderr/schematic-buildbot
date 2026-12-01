@@ -10,6 +10,8 @@ use super::{endermen, Cloud, Crystal, DragonSeen, EndAct, Obs};
 use crate::survival::combat::grid::{Grid, Kind};
 use crate::survival::combat::projectile::Projectile;
 use crate::survival::combat::ranged::{launch_dir, GRAVITY, DRAG};
+use crate::survival::moves::bridge::{Act, Bridge, Mode, Opts, Stop};
+use crate::survival::moves::phys::{click_point, Rig};
 use crate::world::{BlockPos, Vec3};
 use std::collections::HashMap;
 
@@ -21,16 +23,23 @@ pub struct EndGrid {
     pub spikes: Vec<Spike>,
     /// Placed (Solid) and dug (Air) blocks.
     pub edits: HashMap<BlockPos, Kind>,
+    /// The main island and the pillars exist (off: only the edits, for a scenario built by hand).
+    pub island: bool,
 }
 
 impl EndGrid {
     pub fn new() -> EndGrid {
-        EndGrid { spikes: spikes_with(ORDER), edits: HashMap::new() }
+        EndGrid { spikes: spikes_with(ORDER), edits: HashMap::new(), island: true }
+    }
+
+    /// Nothing natural at all: the void, with only the blocks a scenario places.
+    pub fn blank() -> EndGrid {
+        EndGrid { spikes: Vec::new(), edits: HashMap::new(), island: false }
     }
 
     fn natural(&self, p: BlockPos) -> Kind {
         let (x, z) = (f64::from(p.x) + 0.5, f64::from(p.z) + 0.5);
-        if p.y < GROUND && p.y >= GROUND - 4 && x.hypot(z) < ISLAND_RADIUS {
+        if self.island && p.y < GROUND && p.y >= GROUND - 4 && x.hypot(z) < ISLAND_RADIUS {
             return Kind::Solid;
         }
         for s in &self.spikes {
@@ -91,6 +100,8 @@ pub struct Sim {
     pub cloud_at: Vec3,
     pub strikes: i32,
     pub armor: (f64, f64),
+    /// Why each bridge leg stopped (the live run logs the same).
+    pub bridge_log: Vec<String>,
 }
 
 impl Sim {
@@ -131,6 +142,7 @@ impl Sim {
             cloud_at: Vec3::new(0.5, 64.0, 11.0),
             strikes: 0,
             armor: (0.0, 0.0),
+            bridge_log: Vec::new(),
         }
     }
 
@@ -230,23 +242,7 @@ impl Sim {
                     }
                 }
             }
-            EndAct::Cross { goal } => {
-                let plan = super::super::moves::gap::plan(&self.grid, self.feet, *goal, false, false, self.blocks);
-                if let Ok(c) = plan {
-                    // the bridge itself is tested in moves::sim; here the blocks go down and the bot arrives
-                    let (x0, y, z0) = (self.feet.x.floor() as i32, self.feet.y.floor() as i32 - 1, self.feet.z.floor() as i32);
-                    let flat = c.n - c.rise;
-                    for k in 1..=c.n {
-                        let up = (k - flat).max(0);
-                        for h in 0..=up.min(1) {
-                            self.grid.edits.insert(BlockPos::new(x0 + c.dir.0 * k, y + up - h, z0 + c.dir.1 * k), Kind::Solid);
-                        }
-                    }
-                    self.blocks -= flat + 2 * c.rise;
-                    let (ly, end) = c.land.map_or((y, c.n), |l| (l.y, c.n + 1));
-                    self.feet = Vec3::new(f64::from(x0 + c.dir.0 * end) + 0.5, f64::from(ly + 1), f64::from(z0 + c.dir.1 * end) + 0.5);
-                }
-            }
+            EndAct::Cross { goal } => self.bridge_run(*goal),
             EndAct::Rise { place } if self.on_ground && self.blocks > 0 => {
                 self.vel_y = 0.42;
                 self.on_ground = false;
@@ -493,6 +489,16 @@ impl super::driver::EndBody for Sim {
     }
 }
 
+impl Sim {
+    /// A sim with no natural island, pillars or crystals (a scenario places its own blocks).
+    pub fn blank() -> Sim {
+        let mut s = Sim::new();
+        s.grid = EndGrid::blank();
+        s.crystals.clear();
+        s
+    }
+}
+
 impl Default for Sim {
     fn default() -> Self {
         Sim::new()
@@ -509,5 +515,68 @@ impl Sim {
     /// The exit portal opens where the dragon died.
     pub fn portal(&self) -> Option<Vec3> {
         self.dragon_dead.then(|| Vec3::new(3.5, f64::from(GROUND), 0.5))
+    }
+
+    /// The bridge as live `cross_gap` runs it: the planned legs with the real `Bridge` planner,
+    /// one client tick per step and the server's placement checks, until the far side or a stop.
+    /// Every stop is recorded with its reason in `bridge_log`.
+    pub fn bridge_run(&mut self, goal: Vec3) {
+        let c = match super::super::moves::gap::plan(&self.grid, self.feet, goal, false, false, self.blocks) {
+            Ok(c) => c,
+            Err(why) => {
+                self.bridge_log.push(format!("plan refused: {why}"));
+                return;
+            }
+        };
+        let mut rig = Rig::at(self.feet);
+        rig.body.on_ground = self.on_ground;
+        rig.body.vel.y = self.vel_y;
+        for (n, up) in c.legs() {
+            let opts = if up { Opts { mode: Mode::Speed, ..c.opts } } else { c.opts };
+            let mut b = match Bridge::new(opts, c.dir, up, n, self.blocks) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.bridge_log.push(format!("leg refused: {e}"));
+                    break;
+                }
+            };
+            let max = 20 * (n as u32 + 10) * 4;
+            let mut ticks = 0;
+            while b.stop() == Stop::Running && ticks < max && rig.body.feet.y >= 0.0 {
+                let act = b.step(&rig, &self.grid, self.blocks, false);
+                self.bridge_tick(&mut rig, &act);
+                ticks += 1;
+            }
+            self.bridge_log.push(format!("leg n={n} up={up} stop={:?} ticks={ticks} blocks={}", b.stop(), self.blocks));
+            if b.stop() != Stop::Done {
+                break;
+            }
+        }
+        self.feet = rig.body.feet;
+        self.on_ground = rig.body.on_ground;
+        self.vel_y = rig.body.vel.y;
+    }
+
+    fn bridge_tick(&mut self, rig: &mut Rig, a: &Act) {
+        rig.sneak = a.sneak;
+        if a.first {
+            self.bridge_place(rig, a);
+        }
+        let walk = if a.block { (a.walk.0 * 0.2, a.walk.1 * 0.2) } else { a.walk };
+        rig.step(&self.grid, walk, a.jump);
+        if !a.first {
+            self.bridge_place(rig, a);
+        }
+    }
+
+    fn bridge_place(&mut self, rig: &Rig, a: &Act) {
+        if let Some((sup, face)) = a.place {
+            let target = sup.offset(face);
+            let ok = self.blocks > 0 && click_point(&self.grid, rig.eye(), rig.body.feet, sup, face).is_some() && !self.grid.kind(target).is_solid();
+            if ok {
+                self.grid.edits.insert(target, Kind::Build);
+                self.blocks -= 1;
+            }
+        }
     }
 }

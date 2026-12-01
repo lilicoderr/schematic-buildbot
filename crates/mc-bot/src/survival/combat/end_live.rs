@@ -130,8 +130,10 @@ impl Fighter {
             EndAct::UseBed { at } => self.click_bed(*at),
             EndAct::Cross { goal } => {
                 let dim = crate::survival::moves::clutch::Dim::End;
-                if let Err(e) = crate::survival::moves::live::cross_gap(self, *goal, false, false, dim) {
-                    eprintln!("end: cross the gap: {e}");
+                match crate::survival::moves::live::cross_gap(self, *goal, false, false, dim) {
+                    Ok(r) if r.done => eprintln!("end: bridge done: {} blocks placed, {} ticks", r.placed, r.ticks),
+                    Ok(r) => eprintln!("end: bridge stopped ({}) after {} blocks, {} ticks at {:?}", r.reason, r.placed, r.ticks, self.body.feet),
+                    Err(e) => eprintln!("end: cross the gap: {e}"),
                 }
                 self.execute(Decision::Done)
             }

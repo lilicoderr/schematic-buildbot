@@ -225,7 +225,7 @@ mod crossing {
         let mut sim = platform();
         let mut fight = Fight::new(Exit::Stay).approaching(Vec3::new(0.5, 64.0, 0.5));
         run(&mut sim, &mut fight, 400, |s| s.feet.x < 75.0);
-        assert!(sim.feet.x < 75.0, "{:?}", sim.feet);
+        assert!(sim.feet.x < 75.0, "{:?} blocks {} log {:?}", sim.feet, sim.blocks, sim.bridge_log);
         assert_eq!(sim.void_deaths, 0);
         assert!(sim.blocks < 128 && sim.blocks > 90, "blocks {}", sim.blocks);
         assert!(super::super::route::ground_reach(&sim.grid, sim.feet, Vec3::new(0.5, 64.0, 0.5)));
@@ -238,5 +238,66 @@ mod crossing {
         let mut fight = Fight::new(Exit::Stay).approaching(Vec3::new(0.5, 64.0, 0.5));
         run(&mut sim, &mut fight, 200, |_| false);
         assert!(sim.feet.x > 97.0 && sim.void_deaths == 0, "{:?}", sim.feet);
+    }
+
+    /// Live: the bridge deck at y 48 ends beside a solid mass (x 41..48) whose top is 8 blocks up.
+    /// No ground walk reaches the island; the bot must climb the mass (a stair dug into it, or a
+    /// pillar) and then reach the island centre. No void death, no stall at the bridge end.
+    fn wall_island() -> (Sim, Vec3) {
+        let mut sim = Sim::blank();
+        for x in 0..=6 {
+            for z in -2..=2 {
+                sim.grid.edits.insert(BlockPos::new(x, 47, z), Kind::Solid);
+            }
+        }
+        for x in 41..=48 {
+            for z in -2..=2 {
+                for y in 40..=55 {
+                    sim.grid.edits.insert(BlockPos::new(x, y, z), Kind::Solid);
+                }
+            }
+        }
+        sim.feet = Vec3::new(0.5, 48.0, 0.5);
+        (sim, Vec3::new(45.5, 48.0, 0.5))
+    }
+
+    /// Live: a bot stood still on a one-block bridge inside a breath cloud (no spot with the edge
+    /// margin in reach, so no way out by ring search). It must step away from the cloud.
+    #[test]
+    fn in_breath_on_a_one_block_bridge_the_bot_steps_away() {
+        let mut sim = Sim::blank();
+        for x in 0..=30 {
+            sim.grid.edits.insert(BlockPos::new(x, 47, 0), Kind::Solid);
+        }
+        sim.feet = Vec3::new(15.5, 48.0, 0.5);
+        sim.clouds.push((super::super::Cloud { pos: Vec3::new(14.5, 48.0, 0.5), radius: 3.0 }, 600));
+        let mut fight = Fight::new(Exit::Stay);
+        let act: EndAct = sim.observe_with(|o| fight.step(o, false));
+        match act {
+            EndAct::Walk { to } => assert!(to.x > 15.5 && to.z == 0.5, "walks {to:?}"),
+            other => panic!("expected a step away from the cloud, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn stalled_at_the_wall_the_bot_pillars_up_and_walks_on() {
+        let (mut sim, goal) = wall_island();
+        sim.feet = Vec3::new(40.5, 48.0, 0.5);
+        sim.blocks = 20;
+        let mut fight = Fight::new(Exit::Stay).approaching(goal);
+        run(&mut sim, &mut fight, 600, |s| s.on_ground && s.feet.y >= 55.5 && super::super::route::ground_reach(&s.grid, s.feet, goal));
+        assert!(super::super::route::ground_reach(&sim.grid, sim.feet, goal), "{:?} blocks {}", sim.feet, sim.blocks);
+        assert!(sim.feet.y >= 55.5, "{:?}", sim.feet);
+        assert_eq!(sim.void_deaths, 0);
+    }
+
+    #[test]
+    fn the_bot_climbs_the_island_wall_from_the_bridge_end() {
+        let (mut sim, goal) = wall_island();
+        let mut fight = Fight::new(Exit::Stay).approaching(goal);
+        run(&mut sim, &mut fight, 2400, |s| s.on_ground && super::super::route::ground_reach(&s.grid, s.feet, goal));
+        assert!(super::super::route::ground_reach(&sim.grid, sim.feet, goal), "not on the island: {:?} log {:?}", sim.feet, sim.bridge_log);
+        assert!(sim.feet.y >= 55.5, "{:?}", sim.feet);
+        assert_eq!(sim.void_deaths, 0);
     }
 }
