@@ -20,8 +20,6 @@ pub struct Mock {
     pub terrain: fn(BlockPos) -> &'static str,
     pub changed: HashMap<BlockPos, &'static str>,
     pub inv: Inventory,
-    /// Armor worn and the off-hand: not in `inv`; only planning counts them as owned.
-    pub worn: Inventory,
     pub feet: Cell,
     /// Dropped items lying around.
     pub drops: Vec<(BlockPos, &'static str)>,
@@ -75,7 +73,7 @@ pub struct Mock {
 impl Mock {
     pub fn new(terrain: fn(BlockPos) -> &'static str) -> Mock {
         Mock {
-            terrain, changed: HashMap::new(), inv: Inventory::default(), worn: Inventory::default(), feet: (0, 64, 0),
+            terrain, changed: HashMap::new(), inv: Inventory::default(), feet: (0, 64, 0),
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, foes: Vec::new(), worn: Vec::new(), spill: None,

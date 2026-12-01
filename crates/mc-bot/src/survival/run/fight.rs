@@ -96,7 +96,6 @@ impl Body for Fighter {
     fn feet(&self) -> Cell { Body::feet(&self.hands) }
     fn block(&self, p: BlockPos) -> Option<&'static str> { self.hands.block(p) }
     fn carried(&self) -> Inventory { self.hands.carried() }
-    fn worn(&self) -> Inventory { self.hands.worn() }
     fn free_slots(&self) -> usize { self.hands.free_slots() }
     fn food(&self) -> i32 { Body::food(&self.hands) }
     fn step(&mut self, to: Cell) -> Res<()> { self.hands.step(to) }

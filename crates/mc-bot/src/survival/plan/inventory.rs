@@ -25,14 +25,6 @@ impl Inventory {
         }
     }
 
-    /// Adds everything in `other`, tools with their own uses.
-    pub fn absorb(&mut self, other: Inventory) {
-        for (item, count) in other.items {
-            self.add(&item, count, None);
-        }
-        self.tools.extend(other.tools);
-    }
-
     /// `Err((line number, line))` for the first line that cannot be read or names no item.
     pub fn parse(text: &str) -> Result<Inventory, (usize, String)> {
         let mut out = Inventory::default();

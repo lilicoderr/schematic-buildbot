@@ -30,11 +30,18 @@ pub fn soft<T>(why: impl Into<String>) -> Res<T> {
     Err(Fail::Soft(why.into()))
 }
 
-/// What the planner counts as owned: the bag and what is worn. Only planning reads this; the
-/// bag alone (`carried`) is what crafting, storing and dropping work on.
+/// What the planner counts as owned: the bag, plus the armor worn (`worn_armor`) and the off-hand
+/// shield (`has_shield`). Only planning reads this; the bag alone (`carried`) is what crafting,
+/// storing and dropping work on. `has_shield` does not say which shield, so a bag shield is not
+/// counted a second time.
 pub fn owned<B: Body + ?Sized>(body: &B) -> Inventory {
     let mut have = body.carried();
-    have.absorb(body.worn());
+    for piece in body.worn_armor() {
+        have.add(piece, 1, None);
+    }
+    if body.has_shield() && !have.items.contains_key("shield") {
+        have.add("shield", 1, None);
+    }
     have
 }
 
@@ -67,13 +74,8 @@ pub trait Body {
     /// Block name at `p`; `None` while the chunk is not loaded.
     fn block(&self, p: BlockPos) -> Option<&'static str>;
     /// The carried items, tools with their remaining durability. Worn armor and the off-hand are
-    /// not in here (see [`Body::worn`]), so no action that works on the bag reaches for them.
+    /// not in here (see [`owned`]), so no action that works on the bag reaches for them.
     fn carried(&self) -> Inventory;
-    /// The armor worn and the off-hand item. Planning counts these as owned (see [`owned`]);
-    /// nothing crafts, stores or drops them.
-    fn worn(&self) -> Inventory {
-        Inventory::default()
-    }
     fn free_slots(&self) -> usize;
     fn food(&self) -> i32;
 
