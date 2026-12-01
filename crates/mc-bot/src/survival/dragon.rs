@@ -5,7 +5,7 @@
 
 use crate::survival::goal::Goal;
 use crate::survival::nether::dimension::Dim;
-use crate::survival::run::foodplan::{self, food_units, points, Stage};
+use crate::survival::run::foodplan::{self, points, Stage};
 use crate::survival::run::{Body, Outcome, Run};
 use std::collections::BTreeMap;
 
@@ -95,20 +95,30 @@ const NETHER_FOOD_ROUNDS: u32 = 2;
 fn nether_food_gate<B: Body>(run: &mut Run<B>) -> Result<(), Outcome> {
     let meal = points("cooked_beef");
     let target = foodplan::need(Stage::Nether).1.max(NETHER_COOKED_MEAT * meal);
-    let mut have = food_units(&run.body.carried());
+    // only cooked food counts here: raw meat is cooked first (below), then counted again
+    let mut have = foodplan::cooked_units(&run.body.carried());
     for round in 1..=NETHER_FOOD_ROUNDS {
         if have >= target {
             break;
         }
         let meals = (target - have).div_ceil(meal);
         run.say(format!("food for the Nether short: {have} of {target} hunger points; cooking {meals} more meals (round {round}/{NETHER_FOOD_ROUNDS})"));
-        let wanted = BTreeMap::from([("cooked_beef".to_string(), run.body.count("cooked_beef") + meals)]);
+        // the raw meat held is cooked, each kind as many as are held; the meals come on top
+        let mut wanted: BTreeMap<String, u32> = BTreeMap::new();
+        for (cooked, held) in foodplan::raw_meat_held(&run.body.carried()) {
+            let total = run.body.count(&cooked) + held;
+            wanted.insert(cooked, total);
+        }
+        let beef = run.body.count("cooked_beef") + meals;
+        let entry = wanted.entry("cooked_beef".to_string()).or_insert(0);
+        *entry = (*entry).max(beef);
         let out = run.run(&wanted);
+        // the stock is read again before deciding, whatever the round ended with
+        have = foodplan::cooked_units(&run.body.carried());
         if out != Outcome::Done {
             run.say(format!("food for the Nether: the gathering stopped with {out:?}"));
             break;
         }
-        have = food_units(&run.body.carried());
     }
     if have >= target {
         run.say(format!("food for the Nether: {have} of {target} hunger points carried, going in"));
@@ -341,5 +351,19 @@ mod tests {
         let Err(Outcome::Stuck(why)) = out else { panic!("the mock has no way through a portal: {out:?}") };
         assert!(why.starts_with("portal to the nether"), "found the remembered portal: {why}");
         assert!(run.body.feet.0 >= 37, "it walked back to the remembered portal: {:?}", run.body.feet);
+    }
+
+    #[test]
+    fn raw_meat_is_not_food_for_the_nether_gate_until_cooked() {
+        let mut mock = Mock::new(flat);
+        mock.dim = Some(Dim::Overworld);
+        mock.changed.insert(crate::world::BlockPos::new(3, 64, 0), "nether_portal");
+        // 32 raw beef is 256 hunger points by the foodplan table, but none of it is cooked
+        mock.inv.add("beef", NETHER_COOKED_MEAT, None);
+        let mut run = Run::new(mock, State::default());
+        let out = ensure_dimension(&mut run, Dim::Nether);
+        let Err(Outcome::Stuck(why)) = out else { panic!("expected a stop before the portal, got {out:?}") };
+        assert!(why.starts_with("food for the Nether") && why.contains(": 0 of"), "{why}");
+        assert_eq!(run.body.dimension(), Some(Dim::Overworld), "it did not step through");
     }
 }
