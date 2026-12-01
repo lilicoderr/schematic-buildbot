@@ -40,6 +40,8 @@ pub const IDLE_SECS: f64 = 12.0;
 pub const ARROW_RESERVE: i32 = 8;
 /// Hunger bar below which the bot eats (natural regeneration needs 18 or more).
 pub const REGEN_HUNGER: i32 = 18;
+/// Every blaze within this many blocks counts toward the crowd that keeps the bot in its cover: a walk out of the cover is never made with more than CROWD_COUNT of them in this radius (live: a walk with 14 blazes around killed the bot).
+pub const WAVE_RADIUS: f64 = 24.0;
 
 fn is_fire(name: &str) -> bool {
     matches!(name, "fire" | "soul_fire" | "lava" | "magma_block")
@@ -202,6 +204,7 @@ pub fn decide(c: &Camp) -> Act {
     }
     // a wave: past the cap the sword cannot keep up; past the lower one it stays in the cover
     let near = c.blazes.iter().filter(|b| b.distance <= COUNT_RADIUS).count();
+    let wave = c.blazes.iter().filter(|b| b.distance <= WAVE_RADIUS).count();
     let reachable = nearest(c, |b| b.in_reach() && b.sees_me);
     if let Some(i) = reachable.filter(|_| c.swing_ready) {
         return Act::Strike(i);
@@ -212,7 +215,7 @@ pub fn decide(c: &Camp) -> Act {
     // a blaze that hangs low and close is cheaper to cut down than to shoot (a swing is a
     // sure 6, a draw takes a second and a lull between volleys): step up to it (with health to spare, even through a barrage: the walk is
     // committed and the shield comes back at the next swing)
-    if reachable.is_none() && !c.cooling && near <= CROWD_COUNT && c.health >= STEP_UP_HEALTH {
+    if reachable.is_none() && !c.cooling && near <= CROWD_COUNT && wave <= CROWD_COUNT && c.health >= STEP_UP_HEALTH {
         if let Some(i) = nearest(c, |b| b.sees_me && !b.in_reach() && b.distance <= NEAR_ADVANCE && b.dy <= LOW_BLAZE) {
             return Act::Advance(i);
         }
@@ -247,7 +250,7 @@ pub fn decide(c: &Camp) -> Act {
     }
     // nobody sees me (they hover behind the cover) or there are no arrows: after a quiet while
     // walk out toward the nearest, a blaze without a bow only if it hangs low enough to reach
-    if c.idle && !c.cooling && near <= CROWD_COUNT && c.health >= RESUME_HEALTH && (c.arrows == 0 || !c.blazes.iter().any(|b| b.line)) {
+    if c.idle && !c.cooling && near <= CROWD_COUNT && wave <= CROWD_COUNT && c.health >= RESUME_HEALTH && (c.arrows == 0 || !c.blazes.iter().any(|b| b.line)) {
         if let Some(i) = nearest(c, |b| !b.in_reach() && b.distance <= ADVANCE_RANGE && (c.arrows > 0 || (b.sees_me && b.dy <= LOW_BLAZE))) {
             return Act::Advance(i);
         }
