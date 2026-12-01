@@ -47,6 +47,8 @@ pub struct Run<B: Body> {
     pub xray: bool,
     /// Ore targets that turned out not to be ore when the bot got to them (fake ores).
     pub fake_ores: u32,
+    /// The night (day number) whose "no shelter step" diagnostic line was written.
+    pub(super) night_noted: Option<i64>,
     /// Where the portal stands in each dimension the bot has used one in (the way back).
     pub portal_in: std::collections::HashMap<crate::survival::nether::dimension::Dim, crate::nav::Cell>,
     /// The stronghold's End portal block the bot entered through (to come back after a death).
@@ -131,6 +133,7 @@ impl<B: Body> Run<B> {
             bed_strike: None,
             xray: false,
             fake_ores: 0,
+            night_noted: None,
             portal_in,
             end_portal,
             stronghold_dive: None,

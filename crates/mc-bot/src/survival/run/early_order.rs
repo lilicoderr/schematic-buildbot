@@ -29,6 +29,8 @@ pub const COOKED_MEAT_STACK: u32 = 64;
 pub const LOGS_FIRST: u32 = 20;
 /// Time one step may take before the order falls through (sheep may be far off).
 pub const STEP_LIMIT: Duration = Duration::from_secs(900);
+/// The whole meat phase (owner: about 10 minutes, then the goal's own stages go on).
+pub const MEAT_PHASE: Duration = Duration::from_secs(600);
 
 /// Beds (the early bed step and sleeping through the night in one) are OFF: the bot plays on a
 /// multiplayer server, so no bed and no wool hunt for one. The code stays, behind this switch.
@@ -229,13 +231,15 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit:
     if BED_SLEEP {
         bed_step(run, limit)?;
     }
+    // the meat phase (any food animal) shares one bound: the steps of all kinds together
+    let phase = Instant::now() + MEAT_PHASE.min(limit);
     for (name, wanted) in meat_steps(&run.body.carried(), stack) {
-        if run.state.meat_done {
+        if run.state.meat_done || Instant::now() >= phase {
             break;
         }
         run.say(format!("early order: {name} {wanted:?}"));
         let outer = run.deadline;
-        let mine = Instant::now() + limit;
+        let mine = phase;
         run.deadline = Some(outer.map_or(mine, |d| d.min(mine)));
         let outcome = run.run(&wanted);
         run.deadline = outer;

@@ -3,7 +3,7 @@
 //! itself in, eats, and waits for dawn. Also used right after a respawn at night.
 
 use super::body::{soft, Body, Fail, Res};
-use super::care::{shelter_wanted, DAWN};
+use super::care::{shelter_wanted, DAWN, DUSK_MARGIN, NIGHT_ARMOR};
 use super::ctx::{Run, SCAFFOLD};
 use super::ground::{carries, falls, liquid, passable};
 use super::runner::Outcome;
@@ -398,6 +398,15 @@ impl<B: Body> Run<B> {
         overhead_ok && super::safety::no_lava_near(&view, to)
     }
 
+    /// Once per night: why the night's shelter step was not taken (a diagnostic line).
+    fn note_night_skip(&mut self, why: &str, time: Option<i64>) {
+        let night = time.map_or(-1, |t| t.div_euclid(24000));
+        if self.night_noted != Some(night) {
+            self.night_noted = Some(night);
+            self.say(format!("night: no shelter step ({why}), time {time:?}"));
+        }
+    }
+
     /// Dusk or night with little armor: shelter and wait for dawn. Called between rounds and
     /// after a respawn. `Ok` also when it cannot (no blocks): the normal loop goes on then.
     pub(super) fn mind_night(&mut self) -> Res<()> {
@@ -405,8 +414,19 @@ impl<B: Body> Run<B> {
         if matches!(self.body.dimension(), Some(Dim::Nether | Dim::End)) {
             return Ok(());
         }
-        let Some(time) = self.body.day_time() else { return Ok(()) };
-        if !shelter_wanted(time, self.body.armor_points()) || self.underground() {
+        let Some(time) = self.body.day_time() else {
+            self.note_night_skip("no clock", None);
+            return Ok(());
+        };
+        let armor = self.body.armor_points();
+        if !shelter_wanted(time, armor) {
+            if (12000 - DUSK_MARGIN..DAWN).contains(&time.rem_euclid(24000)) {
+                self.note_night_skip(&format!("armor {armor} from {NIGHT_ARMOR}, or not wanted"), Some(time));
+            }
+            return Ok(());
+        }
+        if self.underground() {
+            self.note_night_skip("underground: solid cover within reach", Some(time));
             return Ok(());
         }
         let night = time.div_euclid(24000);

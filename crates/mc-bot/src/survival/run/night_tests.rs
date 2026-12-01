@@ -20,6 +20,24 @@ fn run(terrain: fn(BlockPos) -> &'static str, time: i64, blocks: u32) -> Run<Moc
     Run::new(m, State::default())
 }
 
+/// Flat ground in a forest: leaves overhead, not a cave.
+fn leafy(p: BlockPos) -> &'static str {
+    if p.y == 66 {
+        "oak_leaves"
+    } else {
+        flat(p)
+    }
+}
+
+#[test]
+fn at_night_under_forest_leaves_the_bot_takes_its_shelter_step() {
+    // round 2 of the live run: no "dusk" line all night while the bot hunted in the open
+    let mut r = run(leafy, 13_000, 10);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(format!("{:?}", lines.borrow()).contains("sheltering"), "{:?}", lines.borrow());
+}
+
 #[test]
 fn a_weak_bot_digs_into_a_hill_before_dusk_and_waits_for_dawn() {
     let mut r = run(hill, 11_700, 5);
