@@ -5,7 +5,7 @@ use super::cage::CageJob;
 use super::crystals::{shoot_open, Spike};
 use super::dragon::{self, Phase};
 use super::{breath, endermen, void, Crystal, EndAct, Obs};
-use crate::world::Vec3;
+use crate::world::{BlockPos, Vec3};
 
 /// Why the fight stops when no arrow can be shot at the crystals (see [`no_ammo`]).
 pub const NO_ARROWS: &str = "the End crystals fall only to arrows, and no bow with arrows is carried: the dragon run needs a bow and arrows before the fight";
@@ -33,11 +33,13 @@ pub struct Fight {
     crossings: u32,
     /// The last approach act logged (each change is logged once, so a stall shows its act).
     logged: String,
+    /// The pillar being built beside a wall: the cell its blocks are placed in.
+    pillar: Option<BlockPos>,
 }
 
 impl Fight {
     pub fn new(exit: Exit) -> Fight {
-        Fight { exit, cage: None, spot: None, goal: None, crossings: 0, logged: String::new() }
+        Fight { exit, cage: None, spot: None, goal: None, crossings: 0, logged: String::new(), pillar: None }
     }
 
     /// Walk or bridge to the island around `goal` before anything else.
@@ -86,11 +88,19 @@ impl Fight {
         if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
             return a;
         }
-        // 0b. getting to the island across the gap (the guard blocks would fight the bridge)
+        // 0b. a pillar in progress: the jump's apex must place its block, so the pillar's act is kept
+        // up in the air (the approach idles there, which never placed one live)
+        if !o.on_ground {
+            if let Some(cell) = self.pillar {
+                return EndAct::Rise { place: cell };
+            }
+        }
+        // 0c. getting to the island across the gap (the guard blocks would fight the bridge)
         if let Some(g) = self.goal {
             match super::route::approach(o, g, self.crossings) {
                 Ok(Some(a)) => {
                     self.crossings += u32::from(matches!(a, EndAct::Cross { .. }));
+                    self.pillar = if let EndAct::Rise { place } = a { Some(place) } else { None };
                     let s = format!("{a:?}");
                     if s != self.logged {
                         eprintln!("end: approach {a:?} at {:?} on_ground {} blocks {}", o.feet, o.on_ground, o.blocks);
@@ -98,11 +108,15 @@ impl Fight {
                     }
                     return a;
                 }
-                Ok(None) if o.on_ground => self.goal = None,
+                Ok(None) if o.on_ground => {
+                    self.goal = None;
+                    self.pillar = None;
+                }
                 Ok(None) => {}
                 Err(why) => {
                     eprintln!("end: no way to the island from {:?}: {why}; the fight carries on here", o.feet);
                     self.goal = None;
+                    self.pillar = None;
                 }
             }
         }
