@@ -17,7 +17,11 @@ fn run(terrain: fn(BlockPos) -> &'static str, time: i64, blocks: u32) -> Run<Moc
     let mut m = Mock::new(terrain);
     m.time = Some(time);
     m.inv.add("cobblestone", blocks, None);
-    Run::new(m, State::default())
+    let mut r = Run::new(m, State::default());
+    // the hut is a live-checked fallback: these tests run with it on (play has it off, see the
+    // test below)
+    r.hut_ok = true;
+    r
 }
 
 /// Flat ground in a forest: leaves overhead, not a cave.
@@ -738,4 +742,24 @@ fn a_night_with_no_work_is_not_spent_idle_to_dawn() {
     assert!(lines.borrow().iter().any(|l| l.contains("leaving early")), "{:?}", lines.borrow());
     let waited = r.body.time.unwrap() - 13_000;
     assert!(waited <= (IDLE_ROUNDS_LEAVE as i64 + 2) * 2000 / 50, "waited {waited} ticks, not a whole night");
+}
+
+/// Air above, water under: no staircase and no hillside can be dug here.
+fn water_floor(p: BlockPos) -> &'static str {
+    if p.y >= 64 {
+        "air"
+    } else {
+        "water"
+    }
+}
+
+#[test]
+fn a_refused_staircase_builds_no_hut() {
+    // live (stair-on-grass trial 1, wider site): the stair was refused and a hut was built on the
+    // spot instead, open on two sides; a hut is not built after a refused stair (its live
+    // checks failed 0 of 5), the night fails and is tried again later
+    let mut r = run(water_floor, 12_100, 12);
+    r.hut_ok = false;
+    assert!(r.dig_in_with(true).is_err(), "no shelter here");
+    assert_eq!(r.body.count("cobblestone"), 12, "no hut block placed");
 }

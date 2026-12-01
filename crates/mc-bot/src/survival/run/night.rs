@@ -178,15 +178,29 @@ impl<B: Body> Run<B> {
             }
         }
         if stairs {
+            // no hut after a refused staircase: the hut's live checks failed (0 of 5), so the night
+            // is tried again later, from another spot (see `shelter_retry_due`)
             match self.dig_stairs() {
                 Ok(shelter) => return Ok(shelter),
+                Err(Fail::Soft(why)) if !self.hut_ok => {
+                    self.say(format!("no staircase down here ({why}): no hut is built"));
+                    return soft(format!("no staircase here: {why}"));
+                }
                 Err(Fail::Soft(why)) => self.say(format!("no staircase down here ({why}): a hut instead")),
                 Err(e) => return Err(e),
             }
         }
         // a hut needs its blocks in the bag: a few more soft ones are dug from the ground first
         if self.block_count() < HUT_BLOCKS {
-            let got = self.gather_soft(HUT_BLOCKS)?;
+            let got = match self.gather_soft(HUT_BLOCKS) {
+                Ok(got) => got,
+                Err(e) => {
+                    if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                        self.say(format!("DIAG soft blocks for a hut stopped at {:?}: {e}", self.body.feet()));
+                    }
+                    return Err(e);
+                }
+            };
             self.say(format!("dug {got} soft blocks for a hut"));
         }
         match self.build_hut() {
@@ -575,6 +589,9 @@ impl<B: Body> Run<B> {
                 }
             },
         };
+        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+            self.say(format!("DIAG shelter door {:?} stairs {} dir {:?} at {:?}", shelter.door, shelter.stairs.is_some(), shelter.dir, self.body.feet()));
+        }
         if self.body.count("torch") > 0 {
             if let Ok(p) = self.body.place_nearby("torch") {
                 self.state.placed.insert((p.x, p.y, p.z));
@@ -615,6 +632,9 @@ impl<B: Body> Run<B> {
             self.body.rest(2000)?;
             self.sealed_idle_secs += crate::tick::game_secs(t1.elapsed());
             rests += 1;
+        }
+        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+            self.say(format!("DIAG night loop over: rests {rests} turns {turns} time {:?} at {:?}", self.body.day_time(), self.body.feet()));
         }
         // a staircase's door is opened before the climb (the way up goes through it)
         let stairs = shelter.stairs.is_some();

@@ -32,6 +32,9 @@ SCENARIOS = {
     "stair-under-trees": (False, "grass_block", True),
 }
 FLOOR_Y = 70  # the floor block; the bot stands on it at FLOOR_Y + 1
+# half-size of the built site. The bot walks off it before dusk (it gathers wood): at 9 it reached
+# the natural caves beside the stone site (live stair-on-stone trial 1), which are not the test's
+SITE_R = 12
 OFFSETS_ORTH = [(1, 0), (-1, 0), (0, 1), (0, -1)]
 OFFSETS_DIAG = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
 
@@ -44,9 +47,9 @@ def build_site(r, scenario, x, z):
     floor, trees = SCENARIOS[scenario][1], SCENARIOS[scenario][2]
     r.cmd(f"forceload add {x - 16} {z - 16} {x + 16} {z + 16}")
     r.cmd(f"execute in minecraft:overworld run kill @e[type=!minecraft:player,x={x},y={FLOOR_Y},z={z},distance=..40]")
-    r.cmd(f"fill {x - 9} 60 {z - 9} {x + 9} {FLOOR_Y - 1} {z + 9} stone")
-    r.cmd(f"fill {x - 9} {FLOOR_Y} {z - 9} {x + 9} {FLOOR_Y} {z + 9} {floor}")
-    r.cmd(f"fill {x - 9} {FLOOR_Y + 1} {z - 9} {x + 9} {FLOOR_Y + 30} {z + 9} air")  # natural ground above the floor would catch the bot
+    r.cmd(f"fill {x - SITE_R} 60 {z - SITE_R} {x + SITE_R} {FLOOR_Y - 1} {z + SITE_R} stone")
+    r.cmd(f"fill {x - SITE_R} {FLOOR_Y} {z - SITE_R} {x + SITE_R} {FLOOR_Y} {z + SITE_R} {floor}")
+    r.cmd(f"fill {x - SITE_R} {FLOOR_Y + 1} {z - SITE_R} {x + SITE_R} {FLOOR_Y + 30} {z + SITE_R} air")  # natural ground above the floor would catch the bot
     if trees:
         r.cmd(f"fill {x + 4} {FLOOR_Y + 1} {z + 4} {x + 4} {FLOOR_Y + 5} {z + 4} oak_log")
         r.cmd(f"fill {x - 3} {FLOOR_Y + 3} {z - 3} {x + 3} {FLOOR_Y + 5} {z + 3} oak_leaves[persistent=true]")
@@ -85,9 +88,20 @@ def shell_report(r, cell):
 
 
 def zombies_near(r, cell):
+    """Shtest mobs standing in the bot's 3x3 neighbourhood at its own level or inside the shell
+    (feet cells y..y+2). A mob standing on the roof (feet cell y+3) cannot reach the bot through
+    a closed roof: it is listed as `roof` by the caller, not as a reach. Returns (inside, roof)
+    lists of feet positions. The selector box is the 3x3x3 volume, which also catches roof-level
+    mobs through its top face, so the cells are filtered here."""
     x, y, z = cell
-    reply = r.cmd(f"execute if entity @e[tag=shtest,x={x - 1},y={y},z={z - 1},dx=3,dy=3,dz=3]")
-    return "Test passed" in reply
+    reply = r.cmd(f"execute as @e[tag=shtest,x={x - 1},y={y},z={z - 1},dx=3,dy=3,dz=3] run data get entity @s Pos")
+    inside, roof = [], []
+    for m in re.finditer(r"\[([-\d.]+)d, ([-\d.]+)d, ([-\d.]+)d\]", reply):
+        px, py, pz = (float(v) for v in m.groups())
+        c = cell_of((px, py, pz))
+        if abs(c[0] - x) <= 1 and abs(c[2] - z) <= 1:
+            (inside if c[1] <= y + 2 else roof).append((px, py, pz))
+    return inside, roof
 
 
 def summon_zombies(r, x, z):
@@ -184,7 +198,7 @@ def run_trial(a, r, scenario, trial):
             return rec
         time.sleep(2)
         r.cmd(f"execute in minecraft:overworld run tp {NAME} {x + 0.5} {FLOOR_Y + 1} {z + 0.5}")
-        time.sleep(3)
+        time.sleep(1)
         on = bot_pos(r)
         rec["join_pos"] = list(on) if on else None
         if on is None or abs(on[0] - (x + 0.5)) > 7 or abs(on[2] - (z + 0.5)) > 7:
@@ -205,9 +219,17 @@ def run_trial(a, r, scenario, trial):
         hp0 = bot_health(r)
         summon_zombies(r, x, z)
         reach = False
+        seen, roof_seen = [], []
         for _ in range(20):
             time.sleep(2)
-            reach = reach or zombies_near(r, cell)
+            inside, roof = zombies_near(r, cell)
+            if inside:
+                reach = True
+                seen.append([list(v) for v in inside])
+            if roof:
+                roof_seen.append([list(v) for v in roof])
+        rec["zombies_inside"] = seen[:5]
+        rec["zombies_on_roof_polls"] = len(roof_seen)
         hp1 = bot_health(r)
         rec["health"] = [hp0, hp1]
         rec["zombie_reached"] = reach
