@@ -44,23 +44,31 @@ fn tool_stages(have: &Inventory, range: std::ops::Range<usize>, shield: bool) ->
     stages
 }
 
-/// The wooden pickaxe and sword: the first stage, before any bed (the owner's early order).
+/// The wooden pickaxe only (owner's order: no wooden sword): the first stage of the early order.
 pub fn wooden_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
-    tool_stages(have, 0..1, false)
+    if owns_from(have, "pickaxe", 0) {
+        return Vec::new();
+    }
+    vec![BTreeMap::from([("wooden_pickaxe".to_string(), 1)])]
 }
 
-/// The stone pickaxe and sword, then a furnace stage (lead's order: the stone tier comes right after
-/// the wooden one; the furnace is its own stage so the first stone pickaxe needs no cobblestone
-/// beyond its own), then the shield. Each stage holds the ones before.
+/// Owner's order: the stone pickaxe and the stone sword in one step (the sword is for fights),
+/// then the furnace as its own step. The shield is no longer here: it is the first iron piece.
+/// Each stage holds the ones before.
 pub fn after_bed_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
-    let mut stages = tool_stages(have, 1..2, false);
-    let mut at = stages.last().cloned().unwrap_or_default();
-    if !owns(have, "furnace") {
-        at.insert("furnace".to_string(), 1);
+    let mut stages = Vec::new();
+    let mut at: BTreeMap<String, u32> = BTreeMap::new();
+    if !owns_from(have, "pickaxe", 1) {
+        at.insert("stone_pickaxe".to_string(), 1);
+    }
+    if !owns_from(have, "sword", 1) {
+        at.insert("stone_sword".to_string(), 1);
+    }
+    if !at.is_empty() {
         stages.push(at.clone());
     }
-    if wants_shield(have) {
-        at.insert("shield".to_string(), 1);
+    if !owns(have, "furnace") {
+        at.insert("furnace".to_string(), 1);
         stages.push(at);
     }
     stages
@@ -89,15 +97,17 @@ mod tests {
 
     #[test]
     fn wooden_tools_come_before_the_bed_and_stone_after_it() {
+        // owner's order: the wooden pickaxe alone, then the stone pair in one step, then the furnace
         let wooden = wooden_stages(&Inventory::default());
         assert_eq!(wooden.len(), 1);
-        assert_eq!(keys(&wooden[0]), ["wooden_pickaxe", "wooden_sword"]);
+        assert_eq!(keys(&wooden[0]), ["wooden_pickaxe"]);
         let after = after_bed_stages(&Inventory::default());
-        assert_eq!(after.len(), 2, "the stone stage, then the furnace stage");
-        assert_eq!(keys(&after[0]), ["stone_pickaxe", "stone_sword", "wooden_pickaxe", "wooden_sword"]);
-        assert_eq!(keys(&after[1]), ["furnace", "stone_pickaxe", "stone_sword", "wooden_pickaxe", "wooden_sword"]);
-        // the wooden pair held: only the stone stage is left before the bed
-        let have = Inventory::parse("wooden_pickaxe 1\nwooden_sword 1\n").unwrap();
+        assert_eq!(after.len(), 2, "the stone pair, then the furnace");
+        assert_eq!(keys(&after[0]), ["stone_pickaxe", "stone_sword"]);
+        assert_eq!(keys(&after[1]), ["furnace", "stone_pickaxe", "stone_sword"]);
+        // the wooden pickaxe held: nothing left of the wooden stage
+        let have = Inventory::parse("wooden_pickaxe 1
+").unwrap();
         assert!(wooden_stages(&have).is_empty());
         assert_eq!(keys(&after_bed_stages(&have)[0]), ["stone_pickaxe", "stone_sword"]);
         assert_eq!(keys(&after_bed_stages(&have)[1]), ["furnace", "stone_pickaxe", "stone_sword"]);

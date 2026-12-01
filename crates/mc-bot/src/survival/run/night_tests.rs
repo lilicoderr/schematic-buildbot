@@ -763,3 +763,26 @@ fn a_refused_staircase_builds_no_hut() {
     assert!(r.dig_in_with(true).is_err(), "no shelter here");
     assert_eq!(r.body.count("cobblestone"), 12, "no hut block placed");
 }
+
+/// Live R24 (2x): a stair shelter's tunnel was marked done when it was set, so the night's work
+/// never ran in a stair: the bot sat sealed for the whole night with an empty bag (no line). A
+/// stair shelter works inside like any tunnel: coal and stone are dug from its bottom.
+#[test]
+fn a_stair_shelter_works_inside_at_night() {
+    use super::night_mine::Tunnel;
+    // the stair's own cells (feet and head, here and one step east) are open air, as dug
+    let hill = |p: BlockPos| if p.y >= 64 || (p.z == 0 && (p.x == 0 || p.x == 1) && (p.y == 60 || p.y == 61)) { "air" } else { "stone" };
+    let mut m = Mock::new(hill);
+    m.time = Some(13_000);
+    m.inv.add("wooden_pickaxe", 1, None);
+    let mut r = Run::new(m, State::default());
+    r.body.feet = (0, 60, 0);
+    r.wanted.insert("coal".into(), 4);
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    let mut t = Tunnel::start(r.body.feet(), Some((1, 0)));
+    t.set_trail(vec![(0, 60, 0)]);
+    let worked = r.night_round(&mut t).unwrap();
+    assert!(worked, "the stair shelter digs on from its bottom: feet {:?}, lines {:?}", r.body.feet(), lines.borrow());
+}

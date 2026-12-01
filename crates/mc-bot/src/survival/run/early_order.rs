@@ -28,7 +28,7 @@ pub const WOOL_FOR_BED: u32 = 3;
 pub const COOKED_MEAT_STACK: u32 = 12;
 /// Logs chopped before any tool is crafted: the owner's first step (fewer when no more trees are
 /// reachable in time, the order goes on with the logs there are).
-pub const LOGS_FIRST: u32 = 8;
+pub const LOGS_FIRST: u32 = 5;
 /// Time one step may take before the order falls through (sheep may be far off).
 pub const STEP_LIMIT: Duration = Duration::from_secs(900);
 /// The whole food step (lead's order: at most 2 minutes, animals in sight only, cook what was got).
@@ -233,7 +233,7 @@ fn bed_inner<B: Body>(run: &mut Run<B>) -> Res<()> {
 /// Run the early steps. `Ok` when the goal's own stages should follow (also when a step could
 /// not be done, or the order does not apply); `Err` only when the run must stop (connection
 /// lost, the whole time limit).
-pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit: Duration) -> Result<(), Outcome> {
+pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, _stack: u32, limit: Duration) -> Result<(), Outcome> {
     if !applies(goal) {
         return Ok(());
     }
@@ -248,52 +248,8 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit:
     if BED_SLEEP {
         bed_step(run, limit)?;
     }
-    // the meat phase (any food animal) shares one bound: the steps of all kinds together
-    let phase = Instant::now() + MEAT_PHASE.min(limit);
-    let mut steps: Vec<(&'static str, BTreeMap<String, u32>, Option<Duration>)> =
-        meat_steps(&run.body.carried(), stack).into_iter().map(|(n, w)| (n, w, None)).collect();
-    // one cooked piece first, of whichever kind is in reach (each try is short): cooking is
-    // proven (furnace, fuel) before the stack is hunted
-    if cooked_total(&run.body.carried()) == 0 {
-        let first: Vec<_> = MEATS
-            .iter()
-            .map(|k| ("first cooked meat", BTreeMap::from([(k.to_string(), 1)]), Some(FIRST_TRY)))
-            .collect();
-        steps.splice(0..0, first);
-    }
-    run.hunt_in_sight = true;
-    for (name, wanted, own) in steps {
-        if run.state.meat_done || Instant::now() >= phase {
-            break;
-        }
-        // a first try is skipped once a piece is cooked
-        if own.is_some() && cooked_total(&run.body.carried()) > 0 {
-            continue;
-        }
-        run.say(format!("early order: {name} {wanted:?}"));
-        let outer = run.deadline;
-        let mine = own.map_or(phase, |t| (Instant::now() + t).min(phase));
-        run.deadline = Some(outer.map_or(mine, |d| d.min(mine)));
-        let outcome = run.run(&wanted);
-        run.deadline = outer;
-        let outer_passed = outer.is_some_and(|d| Instant::now() >= d);
-        match outcome {
-            Outcome::Done => {}
-            // the step's own time bound ended it: fall through; anything else stops the run
-            Outcome::Interrupted(why) if Instant::now() >= mine && !outer_passed => {
-                run.say(format!("early order: {name} took too long ({why}): continuing with the old order"));
-            }
-            Outcome::Interrupted(why) => return Err(Outcome::Interrupted(why)),
-            other => {
-                run.say(format!("early order: {name} not reachable ({other:?}): continuing with the old order"));
-            }
-        }
-    }
-    run.hunt_in_sight = false;
-    // the stack is reached once: remembered, so eating later does not start it again
-    if cooked_total(&run.body.carried()) >= stack {
-        run.state.meat_done = true;
-    }
+    // owner's order: no meat phase. Food comes from what is near when hungry (see `top_up_after_iron`)
+    run.say("early order: no meat phase (owner's order); the iron pieces follow");
     Ok(())
 }
 

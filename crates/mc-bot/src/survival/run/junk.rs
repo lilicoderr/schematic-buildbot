@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 /// Building blocks kept for bridging and pillaring.
 pub const RESERVE: u32 = 64;
-const WASTE: [&str; 6] = ["rotten_flesh", "spider_eye", "poisonous_potato", "gravel", "flint", "pufferfish"];
+const WASTE: [&str; 5] = ["spider_eye", "poisonous_potato", "gravel", "flint", "pufferfish"];
 
 /// What to throw away when there is no chest: building blocks beyond the reserve (all kinds
 /// together) and waste, never what the plan needs.
@@ -90,7 +90,8 @@ mod tests {
         let get = |n: &str| j.iter().find(|x| x.0 == n).map(|x| x.1);
         assert_eq!(get("cobblestone"), Some(136));
         assert_eq!(get("dirt"), Some(30));
-        assert_eq!(get("rotten_flesh"), Some(5));
+        // owner's rule: rotten flesh is food, kept
+        assert_eq!(get("rotten_flesh"), None);
         assert_eq!(get("iron_ingot"), None);
         let needed = BTreeSet::from(["cobblestone".to_string(), "gravel".to_string()]);
         let j = junk(&have, &needed);

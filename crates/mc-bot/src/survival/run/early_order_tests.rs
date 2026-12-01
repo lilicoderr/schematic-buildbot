@@ -67,21 +67,17 @@ fn the_meat_stack_is_split_over_the_four_kinds_sheep_first() {
 }
 
 #[test]
-fn the_first_cooked_piece_is_asked_for_before_the_stack() {
-    // round 5 of the live run: the stack of 16 raw mutton took the whole phase and nothing was
-    // cooked; one cooked piece first proves the furnace before the stack is hunted
+fn owners_order_has_no_meat_phase() {
+    // owner's order: no meat phase; hunger is met later, from what is near
     let _bound = watchdog(120);
     let mut m = Mock::new(world);
     m.animals = (0..3).map(|i| sheep(i + 1, (i * 2, 64, 5), 15)).collect();
     let mut run = Run::new(m, State::default());
     run.deadline = Some(Instant::now() + Duration::from_secs(100));
     let lines = logged(&mut run);
-    let _ = run_early_with(&mut run, &Goal::IronGear, 64, Duration::from_secs(60));
-    let first = lines.borrow().iter().position(|l| l.contains("first cooked meat"));
-    let stack = lines.borrow().iter().position(|l| l.contains("early order: cooked meat"));
-    assert!(first.is_some() && (stack.is_none() || first < stack), "{:?}", lines.borrow());
+    assert!(run_early_with(&mut run, &Goal::IronGear, 64, Duration::from_secs(60)).is_ok());
+    assert!(!lines.borrow().iter().any(|l| l.contains("cooked meat") || l.contains("food")), "{:?}", lines.borrow());
 }
-
 #[test]
 fn a_held_stack_of_other_cooked_meat_skips_the_steps() {
     let have = Inventory::parse("cooked_porkchop 40").unwrap();
@@ -188,16 +184,14 @@ fn black_wool_in_the_bag_makes_a_black_bed() {
 }
 
 #[test]
-fn the_early_order_is_eight_logs_then_the_wooden_pair_then_the_stone_pair_with_a_furnace() {
-    use super::early_order::{LOGS_FIRST, MEAT_PHASE, TOP_UP_LIMIT};
-    assert_eq!(LOGS_FIRST, 8, "about 8 logs, a named constant");
-    assert_eq!(MEAT_PHASE, Duration::from_secs(120), "the food step is at most 2 minutes");
+fn the_early_order_is_five_logs_then_the_wooden_pickaxe_then_the_stone_pair_then_the_furnace() {
+    use super::early_order::{LOGS_FIRST, TOP_UP_LIMIT};
+    assert_eq!(LOGS_FIRST, 5, "five logs, a named constant");
     assert_eq!(TOP_UP_LIMIT, Duration::from_secs(120), "the later food hunt is bounded too");
     let stone = crate::survival::plan::early::after_bed_stages(&Inventory::default());
-    assert!(stone[0].contains_key("stone_pickaxe") && !stone[0].contains_key("furnace"), "the stone tools come first");
+    assert!(stone[0].contains_key("stone_pickaxe") && stone[0].contains_key("stone_sword"), "{:?}", stone[0]);
     assert!(stone[1].contains_key("furnace"), "then the furnace: {:?}", stone[1]);
 }
-
 #[test]
 fn the_iron_stage_never_waits_for_beef_once_the_order_runs() {
     use super::early_order::iron_gate_reserve;
@@ -343,17 +337,11 @@ fn the_order_never_runs_in_the_nether_or_the_end() {
 
 #[test]
 fn a_reached_meat_stack_is_remembered_and_not_farmed_again() {
-    let mut m = Mock::new(world);
-    m.inv.add("cooked_beef", 70, None);
-    let mut run = Run::new(m, State::default());
-    assert!(run_early_with(&mut run, &Goal::IronGear, 64, Duration::from_secs(5)).is_ok());
-    assert!(run.state.meat_done, "the stack was there: remembered");
+    // the flag is kept in the state file (the later food hunt sets it when a stack is reached)
     let text = State { meat_done: true, ..State::default() }.to_text();
     assert_eq!(State::parse(&text).map(|s| s.meat_done), Some(true));
     assert_eq!(State::parse(&State::default().to_text()).map(|s| s.meat_done), Some(false));
-    let _ = Outcome::Done;
 }
-
 #[test]
 fn the_iron_gate_drops_the_meat_top_up_once_a_piece_is_carried_or_hunger_is_safe() {
     use super::early_order::iron_gate_reserve;
@@ -382,26 +370,21 @@ fn the_gated_iron_stage_asks_for_no_beef_and_the_ungated_one_does() {
     assert!(!gated[0].contains_key("cooked_beef"), "{:?}", gated[0]);
     let open = Goal::IronGear.stages_with(&have, Some(RESERVE), false);
     assert_eq!(open[0].get("cooked_beef"), Some(&11), "{:?}", open[0]);
-    assert!(gated[0].contains_key("iron_pickaxe") && gated[1].contains_key("shield"), "lead order: pickaxe, then shield");
+    assert!(gated[0].contains_key("shield") && gated[1].contains_key("iron_pickaxe"), "owner order: shield, then pickaxe");
     assert!(gated.iter().all(|st| !st.contains_key("cooked_beef")), "no stage asks for beef once the gate is open");
 }
 
-/// Lead's order: the food step takes only the animals in sight. With none in sight it ends at once
-/// (no walk to find game) and the order goes on.
 #[test]
-fn the_food_step_takes_only_animals_in_sight_and_does_not_walk_to_find_them() {
+fn the_order_does_not_walk_to_find_food() {
+    // owner's order: no food step in the early order; with no animal anywhere, nothing is searched
     let _bound = watchdog(120);
     let mut m = Mock::new(world);
     m.animals.clear();
     let mut run = Run::new(m, State::default());
     let lines = logged(&mut run);
-    let start = Instant::now();
     assert!(run_early_with(&mut run, &Goal::IronGear, 12, Duration::from_secs(60)).is_ok());
-    assert!(start.elapsed() < Duration::from_secs(60), "no long search: {:?}", lines.borrow());
-    assert!(lines.borrow().iter().any(|l| l.contains("no animal in sight")), "{:?}", lines.borrow());
-    assert!(!run.hunt_in_sight, "the flag is put back after the step");
+    assert!(!lines.borrow().iter().any(|l| l.contains("animal") || l.contains("hunt")), "{:?}", lines.borrow());
 }
-
 /// Lead's order: the later food hunt runs only when hunger is low or no cooked meat is carried.
 #[test]
 fn the_later_food_hunt_waits_for_hunger_or_an_empty_bag() {

@@ -36,7 +36,8 @@ fn junk_is_thrown_away_before_any_chest_is_built() {
     let mut r = run(mock);
     assert!(r.make_room(&BTreeSet::new()).is_ok());
     assert_eq!(r.body.count("cobblestone"), 64);
-    assert_eq!((r.body.count("dirt"), r.body.count("rotten_flesh")), (0, 0));
+    // owner's rule: rotten flesh is food and is kept
+    assert_eq!((r.body.count("dirt"), r.body.count("rotten_flesh")), (0, 4));
     assert!(r.state.chests.is_empty());
 }
 

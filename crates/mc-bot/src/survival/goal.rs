@@ -127,7 +127,7 @@ pub const IRON_SET: [&str; 7] = ["iron_pickaxe", "iron_sword", "iron_helmet", "i
 
 /// The iron goal's pieces in the lead's order (pickaxe, shield, chestplate, leggings, helmet, boots,
 /// sword). Each stage holds the ones before, so a piece is made as soon as its ingots are carried.
-pub const IRON_ORDER: [&str; 7] = ["iron_pickaxe", "shield", "iron_chestplate", "iron_leggings", "iron_helmet", "iron_boots", "iron_sword"];
+pub const IRON_ORDER: [&str; 7] = ["shield", "iron_pickaxe", "iron_chestplate", "iron_leggings", "iron_helmet", "iron_boots", "iron_sword"];
 
 fn iron_stages() -> Vec<BTreeMap<String, u32>> {
     let mut at = BTreeMap::new();
@@ -262,16 +262,6 @@ fn run_stages<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) 
             other => return other,
         }
     }
-    // the wooden sword is part of the first stage: when it did not come out of it, it is made again
-    // before the bed step (a sword is never left for later)
-    if early && !crate::survival::run::early_order::sword_held(&run.body.carried()) {
-        run.say("early order: no wooden sword after the wooden stage: making it again");
-        let sword = BTreeMap::from([("wooden_sword".to_string(), 1)]);
-        match run.run(&sword) {
-            Outcome::Interrupted(why) => return Outcome::Interrupted(why),
-            other => run.say(format!("early order: wooden sword: {other:?}")),
-        }
-    }
     let stages = if early {
         // the early order (wool, bed, cooked meat) before the goal's own stages; see `early_order`
         run.hunt_hostile = false;
@@ -340,7 +330,8 @@ mod tests {
     fn iron_pieces_come_in_the_lead_order_one_stage_each() {
         let stages = Goal::IronGear.stages(&Inventory::default(), None);
         assert_eq!(stages.len(), 7);
-        assert_eq!(stages[0].keys().collect::<Vec<_>>(), vec!["iron_pickaxe"]);
+        // owner's order: the shield on the first ingot, then the pickaxe and the armour
+        assert_eq!(stages[0].keys().collect::<Vec<_>>(), vec!["shield"]);
         assert!(stages[1].contains_key("iron_pickaxe") && stages[1].contains_key("shield") && stages[1].len() == 2);
         assert!(stages[2].contains_key("iron_chestplate") && !stages[2].contains_key("iron_boots"));
         assert!(stages[6].contains_key("iron_sword") && stages[6].len() == 7);
@@ -565,5 +556,36 @@ mod tests {
         }
         // speedrun keeps its own minimal kit
         assert!(!Goal::Speedrun.wanted().contains_key("bow"));
+    }
+}
+
+/// Owner's order through the CLI goal path (`--goal iron`): 5 logs, the wooden pickaxe only, the
+/// stone pickaxe and the stone sword in one step, the furnace, the shield as soon as an ingot
+/// exists, then the pickaxe, chestplate, leggings, helmet, boots and the sword.
+#[cfg(test)]
+mod owner_order_tests {
+    use super::*;
+    use crate::survival::plan::early;
+    use crate::survival::run::early_order::LOGS_FIRST;
+
+    fn keys(s: &BTreeMap<String, u32>) -> Vec<&str> {
+        s.keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn the_owners_order_through_the_iron_goal() {
+        let goal = Goal::parse("iron").expect("the CLI goal");
+        assert_eq!(LOGS_FIRST, 5, "five logs, a named constant");
+        let wooden = early::wooden_stages(&Inventory::default());
+        assert_eq!(wooden.len(), 1);
+        assert_eq!(keys(&wooden[0]), ["wooden_pickaxe"], "no wooden sword");
+        let stone = early::after_bed_stages(&Inventory::default());
+        assert!(stone[0].contains_key("stone_pickaxe") && stone[0].contains_key("stone_sword"), "{:?}", stone[0]);
+        assert!(!stone[0].keys().any(|k| k.starts_with("wooden")), "{:?}", stone[0]);
+        assert!(stone[1].contains_key("furnace"), "the furnace after the stone pair");
+        assert_eq!(IRON_ORDER, ["shield", "iron_pickaxe", "iron_chestplate", "iron_leggings", "iron_helmet", "iron_boots", "iron_sword"]);
+        let stages = goal.stages(&Inventory::default(), None);
+        assert_eq!(stages.len(), 7);
+        assert_eq!(keys(&stages[0]), ["shield"], "the shield on the first ingot");
     }
 }

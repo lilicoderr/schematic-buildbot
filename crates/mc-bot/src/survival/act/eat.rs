@@ -8,7 +8,9 @@ use mc_proto::buf::PacketBuf;
 use std::time::Duration;
 
 /// Food that harms: never eaten.
-const HARMFUL: [&str; 6] = ["rotten_flesh", "spider_eye", "poisonous_potato", "pufferfish", "chicken", "chorus_fruit"];
+const HARMFUL: [&str; 5] = ["spider_eye", "poisonous_potato", "pufferfish", "chicken", "chorus_fruit"];
+/// Owner's rule: rotten flesh is food when no better food is carried (the hunger effect is accepted).
+const LAST_RESORT: &str = "rotten_flesh";
 const FULL: i32 = 20;
 
 /// use_item: hand, block action sequence, yaw, pitch.
@@ -23,10 +25,13 @@ pub fn use_item_packet(sequence: i32, yaw: f32, pitch: f32) -> PacketBuf {
 
 /// The food to eat for `missing` hunger points: the biggest that fits, else the smallest.
 pub fn choose_food<'a>(carried: &[&'a str], missing: i32) -> Option<&'a str> {
-    let safe = carried.iter().copied().filter(|n| !HARMFUL.contains(n));
+    let safe = carried.iter().copied().filter(|n| !HARMFUL.contains(n) && *n != LAST_RESORT);
     let valued: Vec<(&str, i32)> = safe.filter_map(|n| nutrition(n).map(|v| (n, i32::from(v)))).collect();
     let fitting = valued.iter().filter(|f| f.1 <= missing).max_by_key(|f| f.1);
-    fitting.or_else(|| valued.iter().min_by_key(|f| f.1)).map(|f| f.0)
+    if let Some(food) = fitting.or_else(|| valued.iter().min_by_key(|f| f.1)).map(|f| f.0) {
+        return Some(food);
+    }
+    carried.iter().copied().find(|n| *n == LAST_RESORT)
 }
 
 /// In a fight: a golden apple (regeneration, absorption) when badly hurt, else the usual choice.
@@ -113,7 +118,10 @@ mod tests {
         assert_eq!(choose_food(&bag, 10), Some("cooked_beef"));
         assert_eq!(choose_food(&bag, 5), Some("apple"));
         assert_eq!(choose_food(&bag, 1), Some("apple"));
-        assert_eq!(choose_food(&["rotten_flesh", "stick"], 10), None);
+        // owner's rule: rotten flesh is eaten when nothing better is carried
+        assert_eq!(choose_food(&["rotten_flesh", "stick"], 10), Some("rotten_flesh"));
+        assert_eq!(choose_food(&["rotten_flesh", "spider_eye"], 10), Some("rotten_flesh"));
+        assert_eq!(choose_food(&["stick"], 10), None);
     }
 
     #[test]
@@ -121,7 +129,7 @@ mod tests {
         let bag = ["cooked_beef", "golden_apple"];
         assert_eq!(choose_combat_food(&bag, 10, 6.0), Some("golden_apple"));
         assert_eq!(choose_combat_food(&bag, 10, 15.0), Some("cooked_beef"));
-        assert_eq!(choose_combat_food(&["rotten_flesh"], 10, 4.0), None);
+        assert_eq!(choose_combat_food(&["rotten_flesh"], 10, 4.0), Some("rotten_flesh"));
     }
 
     #[test]
