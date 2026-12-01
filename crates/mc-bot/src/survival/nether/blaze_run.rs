@@ -34,8 +34,9 @@ const HIDE_COOLDOWN: u32 = 400;
 const SHIELD_HOLD: u32 = 8;
 /// Ticks without a new walk out of the cover.
 const ADVANCE_COOLDOWN: u32 = 60;
-/// A walk-up goes no farther than this from the stand.
-const ADVANCE_FROM_COVER: i32 = 8;
+/// A walk-up goes no farther than this from the stand: the door model never walks out past a
+/// few blocks (live: walks out into a crowd killed the bot).
+const ADVANCE_FROM_COVER: i32 = 3;
 
 struct Seen<'a, B: Body>(&'a B);
 

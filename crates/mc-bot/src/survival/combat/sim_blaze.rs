@@ -150,6 +150,164 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
     Report { rods, kills, health, recoveries, died: health <= 0.0, ticks: tick }
 }
 
+/// The fortress spawner of a pile-up (its block centre; the bot stands at the origin).
+const SPAWNER: (f64, f64) = (14.5, 0.5);
+/// Arrows the kit carries (the harness gives 64).
+const ARROWS: i32 = 64;
+/// 1.21.1 BaseSpawner: one attempt every 200 ticks (the fast end here); it spawns while fewer
+/// than 6 blazes stand in its 9x9 box (the block inflated by 4). Blazes outside it do not count.
+const SPAWN_EVERY: i32 = 200;
+const SPAWN_CAP: usize = 6;
+const BOX: f64 = 4.5;
+/// Quiet for this long (a hit, a kill or a bot health loss resets it): the blazes count as idle.
+const IDLE_TICKS: u32 = 240;
+/// A walk out of the cover lasts this long.
+const ADVANCE_TICKS: u32 = 60;
+/// A retreat behind a sealed door lasts this long (the sealed cover hides the bot from every blaze).
+const HIDE_TICKS: u32 = 60;
+/// Ticks after a retreat before the next one (the live driver's cooldown).
+const HIDE_COOLDOWN: u32 = 400;
+
+fn in_spawner_box(x: f64, z: f64) -> bool {
+    (x - SPAWNER.0).abs() <= BOX && (z - SPAWNER.1).abs() <= BOX
+}
+
+/// Through the cover's one-block door only a narrow cone of the box sees the bot.
+fn cone(b: &Blaze) -> bool {
+    b.x > 1.0 && b.z.abs() <= 0.12 * b.x
+}
+
+/// The mouth of the door (just outside the sword's reach from the stand, where a queue hangs),
+/// the speed a blaze hunts the bot at per tick, and the gap a blaze keeps from the one ahead of
+/// it in the queue.
+const DOOR: (f64, f64) = (2.8, 0.0);
+const DRIFT: f64 = 0.1;
+const QUEUE_GAP: f64 = 0.9;
+
+fn door_gap(b: &Blaze) -> f64 {
+    (b.x - DOOR.0).hypot(b.z - DOOR.1)
+}
+
+/// A fortress spawner pile-up: blazes spawn into the spawner's box and hang there (10 to 19
+/// blocks out) and volley at the bot in cover. `food` is the number of meals carried (each heals
+/// 6 points in 32 ticks). Returns the rods, kills, health left and whether the bot died.
+pub fn pile_up(limit: u32, food: i32) -> Report {
+    let mut blazes: Vec<(Blaze, usize)> = Vec::new();
+    let mut spawned = 0usize;
+    let (mut health, mut rods, mut kills, mut tick) = (20.0f32, 0u32, 0u32, 0u32);
+    let (mut shield, mut swing, mut draw, mut eating, mut food, mut arrows) = (0, 100, 0, 0, food, ARROWS);
+    let (mut recoveries, mut recovering, mut last_event) = (0u32, false, 0u32);
+    let (mut out_until, mut advance_after, mut sealed_until, mut hide_after) = (0u32, 0u32, 0u32, 0u32);
+    while tick < limit && rods < RODS_WANTED {
+        tick += 1;
+        if tick as i32 % SPAWN_EVERY == 0 && blazes.iter().filter(|(b, _)| in_spawner_box(b.x, b.z)).count() < SPAWN_CAP {
+            let (dx, dz) = (((spawned * 5) % 9) as f64 - 4.0, ((spawned * 7) % 9) as f64 - 4.0);
+            let t = (spawned as i32 * 33) % CYCLE;
+            blazes.push((Blaze { x: SPAWNER.0 + dx, z: SPAWNER.1 + dz, hp: 20.0, t }, spawned));
+            spawned += 1;
+        }
+        // a walk out of the cover: every blaze has a line on the bot; a sealed door: none does
+        let outside = tick < out_until;
+        let sealed = tick < sealed_until;
+        let seen = |b: &Blaze| !sealed && (cone(b) || outside);
+        let views: Vec<BlazeView> = blazes
+            .iter()
+            .map(|(b, _)| BlazeView { distance: b.x.hypot(b.z), sees_me: seen(b), volley: b.volley() && seen(b), eye_dist: (b.x.hypot(b.z) - 0.4).max(0.0), dy: 0.0, health: b.hp, line: seen(b) })
+            .collect();
+        let incoming = views.iter().any(|v| v.volley);
+        let idle = tick - last_event >= IDLE_TICKS;
+        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, arrows, swing_ready: swing >= CHARGE, incoming, hold_shield: shield > 0 && shield < 8, cooling: tick < advance_after, hide_cooling: tick < hide_after, idle, blazes: views };
+        let act = decide(&c);
+        if act == Act::Recover && !recovering {
+            (recovering, recoveries) = (true, recoveries + 1);
+        }
+        if recovering {
+            // sealed in: nothing reaches the bot until it is back at the resume health
+            recovering = health < RESUME_HEALTH;
+            eating += 1;
+            if eating >= 32 && food > 0 {
+                (eating, food) = (0, food - 1);
+                health = (health + 6.0).min(20.0);
+            }
+            health = (health + 0.0125).min(20.0);
+            for (b, _) in blazes.iter_mut() {
+                b.t = (b.t + 1) % CYCLE;
+            }
+            continue;
+        }
+        shield = if matches!(act, Act::Shield(_)) { shield + 1 } else { 0 };
+        draw = if matches!(act, Act::Shoot(_)) { draw + 1 } else { 0 };
+        eating = if act == Act::Eat { eating + 1 } else { 0 };
+        swing += 1;
+        match act {
+            Act::Strike(i) => {
+                swing = 0;
+                blazes[i].0.hp -= SWORD;
+            }
+            Act::Shoot(i) if draw >= 20 => {
+                (draw, arrows) = (0, arrows - 1);
+                blazes[i].0.hp -= 6.0;
+            }
+            Act::Eat if eating >= 32 && food > 0 => {
+                (eating, food) = (0, food - 1);
+                health = (health + 6.0).min(20.0);
+            }
+            // a walk out of the cover: the blazes see the bot for a while, then it is back
+            Act::Advance(_) => {
+                (out_until, advance_after) = (tick + ADVANCE_TICKS, tick + ADVANCE_TICKS);
+            }
+            // a retreat: the door is sealed and no blaze sees the bot for a while
+            Act::Hide => {
+                (sealed_until, hide_after) = (tick + HIDE_TICKS, tick + HIDE_COOLDOWN);
+            }
+            _ => {}
+        }
+        for (b, _) in blazes.iter_mut() {
+            b.t = (b.t + 1) % CYCLE;
+        }
+        // a blaze without a line on the bot hunts it: it drifts toward the door's mouth and queues
+        // behind the blaze already there, so one at a time is in the opening's line
+        let mut order: Vec<usize> = (0..blazes.len()).collect();
+        order.sort_by(|&a, &b| door_gap(&blazes[a].0).total_cmp(&door_gap(&blazes[b].0)));
+        for i in order {
+            if seen(&blazes[i].0) {
+                continue;
+            }
+            let (x, z) = (blazes[i].0.x, blazes[i].0.z);
+            let d = door_gap(&blazes[i].0);
+            if d < 1e-6 {
+                continue;
+            }
+            let step = d.min(DRIFT);
+            let (nx, nz) = (x + (DOOR.0 - x) / d * step, z + (DOOR.1 - z) / d * step);
+            let blocked = blazes.iter().enumerate().any(|(j, (o, _))| j != i && (o.x - nx).hypot(o.z - nz) < QUEUE_GAP);
+            if !blocked {
+                (blazes[i].0.x, blazes[i].0.z) = (nx, nz);
+            }
+        }
+        let hurt_before = health;
+        for (b, _) in &blazes {
+            if b.lands() && seen(b) && shield < WARMUP {
+                health -= after_armor(5.0) + 1.0;
+            }
+        }
+        let before = blazes.len();
+        blazes.retain(|(b, _)| b.hp > 0.0);
+        for k in 0..before - blazes.len() {
+            rods += u32::from((kills + k as u32).is_multiple_of(2));
+        }
+        kills += (before - blazes.len()) as u32;
+        if health < hurt_before || blazes.len() < before {
+            last_event = tick;
+        }
+        health = (health + 0.0125).min(20.0);
+        if health <= 0.0 {
+            break;
+        }
+    }
+    Report { rods, kills, health, recoveries, died: health <= 0.0, ticks: tick }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,6 +327,16 @@ mod tests {
         println!("{r:?}");
         assert!(r.rods >= RODS_WANTED && !r.died, "{r:?}");
         assert!(r.health > 0.0, "{r:?}");
+    }
+
+    #[test]
+    fn a_pile_up_at_the_spawner_is_fought_to_seven_rods_and_not_waited_out() {
+        // live stage 3a (0 of 3 runs): blazes refill the spawner's box (six at a time) and hang
+        // 10 to 19 blocks out, mostly out of line from the door; the bot must cut them down
+        // through the door and keep the rods coming, not wait or walk out into the crowd
+        let r = pile_up(30000, 4);
+        println!("PILE_UP: {r:?}");
+        assert!(!r.died && r.rods >= RODS_WANTED, "{r:?}");
     }
 
     #[test]

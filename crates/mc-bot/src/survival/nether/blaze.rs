@@ -202,6 +202,13 @@ pub fn decide(c: &Camp) -> Act {
     if near > FLEE_COUNT && !c.hide_cooling {
         return Act::Hide;
     }
+    // a queue volleying from out of the sword's reach (two or more with a line on the bot; the
+    // bow cannot be drawn under the shield): seal the door, so they lose their line and drift in
+    // to the sword's reach. One blaze alone is answered by the shield and the bow as before.
+    let seeing = c.blazes.iter().filter(|b| b.sees_me).count();
+    if c.incoming && reachable.is_none() && seeing >= 2 && !c.hide_cooling {
+        return Act::Hide;
+    }
     // a blaze that hangs low and close is cheaper to cut down than to shoot (a swing is a
     // sure 6, a draw takes a second and a lull between volleys): step up to it (with health to spare, even through a barrage: the walk is
     // committed and the shield comes back at the next swing)
@@ -424,6 +431,20 @@ mod tests {
         c.hide_cooling = false;
         c.blazes.iter_mut().for_each(|b| b.distance = 30.0);
         assert_ne!(decide(&c), Act::Hide, "far ones are not counted");
+    }
+
+    #[test]
+    fn a_queue_volleying_from_out_of_reach_seals_the_door_one_blaze_is_shielded() {
+        let mut c = camp();
+        c.incoming = true;
+        c.blazes = vec![hover(4.0, 1.0), hover(5.0, 1.0)];
+        assert_eq!(decide(&c), Act::Hide, "two with a line and nothing in reach: seal, they drift in");
+        c.hide_cooling = true;
+        assert_ne!(decide(&c), Act::Hide, "no second seal inside the cooldown");
+        c.hide_cooling = false;
+        c.blazes = vec![hover(4.0, 1.0)];
+        c.health = 17.0;
+        assert_eq!(decide(&c), Act::Shield(0), "one blaze is answered by the shield");
     }
 
     #[test]
