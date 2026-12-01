@@ -184,7 +184,7 @@ def run_trial(a, r, scenario, trial):
             return rec
         time.sleep(2)
         r.cmd(f"execute in minecraft:overworld run tp {NAME} {x + 0.5} {FLOOR_Y + 1} {z + 0.5}")
-        time.sleep(3)
+        time.sleep(1)
         on = bot_pos(r)
         rec["join_pos"] = list(on) if on else None
         if on is None or abs(on[0] - (x + 0.5)) > 7 or abs(on[2] - (z + 0.5)) > 7:
