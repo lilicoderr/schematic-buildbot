@@ -20,6 +20,8 @@ const MAX_COLUMNS: usize = 40;
 const MIN_Y: i32 = 5;
 /// Ores the plan may ask for that the staircase takes when they lie next to it.
 const ORES: [&str; 4] = ["coal_ore", "iron_ore", "deepslate_coal_ore", "deepslate_iron_ore"];
+/// The four sides the staircase may turn to (the planned one first, when it is blocked).
+const TURNS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 /// Rounds between two looks at the plan.
 const REPLAN: u32 = 8;
 /// Health under which the bot only seals and rests (see `care`).
@@ -136,6 +138,26 @@ impl<B: Body> Run<B> {
         }
     }
 
+    /// One more column down, on the planned side or, when that side is blocked (gravel, lava, a
+    /// cave), on the first side that is clear. `false` (the direction put back) when none is.
+    fn stair_down_any_side(&mut self, t: &mut Tunnel) -> Res<bool> {
+        if self.stair_down(t)? {
+            return Ok(true);
+        }
+        let planned = t.dir;
+        for side in TURNS {
+            if Some(side) == planned {
+                continue;
+            }
+            t.dir = Some(side);
+            if self.stair_down(t)? {
+                return Ok(true);
+            }
+        }
+        t.dir = planned;
+        Ok(false)
+    }
+
     /// Ores of the plan within reach that can be taken without opening the sealed area.
     fn take_ores(&mut self, t: &mut Tunnel) -> Res<bool> {
         let (x, y, z) = self.body.feet();
@@ -231,7 +253,7 @@ impl<B: Body> Run<B> {
         if t.ores.is_empty() && !t.stone {
             return Ok(false);
         }
-        let worked = match self.take_ores(t).and_then(|ore| if ore { Ok(true) } else { self.stair_down(t) }) {
+        let worked = match self.take_ores(t).and_then(|ore| if ore { Ok(true) } else { self.stair_down_any_side(t) }) {
             Ok(w) => w,
             Err(Fail::Soft(_)) => false,
             Err(e) => return Err(e),

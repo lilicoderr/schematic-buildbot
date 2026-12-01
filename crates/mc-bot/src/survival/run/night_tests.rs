@@ -527,3 +527,38 @@ fn a_stair_step_that_does_not_arrive_backs_up_to_the_surface_and_the_hut_is_buil
     assert_eq!(r.body.feet, (0, 64, 0), "back on the surface: {:?}", lines.borrow());
     assert_eq!(r.body.deaths, 0);
 }
+
+/// The shelter's own two cells (air) and the rock beside them, with water under the east step: the
+/// east way is blocked (a liquid beside the step), the south way is rock.
+fn water_below_the_east_step(p: BlockPos) -> &'static str {
+    let shelter = (p.x == 0 || p.x == 1) && (p.y == 60 || p.y == 61) && p.z == 0;
+    if p.y >= 64 || shelter {
+        "air"
+    } else if (p.x, p.y, p.z) == (1, 58, 0) {
+        "water"
+    } else {
+        "stone"
+    }
+}
+
+/// Live R15: the tunnel's one planned side was blocked, the tunnel was marked done, and the bot
+/// stood sealed resting for most of the night (about 4 minutes with no progress). A blocked side
+/// is not the end of the night's work: another side is taken.
+#[test]
+fn a_blocked_tunnel_side_turns_to_a_clear_one_instead_of_resting_all_night() {
+    use super::night_mine::Tunnel;
+    let mut m = Mock::new(water_below_the_east_step);
+    m.time = Some(13_000);
+    m.inv.add("wooden_pickaxe", 1, None);
+    m.inv.add("cobblestone", 5, None);
+    let mut r = Run::new(m, State::default());
+    r.body.feet = (0, 60, 0);
+    r.wanted.insert("cobblestone".into(), 16);
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    let mut t = Tunnel::start(r.body.feet(), Some((1, 0)));
+    let worked = r.night_round(&mut t).unwrap();
+    assert!(worked, "the tunnel goes on to the south: feet {:?}, lines {:?}", r.body.feet(), lines.borrow());
+    assert_ne!(r.body.feet(), (0, 60, 0), "the bot moved");
+}
