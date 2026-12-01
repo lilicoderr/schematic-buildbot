@@ -85,9 +85,20 @@ def shell_report(r, cell):
 
 
 def zombies_near(r, cell):
+    """Shtest mobs standing in the bot's 3x3 neighbourhood at its own level or inside the shell
+    (feet cells y..y+2). A mob standing on the roof (feet cell y+3) cannot reach the bot through
+    a closed roof: it is listed as `roof` by the caller, not as a reach. Returns (inside, roof)
+    lists of feet positions. The selector box is the 3x3x3 volume, which also catches roof-level
+    mobs through its top face, so the cells are filtered here."""
     x, y, z = cell
-    reply = r.cmd(f"execute if entity @e[tag=shtest,x={x - 1},y={y},z={z - 1},dx=3,dy=3,dz=3]")
-    return "Test passed" in reply
+    reply = r.cmd(f"execute as @e[tag=shtest,x={x - 1},y={y},z={z - 1},dx=3,dy=3,dz=3] run data get entity @s Pos")
+    inside, roof = [], []
+    for m in re.finditer(r"\[([-\d.]+)d, ([-\d.]+)d, ([-\d.]+)d\]", reply):
+        px, py, pz = (float(v) for v in m.groups())
+        c = cell_of((px, py, pz))
+        if abs(c[0] - x) <= 1 and abs(c[2] - z) <= 1:
+            (inside if c[1] <= y + 2 else roof).append((px, py, pz))
+    return inside, roof
 
 
 def summon_zombies(r, x, z):
@@ -205,9 +216,17 @@ def run_trial(a, r, scenario, trial):
         hp0 = bot_health(r)
         summon_zombies(r, x, z)
         reach = False
+        seen, roof_seen = [], []
         for _ in range(20):
             time.sleep(2)
-            reach = reach or zombies_near(r, cell)
+            inside, roof = zombies_near(r, cell)
+            if inside:
+                reach = True
+                seen.append([list(v) for v in inside])
+            if roof:
+                roof_seen.append([list(v) for v in roof])
+        rec["zombies_inside"] = seen[:5]
+        rec["zombies_on_roof_polls"] = len(roof_seen)
         hp1 = bot_health(r)
         rec["health"] = [hp0, hp1]
         rec["zombie_reached"] = reach
