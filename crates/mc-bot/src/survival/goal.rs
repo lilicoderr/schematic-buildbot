@@ -104,6 +104,10 @@ impl Goal {
 /// torches and, when a bow is held, arrows (feathers from chickens, flint, sticks).
 pub const RESERVE: Reserve = Reserve { food: 12, blocks: 64, torches: 16, arrows: 16 };
 
+/// The iron goal's reserve: ten placeable blocks (not 64, which cost the ladder its time), the
+/// same torches and food.
+pub const IRON_RESERVE: Reserve = Reserve { food: 12, blocks: 10, torches: 16, arrows: 16 };
+
 /// What must be worn and carried before cave and diamond depth: an iron kit (pickaxe, sword,
 /// helmet, chestplate and leggings make 13 armor points, at least `readiness::MIN_ARMOR`) and a
 /// shield. Torches, blocks and food come with the reserve.
@@ -180,8 +184,17 @@ impl Goal {
 /// how it ends.
 pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
     run.gates = crate::survival::run::readiness::Gates::ON;
-    let reserve = if matches!(goal, Goal::Speedrun) { crate::survival::speedrun::kit::RESERVE } else { RESERVE };
-    survive_with(run, goal, Some(reserve))
+    survive_with(run, goal, Some(reserve_for(goal)))
+}
+
+/// The reserve a goal keeps: the iron goal keeps [`IRON_RESERVE`] (ten placeable blocks, the
+/// owner's rule), the speedrun its own kit, the rest the full [`RESERVE`].
+pub fn reserve_for(goal: &Goal) -> Reserve {
+    match goal {
+        Goal::Speedrun => crate::survival::speedrun::kit::RESERVE,
+        Goal::IronGear => IRON_RESERVE,
+        _ => RESERVE,
+    }
 }
 
 /// [`survive_until`] with a chosen reserve (`None`: just the goal).
@@ -400,6 +413,13 @@ mod tests {
         let armor: u32 = READY_KIT.iter().filter_map(|k| crate::survival::combat::gear::armor_piece(k)).map(|a| a.1).sum();
         assert!(armor >= crate::survival::run::readiness::MIN_ARMOR, "{armor}");
         assert!(stage["torch"] == 16 && stage["cobblestone"] == 64 && stage["cooked_beef"] >= 5);
+    }
+
+    #[test]
+    fn the_iron_goal_keeps_ten_blocks_and_the_others_sixty_four() {
+        assert_eq!(reserve_for(&Goal::IronGear).blocks, 10);
+        assert_eq!(reserve_for(&Goal::DiamondGear).blocks, 64);
+        assert_eq!(reserve_for(&Goal::KillDragon).blocks, 64);
     }
 
     #[test]
