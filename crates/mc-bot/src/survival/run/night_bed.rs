@@ -12,9 +12,12 @@ use crate::world::BlockPos;
 
 /// Time of day in which the server lets a bot lie down (vanilla: about 12542 to 23459).
 pub const SLEEPABLE: std::ops::Range<i64> = 12_542..23_459;
-/// Rests while in bed before the bot gives up on the skip: five of two seconds, about ten seconds.
-const WAIT_RESTS: u32 = 5;
-const WAIT_MILLIS: u64 = 2_000;
+/// Rests while in bed before the bot gives up on the skip: twenty slices of half a second (about
+/// ten seconds). Each slice checks for damage and for a mob close, and gets the bot up at once.
+const WAIT_SLICES: u32 = 20;
+const WAIT_SLICE_MILLIS: u64 = 500;
+/// Hostiles this close: no bed is laid, and none is lain in, until they are gone.
+const HOSTILE_RANGE: f64 = 8.0;
 const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
 /// Whether `time` (ticks, any day) is a time at which a bed can be used.
@@ -26,6 +29,11 @@ impl<B: Body> Run<B> {
     /// The name of a carried bed of any colour.
     pub(super) fn carried_bed(&self) -> Option<String> {
         COLOURS.iter().map(|c| format!("{c}_bed")).find(|n| self.body.count(n) > 0)
+    }
+
+    /// A hostile mob within [`HOSTILE_RANGE`] of the bot: the server refuses the sleep then.
+    fn hostile_close(&self) -> bool {
+        self.body.hostiles_near(self.body.feet(), HOSTILE_RANGE) > 0
     }
 
     /// A foot cell next to the bot and a head cell beside it, both free, on a floor.
@@ -63,6 +71,11 @@ impl<B: Body> Run<B> {
         }
         let Some(time) = self.body.day_time() else { return Ok(false) };
         if !sleepable(time) {
+            return Ok(false);
+        }
+        // monsters close: no bed now, and this night's attempt is not used up (a later call may try)
+        if self.hostile_close() {
+            self.say("monsters close: no bed now, sheltering");
             return Ok(false);
         }
         // only a sleepable night counts as this night's bed attempt
@@ -117,12 +130,22 @@ impl<B: Body> Run<B> {
     }
 
     /// Click the bed and wait the bound for the morning. `Ok(true)` when the time shows day.
+    /// Not lain down with a mob close (`Soft`: the caller gets up and shelters); in bed, a hit or
+    /// a mob close gets the bot up at once (`Ok(false)`), so the guard and upkeep act outside.
     fn lie_in(&mut self, foot: BlockPos) -> Res<bool> {
+        if self.hostile_close() {
+            return Err(Fail::Soft("monsters close: not lying down".into()));
+        }
         self.body.sleep_in_bed(foot)?;
-        for _ in 0..WAIT_RESTS {
-            self.body.rest(WAIT_MILLIS)?;
+        let start = self.body.health();
+        for _ in 0..WAIT_SLICES {
+            self.body.rest(WAIT_SLICE_MILLIS)?;
             if self.body.day_time().is_some_and(|t| !sleepable(t)) {
                 return Ok(true);
+            }
+            if self.body.health() < start || self.hostile_close() {
+                self.say("hit or monsters close in the bed: getting up");
+                return Ok(false);
             }
         }
         Ok(false)

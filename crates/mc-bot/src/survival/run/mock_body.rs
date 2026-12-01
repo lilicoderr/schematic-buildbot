@@ -360,6 +360,7 @@ impl Body for Mock {
     }
     fn wake_up(&mut self) -> Res<()> {
         self.woke += 1;
+        self.woke_at = self.time;
         Ok(())
     }
     fn crop_age(&self, p: BlockPos) -> Option<u8> {
@@ -375,6 +376,10 @@ impl Body for Mock {
         self.time.is_some_and(crate::survival::act::wear::night)
     }
     fn rest(&mut self, millis: u64) -> Res<()> {
+        if std::mem::take(&mut self.mob_in_bed) {
+            self.hostiles = 1;
+            self.health -= 2.0;
+        }
         if let Some(t) = self.time.as_mut() {
             *t += (millis / 50) as i64;
         }

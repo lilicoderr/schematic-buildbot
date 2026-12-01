@@ -72,6 +72,10 @@ pub struct Mock {
     pub woke: u32,
     /// The server refuses to let the bot sleep (monsters near): the click does nothing.
     pub refuse_sleep: bool,
+    /// The next rest in bed: a mob comes close and hits the bot (health 2 down, one hostile).
+    pub mob_in_bed: bool,
+    /// The time of day when the bot last got up (`wake_up`).
+    pub woke_at: Option<i64>,
     /// The dimension the body knows it is in (`None`: unknown).
     pub dim: Option<crate::survival::nether::dimension::Dim>,
 }
@@ -83,7 +87,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, foes: Vec::new(), worn: Vec::new(), spill: None,
-            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None, beds_placed: 0, slept: 0, woke: 0, refuse_sleep: false,
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None, beds_placed: 0, slept: 0, woke: 0, refuse_sleep: false, mob_in_bed: false, woke_at: None,
         }
     }
 
