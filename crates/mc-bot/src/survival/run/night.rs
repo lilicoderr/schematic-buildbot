@@ -100,7 +100,9 @@ impl<B: Body> Run<B> {
         let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block".into()))?;
         self.clear_leaves(BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
         self.clear_leaves(BlockPos::new(f.0, f.1 + 2, f.2))?;
-        self.body.place_at(item, BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
+        // the east cell on top is placed from a jump (the roof above the bot cannot be seen from
+        // the floor); the roof above the bot then sits against that block's west side face
+        self.body.place_jump_at(item, BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
         self.body.place_at(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
         Ok(Shelter { door: [BlockPos::new(f.0 + 1, f.1, f.2), BlockPos::new(f.0 + 1, f.1 + 1, f.2)], dir: None, stairs: None })
     }
@@ -126,11 +128,15 @@ impl<B: Body> Run<B> {
             self.body.wall_off((e.0 + dx * 2, e.1, e.2 + dz * 2))?;
         }
         let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block".into()))?;
-        for x in [e.0 + 1, e.0, f.0] {
-            self.clear_leaves(BlockPos::new(x, f.1 + 2, f.2))?;
-            self.body.place_at(item, BlockPos::new(x, f.1 + 2, f.2))?;
-        }
+        // the far roof cell is placed from a jump next to the east standing cell; the middle one
+        // from there against that block; the last one from the west cell, against the middle one
+        self.clear_leaves(BlockPos::new(e.0 + 1, f.1 + 2, f.2))?;
+        self.body.place_jump_at(item, BlockPos::new(e.0 + 1, f.1 + 2, f.2))?;
+        self.clear_leaves(BlockPos::new(e.0, f.1 + 2, f.2))?;
+        self.body.place_at(item, BlockPos::new(e.0, f.1 + 2, f.2))?;
         self.body.step(f)?;
+        self.clear_leaves(BlockPos::new(f.0, f.1 + 2, f.2))?;
+        self.body.place_at(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
         Ok(Shelter { door: [BlockPos::new(e.0 + 1, f.1, f.2), BlockPos::new(e.0 + 1, f.1 + 1, f.2)], dir: Some((1, 0)), stairs: None })
     }
 
@@ -217,9 +223,8 @@ impl<B: Body> Run<B> {
         self.body.pillar(item)?;
         self.body.pillar(item)?;
         let top = self.body.feet();
-        let cap = BlockPos::new(top.0, top.1 + 2, top.2);
-        self.clear_leaves(cap)?;
-        self.body.place_at(item, cap)?;
+        // the walls first: the cap is then placed from a jump beside the column, against the top
+        // face of the wall there, and the cap over the head from the column against its side
         for (dx, dz) in SIDES {
             if self.block_count() == 0 {
                 break;
@@ -229,6 +234,12 @@ impl<B: Body> Run<B> {
                 Err(e) => return Err(e),
             }
         }
+        let cap = BlockPos::new(top.0, top.1 + 2, top.2);
+        let beside = BlockPos::new(top.0 + 1, top.1 + 2, top.2);
+        self.clear_leaves(beside)?;
+        self.body.place_jump_at(item, beside)?;
+        self.clear_leaves(cap)?;
+        self.body.place_at(item, cap)?;
         self.say(format!("standing sealed on a column at {top:?}"));
         Ok(Shelter { door: [cap, BlockPos::new(top.0, top.1 + 1, top.2)], dir: None, stairs: None })
     }
@@ -375,7 +386,11 @@ impl<B: Body> Run<B> {
                 for y in [to.1 + 1, to.1] {
                     let p = BlockPos::new(to.0, y, to.2);
                     let body = &self.body;
-                    if body.block(p).is_some_and(|n| !passable(n)) && !safe_to_dig(&|q| body.block(q), &rules, p) {
+                    // open air (grass beside the stair, a cave's space) has nothing to break
+                    if body.block(p).is_some_and(passable) {
+                        continue;
+                    }
+                    if !safe_to_dig(&|q| body.block(q), &rules, p) {
                         return soft("a block on the stair is not safe to dig");
                     }
                     self.body.dig(p)?;
@@ -395,10 +410,19 @@ impl<B: Body> Run<B> {
                 }
                 return soft("no block to seal the stair");
             };
-            // the opening: the cell beside the first step, level with the ground (above the stair)
-            let opening = BlockPos::new(f.0 + dx, f.1, f.2 + dz);
-            self.body.place_at(item, opening)?;
-            return Ok(Shelter { door: [opening, BlockPos::new(f.0 + dx, f.1 + 1, f.2 + dz)], dir: Some(dir), stairs: Some(trail) });
+            // the seal: the feet cell of the step above the bot, placed from the bot's own step. Its
+            // floor is the support (its top face is seen from the bot's eye). Everything around the
+            // bot's cells is natural ground, so the bot is sealed in, cap included.
+            let up = trail[trail.len() - 2];
+            let seal = BlockPos::new(up.0, up.1, up.2);
+            if let Err(e) = self.body.place_at(item, seal) {
+                // no face to click from here: back up the stair, so the hut can be tried instead
+                for &c in trail.iter().rev().skip(1) {
+                    self.body.step(c)?;
+                }
+                return Err(e);
+            }
+            return Ok(Shelter { door: [seal, BlockPos::new(seal.x, seal.y + 1, seal.z)], dir: Some(dir), stairs: Some(trail) });
         }
         soft("no safe staircase from here")
     }

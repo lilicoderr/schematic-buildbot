@@ -113,6 +113,7 @@ impl Body for E2e {
         withdraw(chest: BlockPos, item: &str, count: u32) -> Res<u32>; eat() -> Res<()>; toss(item: &str, count: u32) -> Res<u32>;
         attack(id: i32) -> Res<()>; feed(id: i32, item: &str) -> Res<()>; use_on(item: &str, p: BlockPos) -> Res<()>;
         wall_off(toward: Cell) -> Res<()>; place_at(item: &str, p: BlockPos) -> Res<()>; camp_move(m: CampMove) -> Res<()>;
+        place_jump_at(item: &str, p: BlockPos) -> Res<()>;
     }
     fn rest(&mut self, millis: u64) -> Res<()> {
         // the spawner keeps making blazes

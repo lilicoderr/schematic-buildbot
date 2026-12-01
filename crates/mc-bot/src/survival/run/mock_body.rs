@@ -86,6 +86,10 @@ impl Body for Mock {
         Ok(())
     }
     fn dig(&mut self, p: BlockPos) -> Res<()> {
+        // as the live dig: there is nothing to break in open air or fluid
+        if matches!(self.get(p), "air" | "cave_air" | "water" | "lava") {
+            return soft(format!("nothing to dig at {p:?} ({})", self.get(p)));
+        }
         if let Some(age) = self.crop_age(p) {
             if !self.can_reach(p) {
                 return soft("the crop is not in reach");
@@ -204,7 +208,10 @@ impl Body for Mock {
         self.blazes.iter().map(|b| super::body::BlazeSeen { id: b.0, distance: 2.5, sees_me: true, volley: false, eye_dist: 2.0, dy: 0.0, health: 20.0, line: true, incoming: false, at: (0, 0) }).collect()
     }
     fn place_at(&mut self, item: &str, p: BlockPos) -> Res<()> {
-        self.put(item, p)
+        self.put_sighted(item, p)
+    }
+    fn place_jump_at(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        self.put_jump_sighted(item, p)
     }
     fn camp_move(&mut self, m: super::body::CampMove) -> Res<()> {
         self.camp_log.push(m);
@@ -253,8 +260,18 @@ impl Body for Mock {
         self.hostiles = 0;
         let cells = super::care::wall_cells(self.feet, toward);
         let free: Vec<_> = cells.into_iter().filter(|p| passable(self.get(*p))).collect();
+        // as the live wall: a cell that cannot be seen is skipped, and only "none placed" is a failure
+        let open = free.len();
+        let mut placed = 0;
+        let mut why = String::from("no wall cell to fill");
         for p in free {
-            self.put(item, p)?;
+            match self.put_sighted(item, p) {
+                Ok(()) => placed += 1,
+                Err(e) => why = format!("{e}"),
+            }
+        }
+        if open > 0 && placed == 0 {
+            return soft(format!("no block could be placed: {why}"));
         }
         Ok(())
     }

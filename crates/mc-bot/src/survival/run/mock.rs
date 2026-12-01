@@ -9,7 +9,10 @@ use crate::nav::Cell;
 use crate::survival::plan::data::Data;
 use crate::survival::plan::tools::tool_of;
 use crate::survival::plan::Inventory;
-use crate::world::BlockPos;
+use crate::nav::cell_feet;
+use crate::survival::act::terrain::visible_on;
+use crate::survival::act::walk::SURVIVAL_REACH;
+use crate::world::{eye_to_box, BlockPos, Face, Vec3, EYE_HEIGHT};
 use std::collections::{BTreeMap, HashMap};
 
 thread_local! {
@@ -135,6 +138,59 @@ impl Mock {
         let free = |p| passable(self.get(p)) || (wet && self.get(p) == "water");
         let floats = wet && self.get(at(c)) == "water";
         (floats || carries(self.get(at((c.0, c.1 - 1, c.2))))) && free(at(c)) && free(at((c.0, c.1 + 1, c.2)))
+    }
+
+    /// Whether the live client could place a block at `p` from where the bot stands: `p` is not
+    /// the bot's own cells, and some solid neighbour within reach shows the face that points at
+    /// `p` (the same rule as `Hands::support_for`).
+    pub(super) fn sighted(&self, p: BlockPos) -> bool {
+        let feet = cell_feet(self.feet);
+        let eye = Vec3::new(feet.x, feet.y + EYE_HEIGHT, feet.z);
+        let solid = |q: BlockPos| !passable(self.get(q));
+        let in_body = p.x == self.feet.0 && p.z == self.feet.2 && (p.y == self.feet.1 || p.y == self.feet.1 + 1);
+        if in_body {
+            return false;
+        }
+        [Face::Down, Face::North, Face::South, Face::West, Face::East, Face::Up].into_iter().any(|side| {
+            let support = p.offset(side);
+            solid(support) && eye_to_box(feet, support) <= SURVIVAL_REACH && visible_on(&solid, eye, support, side.opposite()).is_some()
+        })
+    }
+
+    /// [`Mock::put`] for a block placed from the bot's place: refused when the live client could
+    /// not see a face to click (the plain `put` accepts any free cell).
+    pub(super) fn put_sighted(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        if !self.sighted(p) {
+            return soft(format!("no visible face in reach to place {item} at {p:?}"));
+        }
+        self.put(item, p)
+    }
+
+    /// A block placed from the top of a jump (the live `place_block_jumping`): `p` is the neighbour
+    /// column at feet + 2, the jumping box stays out of it, and the eye at the apex sees a face.
+    pub(super) fn put_jump_sighted(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        let base = cell_feet(self.feet);
+        let jump = Vec3::new(base.x, base.y + crate::motion::JUMP_ARC[crate::motion::JUMP_ARC.len() - 1], base.z);
+        let eye = Vec3::new(jump.x, jump.y + EYE_HEIGHT, jump.z);
+        if (p.x - self.feet.0).abs() + (p.z - self.feet.2).abs() != 1 || p.y != self.feet.1 + 2 {
+            return soft(format!("{p:?} is not the neighbour column at feet + 2"));
+        }
+        if !passable(self.get(p)) {
+            return soft(format!("{p:?} is not free"));
+        }
+        let hits = |v: f64, c: i32| v + 0.3 > f64::from(c) && v - 0.3 < f64::from(c) + 1.0;
+        if hits(jump.x, p.x) && hits(jump.z, p.z) && jump.y + 1.8 > f64::from(p.y) && jump.y < f64::from(p.y) + 1.0 {
+            return soft(format!("the jump would put the bot into {p:?}"));
+        }
+        let solid = |q: BlockPos| !passable(self.get(q));
+        let seen = [Face::Down, Face::North, Face::South, Face::West, Face::East, Face::Up].into_iter().any(|side| {
+            let support = p.offset(side);
+            solid(support) && eye_to_box(jump, support) <= SURVIVAL_REACH && visible_on(&solid, eye, support, side.opposite()).is_some()
+        });
+        if !seen {
+            return soft(format!("no face in sight from the top of a jump at {p:?}"));
+        }
+        self.put(item, p)
     }
 
     pub(super) fn put(&mut self, item: &str, p: BlockPos) -> Res<()> {

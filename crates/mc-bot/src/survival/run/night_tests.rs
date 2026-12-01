@@ -97,7 +97,7 @@ fn on_flat_ground_it_digs_a_stair_down_seals_it_and_climbs_out_at_dawn() {
     let lines = logs_of(&mut r);
     r.mind_night().unwrap();
     assert!(lines.borrow().iter().any(|l| l.starts_with("dusk")), "{:?}", lines.borrow());
-    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn");
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn: {:?}", lines.borrow());
     // back on the surface, on the cell it dug from
     assert_eq!(r.body.feet, (0, 64, 0), "{:?}", lines.borrow());
     // the stair went down two or three steps: the first step is dug, and it was not a hut
@@ -105,8 +105,9 @@ fn on_flat_ground_it_digs_a_stair_down_seals_it_and_climbs_out_at_dawn() {
     assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "air", "no roof: no hut");
     // the bot never dug straight down under its feet
     assert_eq!(r.body.get(BlockPos::new(0, 63, 0)), "stone");
-    // the opening was sealed while underground and opened again at dawn
-    assert_eq!(r.body.get(BlockPos::new(1, 64, 0)), "air");
+    // three steps down; the seal above the deepest step was opened again at dawn
+    assert_eq!(r.body.get(BlockPos::new(3, 61, 0)), "air");
+    assert_eq!(r.body.get(BlockPos::new(2, 62, 0)), "air", "the seal is opened at dawn");
     assert_eq!(r.body.deaths, 0);
 }
 
@@ -222,12 +223,15 @@ fn the_spare_blocks_are_gathered_from_late_afternoon_on_and_not_by_day() {
 
 #[test]
 fn no_room_for_a_hut_the_bot_stands_sealed_on_a_column() {
-    // bedrock: no stair, no hut; three blocks make a two-block column with a cap above the head
-    let mut r = run(bedrock_floor, 12_100, 3);
+    // bedrock: no stair. A hut needs ten blocks (walls, the jump-placed east roof, the roof over
+    // the bot); with twelve it is built on the ground and roofed from a jump. (A column needs more
+    // than the hut, so three blocks give no sealed shelter at all.)
+    let mut r = run(bedrock_floor, 12_100, 12);
     let lines = logs_of(&mut r);
     r.mind_night().unwrap();
     assert!(r.body.time.unwrap() >= 23_000, "waited for dawn: {:?}", lines.borrow());
-    assert_eq!(r.body.feet.1, 66, "stood on the column: {:?}", lines.borrow());
+    assert_eq!(r.body.feet.1, 64, "stayed on the ground in the hut: {:?}", lines.borrow());
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "roof over the bot: {:?}", lines.borrow());
     assert_eq!(r.shelter_failed, None, "a shelter was made: {:?}", lines.borrow());
     assert_eq!(r.body.deaths, 0);
 }

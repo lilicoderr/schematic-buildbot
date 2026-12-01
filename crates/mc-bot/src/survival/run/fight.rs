@@ -229,6 +229,10 @@ impl Body for Fighter {
         let r = self.hands.place_block_within(item, p, std::time::Duration::from_secs(2));
         super::hands::sorted(&self.hands, r)
     }
+    fn place_jump_at(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        let r = self.hands.place_block_jumping(item, p);
+        super::hands::sorted(&self.hands, r)
+    }
     fn on_fire(&self) -> bool { self.tracker.burning }
     fn camp_move(&mut self, m: super::body::CampMove) -> Res<()> {
         use super::body::CampMove;

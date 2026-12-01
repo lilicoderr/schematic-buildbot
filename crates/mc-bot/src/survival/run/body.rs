@@ -220,6 +220,11 @@ pub trait Body {
     fn place_at(&mut self, _item: &str, _p: BlockPos) -> Res<()> {
         soft("this body cannot place blocks at a cell")
     }
+    /// Put `item` into `p` from the top of a jump (the neighbour column at feet + 2): the way to
+    /// reach a roof cell that cannot be seen from the floor.
+    fn place_jump_at(&mut self, _item: &str, _p: BlockPos) -> Res<()> {
+        soft("this body cannot place from a jump")
+    }
     /// One tick of the camp fight: shield up toward a blaze, sword it, shoot it, leave fire.
     fn camp_move(&mut self, _m: CampMove) -> Res<()> {
         soft("this body cannot fight a blaze camp")

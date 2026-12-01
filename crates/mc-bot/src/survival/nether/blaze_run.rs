@@ -95,13 +95,39 @@ fn gate(spot: Spot) -> [BlockPos; 2] {
     [BlockPos::new(f.x + spot.open.0, f.y, f.z + spot.open.1), BlockPos::new(f.x + spot.open.0, f.y + 1, f.z + spot.open.1)]
 }
 
+/// Place one cover cell and say so when it is refused. A cell that is the face neighbour of the
+/// stand at feet + 2 is placed from a jump (the roof over the stand is not in sight from the floor);
+/// every other cell is placed from the floor, against a face the stand can see.
+fn place_cell<B: Body>(run: &mut Run<B>, item: &str, c: BlockPos, feet: BlockPos) {
+    let jump = c.y == feet.y + 2 && (c.x - feet.x).abs() + (c.z - feet.z).abs() == 1;
+    let r = if jump { run.body.place_jump_at(item, c) } else { run.body.place_at(item, c) };
+    if let Err(e) = r {
+        run.say(format!("blaze cover: {c:?} not placed ({}): {e}", if jump { "from a jump" } else { "from the floor" }));
+    }
+}
+
+/// The cover's order: the ring at feet level, then head level, then the roof; on the roof the
+/// face neighbours first (jumped to), then the corners, then the centre (against a neighbour).
+fn cover_order(mut cells: Vec<BlockPos>, feet: BlockPos) -> Vec<BlockPos> {
+    let roof_rank = |c: &BlockPos| {
+        let d = (c.x - feet.x).abs() + (c.z - feet.z).abs();
+        match d {
+            1 => 0,
+            2 => 1,
+            _ => 2,
+        }
+    };
+    cells.sort_by_key(|c| (c.y, if c.y == feet.y + 2 { roof_rank(c) } else { 0 }));
+    cells
+}
+
 /// Close the open side, eat and rest until `RESUME_HEALTH`, open it again.
 fn recover<B: Body>(run: &mut Run<B>, spot: Spot, item: &str) -> Result<(), String> {
     // back into the stand first: a sealed gate is no use to a bot standing outside it
     let _ = run.travel_to(spot.feet.x, spot.feet.z, 0);
     let cells = gate(spot);
     for c in cells {
-        let _ = run.body.place_at(item, c);
+        place_cell(run, item, c, spot.feet);
     }
     let mut steps = 0;
     while run.body.health() < RESUME_HEALTH {
@@ -114,7 +140,9 @@ fn recover<B: Body>(run: &mut Run<B>, spot: Spot, item: &str) -> Result<(), Stri
         }
     }
     for c in cells {
-        let _ = run.body.dig(c);
+        if let Err(e) = run.body.dig(c) {
+            run.say(format!("blaze cover: {c:?} not opened: {e}"));
+        }
     }
     Ok(())
 }
@@ -125,7 +153,7 @@ fn hide<B: Body>(run: &mut Run<B>, spot: Spot, item: &str) -> Result<(), String>
     let _ = run.travel_to(spot.feet.x, spot.feet.z, 0);
     let cells = gate(spot);
     for c in cells {
-        let _ = run.body.place_at(item, c);
+        place_cell(run, item, c, spot.feet);
     }
     for _ in 0..HIDE_STEPS {
         run.body.rest(500).map_err(|e| format!("blaze camp: {e}"))?;
@@ -134,7 +162,9 @@ fn hide<B: Body>(run: &mut Run<B>, spot: Spot, item: &str) -> Result<(), String>
         }
     }
     for c in cells {
-        let _ = run.body.dig(c);
+        if let Err(e) = run.body.dig(c) {
+            run.say(format!("blaze cover: {c:?} not opened: {e}"));
+        }
     }
     Ok(())
 }
@@ -304,13 +334,13 @@ pub fn blaze_rods<B: Body>(run: &mut Run<B>, n: u32, targets: &[Target]) -> Outc
     let _ = run.body.wear_best();
     let item = ["cobblestone", "netherrack", "blackstone", "cobbled_deepslate", "dirt", "oak_planks"].into_iter().max_by_key(|i| run.body.count(i)).unwrap_or("cobblestone");
     run.say(format!("blaze camp: cover from {item} x{}", run.body.count(item)));
-    for cell in cover_cells(&Seen(&run.body), spot) {
+    for cell in cover_order(cover_cells(&Seen(&run.body), spot), spot.feet) {
         if run.body.count(item) == 0 {
             run.say("blaze camp: the cover item ran out; fighting with what stands");
             break;
         }
-        // a cell out of reach or already filled is left; the camp still has the shield
-        let _ = run.body.place_at(item, cell);
+        // a cell already filled is not listed; a refused one is said, and the camp keeps the rest
+        place_cell(run, item, cell, spot.feet);
     }
     run.say("blaze camp: cover done");
     camp(run, n, spot, item)

@@ -249,13 +249,22 @@ fn seal_in<B: Body>(body: &mut B) -> Res<bool> {
     }
     let inv = body.carried();
     if let Some(item) = super::ctx::SCAFFOLD.iter().copied().find(|s| inv.items.get(*s).is_some_and(|n| *n > 0)) {
-        for p in [BlockPos::new(f.0 + 1, f.1 + 2, f.2), BlockPos::new(f.0, f.1 + 2, f.2)] {
-            if !solid(body, (p.x, p.y, p.z)) {
-                match body.place_at(item, p) {
-                    Ok(()) => any = true,
-                    Err(Fail::Soft(_)) => {}
-                    Err(e) => return Err(e),
-                }
+        // the roof cell beside the bot comes from a jump (the bot cannot see its top face from the
+        // floor); the roof over the bot then sits against that block's side
+        let east = BlockPos::new(f.0 + 1, f.1 + 2, f.2);
+        let over = BlockPos::new(f.0, f.1 + 2, f.2);
+        if !solid(body, (east.x, east.y, east.z)) {
+            match body.place_jump_at(item, east) {
+                Ok(()) => any = true,
+                Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if !solid(body, (over.x, over.y, over.z)) {
+            match body.place_at(item, over) {
+                Ok(()) => any = true,
+                Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
             }
         }
     }
