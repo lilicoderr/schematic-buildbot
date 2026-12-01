@@ -6,6 +6,7 @@ use super::guard::Guard;
 use super::hands::sorted;
 use crate::nav::Cell;
 use crate::survival::combat::fighter::Fighter;
+use crate::survival::combat::mobs::{MobKind, BOW_RANGE};
 use crate::survival::combat::run::Outcome;
 use crate::survival::combat::tactics::ENGAGE;
 use crate::survival::plan::Inventory;
@@ -21,11 +22,12 @@ const RETRY: Duration = Duration::from_secs(20);
 /// When a mob was given up on, and the health then.
 type GivenUp = HashMap<i32, (Instant, f32)>;
 
-/// Whether the mobs seen (id, distance) call for a fight.
-pub fn engages(seen: &[(i32, f64)], given_up: &GivenUp, now: Instant, health: f32) -> bool {
-    seen.iter().any(|&(id, d)| {
+/// Whether the mobs seen (id, distance, drawing a bow at the bot) call for a fight. A skeleton
+/// drawn on the bot is always fought: one given up on keeps shooting from wherever it stands.
+pub fn engages(seen: &[(i32, f64, bool)], given_up: &GivenUp, now: Instant, health: f32) -> bool {
+    seen.iter().any(|&(id, d, aimed)| {
         let again = |&(at, then): &(Instant, f32)| d < AT_ARMS_LENGTH && (health < then || now.duration_since(at) >= RETRY);
-        d < ENGAGE && given_up.get(&id).is_none_or(again)
+        d < ENGAGE && (aimed && d < BOW_RANGE + 3.0 || given_up.get(&id).is_none_or(again))
     })
 }
 
@@ -43,14 +45,14 @@ const TRAIL: usize = 48;
 
 impl CombatGuard {
     /// After a fight that landed no blow and left them there, stop starting fights over these.
-    fn give_up_on(&mut self, seen: &[(i32, f64)], now: Instant, health: f32) {
+    fn give_up_on(&mut self, seen: &[(i32, f64, bool)], now: Instant, health: f32) {
         self.given_up.extend(seen.iter().filter(|s| s.1 < ENGAGE).map(|s| (s.0, (now, health))));
     }
 }
 
-fn seen(fighter: &Fighter) -> Vec<(i32, f64)> {
+fn seen(fighter: &Fighter) -> Vec<(i32, f64, bool)> {
     let feet = fighter.hands.client.feet;
-    fighter.tracker.mobs().iter().map(|m| (m.id(), m.pos.dist(feet))).collect()
+    fighter.tracker.mobs().iter().map(|m| (m.id(), m.pos.dist(feet), m.drawing && m.kind() == MobKind::Skeleton)).collect()
 }
 
 impl Guard<Fighter> for CombatGuard {
@@ -365,7 +367,7 @@ mod tests {
     fn a_mob_that_cannot_be_got_at_stops_starting_fights() {
         let mut guard = CombatGuard::default();
         let now = Instant::now();
-        let (far, close) = ([(7, 12.0), (9, 60.0)], [(7, 3.0)]);
+        let (far, close) = ([(7, 12.0, false), (9, 60.0, false)], [(7, 3.0, false)]);
         assert!(engages(&far, &guard.given_up, now, 20.0));
         guard.give_up_on(&far, now, 20.0);
         assert!(!engages(&far, &guard.given_up, now, 20.0));
@@ -373,6 +375,17 @@ mod tests {
         assert!(engages(&close, &guard.given_up, now, 17.0), "it hurt the bot");
         assert!(engages(&close, &guard.given_up, now + RETRY, 20.0), "tried again after a pause");
         assert!(!engages(&far, &guard.given_up, now + RETRY, 17.0), "still left alone while far");
-        assert!(engages(&[(7, 12.0), (9, 20.0)], &guard.given_up, now, 20.0), "another mob still counts");
+        assert!(engages(&[(7, 12.0, false), (9, 20.0, false)], &guard.given_up, now, 20.0), "another mob still counts");
+    }
+
+    #[test]
+    fn a_skeleton_drawn_on_the_bot_is_fought_even_after_giving_up() {
+        let mut guard = CombatGuard::default();
+        let now = Instant::now();
+        let archer = [(5, 12.0, true)];
+        guard.give_up_on(&archer, now, 20.0);
+        assert!(engages(&archer, &guard.given_up, now, 20.0), "it keeps shooting: not left alone");
+        assert!(!engages(&[(5, 12.0, false)], &guard.given_up, now, 20.0), "idle and not aimed: left alone");
+        assert!(!engages(&[(5, 30.0, true)], &guard.given_up, now, 20.0), "out of range: not counted");
     }
 }

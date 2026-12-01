@@ -1,13 +1,48 @@
 //! Combat trials on a disposable test server, driven over stdin by a harness: `equip`,
-//! `fight <seconds>`, `recover`, `quit`. Each answer is one line starting with `>`.
+//! `fight <seconds>` (the combat engine alone), `survive <seconds>` (the survival wiring: the
+//! arbiter over the combat guard, the bot standing still), `recover`, `quit`. Each answer is one
+//! line starting with `>`.
 //! Usage: `cargo run --example combat_trial -- 127.0.0.1:25569 [name] [--trace]`
 
 use mc_bot::survival::act::error::{fail, Result};
 use mc_bot::survival::combat::fighter::Fighter;
 use mc_bot::survival::combat::kit;
+use mc_bot::survival::combat::mobs::MobKind;
+use mc_bot::survival::run::arbiter::Arbiter;
+use mc_bot::survival::run::body::Fail;
+use mc_bot::survival::run::fight::CombatGuard;
+use mc_bot::survival::run::guard::Guard;
 use mc_bot::world::Vec3;
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{channel, TryRecvError};
+use std::time::{Duration, Instant};
+
+/// The survival hook alone: the arbiter (over the combat guard) watches the bot while it stands
+/// still, until `limit` passes, no skeleton is left within 24 blocks, or the bot dies.
+fn survive(f: &mut Fighter, arbiter: &mut Arbiter<CombatGuard>, limit: Duration) -> Result<(&'static str, Option<Vec3>)> {
+    let end = Instant::now() + limit;
+    let mut calm = 0;
+    while Instant::now() < end {
+        f.sense();
+        if f.tracker.died {
+            return Ok(("died", Some(f.body.feet)));
+        }
+        let feet = f.body.feet;
+        let near = f.tracker.mobs().iter().filter(|m| m.kind() == MobKind::Skeleton && m.pos.dist(feet) < 24.0).count();
+        calm = if near == 0 { calm + 1 } else { 0 };
+        if calm > 40 {
+            return Ok(("won", None));
+        }
+        match arbiter.watch(f) {
+            Ok(true) => {}
+            Ok(false) => f.hold()?,
+            Err(Fail::Died) => return Ok(("died", Some(f.body.feet))),
+            Err(Fail::Soft(_)) => {}
+            Err(Fail::Lost(s)) => return fail(s),
+        }
+    }
+    Ok(("timeup", None))
+}
 
 fn say(line: String) {
     println!("> {line}");
@@ -66,6 +101,18 @@ fn main() -> Result<()> {
                 say(format!(
                     "result outcome={:?} health={:.1} taken={:.1} kills={} swings={} ticks={} flights={} blasts={} deadends={} walled={} slowest_ms={}",
                     r.outcome, r.health, s.damage_taken, s.kills, s.swings, s.ticks, s.flights, s.blasts_fled, s.dead_end_entries, s.walled_in, f.slowest.as_millis()
+                ));
+            }
+            Some("survive") => {
+                let secs = words.next().and_then(|s| s.parse().ok()).unwrap_or(60);
+                // a fresh guard per trial: no fight given up from an earlier trial
+                let mut arbiter = Arbiter::new(CombatGuard::default());
+                let (outcome, at) = survive(&mut f, &mut arbiter, Duration::from_secs(secs))?;
+                death = at.or(death);
+                let s = f.stats.clone();
+                say(format!(
+                    "result mode=survive outcome={outcome} health={:.1} taken={:.1} kills={} swings={} ticks={}",
+                    f.hands.vitals.health, s.damage_taken, s.kills, s.swings, s.ticks
                 ));
             }
             Some("recover") => match death.take() {

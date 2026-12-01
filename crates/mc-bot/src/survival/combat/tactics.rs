@@ -26,6 +26,8 @@ const AWAY_MARGIN: f64 = 1.2;
 const ARCHER_CROWD: usize = 5;
 /// Decisions of taking cover before the bot goes after the archers anyway.
 const COVER_PATIENCE: u32 = 80;
+/// Without a shield, under this health, one archer's line of sight is broken before any approach.
+const LOW_HEALTH: f32 = 8.0;
 /// The same for running out of a ring: after this, they are fought where they are.
 const RING_PATIENCE: u32 = 100;
 
@@ -122,6 +124,14 @@ fn archery(v: &View, mem: &mut Memory) -> Option<Decision> {
     let first = archers.first()?;
     if v.mobs.iter().any(|m| m.in_melee_of(v.feet, 0.6)) {
         return None;
+    }
+    // no shield and hurt: out of the archer's sight first (the approach, zigzagging, comes after)
+    if !v.me.shield && v.me.health < LOW_HEALTH && mem.cover_ticks < COVER_PATIENCE {
+        if let Some(path) = cover_from_archers(v) {
+            mem.spot = None;
+            mem.cover_ticks += 1;
+            return Some(Decision::Move { path, face: Some(focus_point(v, mem, first)), sprint: false, why: Why::Cover });
+        }
     }
     // ducking in and out forever never ends the fight: out of patience, close in
     if archers.len() >= 2 && mem.cover_ticks < COVER_PATIENCE {
@@ -250,7 +260,9 @@ fn guard(v: &View, mem: &mut Memory, targets: &[&Hostile]) -> Option<Decision> {
 /// melee mob close, a swelling creeper, a shelter or an escape in progress.
 fn dodge(v: &View, mem: &mut Memory) -> Option<Decision> {
     let busy = v.mobs.iter().any(|m| m.kind() != MobKind::Skeleton && v.feet.dist(m.pos) < 4.0) || v.bow.in_hand || v.bow.drawn > 0;
-    if busy || mem.shelter_cell.is_some() || mem.escaping || mem.window.is_some() || v.eating > 0 {
+    // hurt without a shield: the way out of the archer's sight (archery) comes before any sidestep
+    let hurt_bare = !v.me.shield && v.me.health < LOW_HEALTH;
+    if busy || hurt_bare || mem.shelter_cell.is_some() || mem.escaping || mem.window.is_some() || v.eating > 0 {
         return None;
     }
     let near = archers_on(v, v.feet).first().map(|a| a.pos);

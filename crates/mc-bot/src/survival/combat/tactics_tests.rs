@@ -219,3 +219,32 @@ fn a_fireball_is_blocked_with_a_shield_and_dodged_without() {
     far.projectiles = &wide;
     assert_eq!(fireball_reaction(&far, &mut Memory::default()), None);
 }
+
+/// No shield and hurt: the one archer's sight is broken (a wall between) before any approach.
+#[test]
+fn hurt_without_a_shield_an_archer_is_out_of_sight_first() {
+    let mut g = TestGrid::flat(64);
+    // a short wall off the line from the archer to the bot: the bot is seen, a cell behind is not
+    g.fill((5, 64, 0), (5, 66, 1), Kind::Solid);
+    let mut s = mob(1, 91, 10.5, 4.5);
+    s.drawing = true;
+    s.draw_ticks = 12;
+    let mut v = view(&g, std::slice::from_ref(&s), true);
+    v.me.shield = false;
+    // badly hurt: the retreat (flee) may take the bot out of sight instead; just not on the archer
+    v.me.health = 6.0;
+    match decide(&v, &mut Memory::default()) {
+        Decision::Move { why: Why::Cover | Why::Flee, .. } => {}
+        other => panic!("badly hurt: {other:?}"),
+    }
+    // a little hurt: no straight walk at the archer (a cover block or a cover cell first)
+    v.me.health = 7.5;
+    match decide(&v, &mut Memory::default()) {
+        Decision::Move { why: Why::Approach, .. } => panic!("hurt bare: walks straight at the archer"),
+        Decision::Strike { .. } => panic!("hurt bare: strikes into the arrows"),
+        _ => {}
+    }
+    v.me.health = 18.0;
+    let healthy = decide(&v, &mut Memory::default());
+    assert!(!matches!(healthy, Decision::Move { why: Why::Cover, .. }), "healthy: {healthy:?}");
+}
