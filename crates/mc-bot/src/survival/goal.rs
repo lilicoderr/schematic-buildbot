@@ -123,7 +123,7 @@ pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
 
 /// [`survive_until`] with a chosen reserve (`None`: just the goal).
 pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
-    let have = run.body.carried();
+    let have = crate::survival::run::body::owned(&run.body);
     let first = crate::survival::plan::early::early_stages(&have);
     for stage in first.into_iter().chain(goal.stages(&have, reserve)) {
         match run.run(&stage) {

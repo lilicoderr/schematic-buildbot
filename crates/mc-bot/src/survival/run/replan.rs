@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 impl<B: Body> Run<B> {
     pub fn current_plan(&self, wanted: &BTreeMap<String, u32>) -> SurvivalPlan {
-        let mut have: Inventory = self.woods.as_oak(self.body.carried());
+        let mut have: Inventory = self.woods.as_oak(super::body::owned(&self.body));
         for (_, items) in &self.state.chests {
             for (item, &n) in items.iter().filter(|i| *i.1 > 0) {
                 have.add(item, n, None);
