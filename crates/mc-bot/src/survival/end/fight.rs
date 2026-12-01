@@ -31,11 +31,13 @@ pub struct Fight {
     /// The island to reach first (the spawn platform lies across a void gap from it).
     goal: Option<Vec3>,
     crossings: u32,
+    /// The last approach act logged (each change is logged once, so a stall shows its act).
+    logged: String,
 }
 
 impl Fight {
     pub fn new(exit: Exit) -> Fight {
-        Fight { exit, cage: None, spot: None, goal: None, crossings: 0 }
+        Fight { exit, cage: None, spot: None, goal: None, crossings: 0, logged: String::new() }
     }
 
     /// Walk or bridge to the island around `goal` before anything else.
@@ -79,18 +81,21 @@ impl Fight {
         if let Some(a) = void::clutch(o.grid, o.feet, o.on_ground, o.blocks) {
             return a;
         }
-        // 0a. standing in breath: out of the cloud before anything else (a bridge run or a pillar
-        // would otherwise keep the bot in it)
-        if o.on_ground {
-            if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
-                return a;
-            }
+        // 0a. standing in breath: out of the cloud before anything else (a bridge run, a pillar or an
+        // approach that idles in the air would otherwise keep the bot in it)
+        if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
+            return a;
         }
         // 0b. getting to the island across the gap (the guard blocks would fight the bridge)
         if let Some(g) = self.goal {
             match super::route::approach(o, g, self.crossings) {
                 Ok(Some(a)) => {
                     self.crossings += u32::from(matches!(a, EndAct::Cross { .. }));
+                    let s = format!("{a:?}");
+                    if s != self.logged {
+                        eprintln!("end: approach {a:?} at {:?} on_ground {} blocks {}", o.feet, o.on_ground, o.blocks);
+                        self.logged = s;
+                    }
                     return a;
                 }
                 Ok(None) if o.on_ground => self.goal = None,
