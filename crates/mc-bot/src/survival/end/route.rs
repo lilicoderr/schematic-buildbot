@@ -146,6 +146,14 @@ pub fn approach(o: &super::Obs, goal: Vec3, crossings: u32) -> Result<Option<sup
     if crossings >= MAX_CROSSINGS {
         return Err("the bridges did not reach the island");
     }
-    crate::survival::moves::gap::plan(o.grid, o.feet, goal, false, false, o.blocks)?;
-    Ok(Some(super::EndAct::Cross { goal }))
+    match crate::survival::moves::gap::plan(o.grid, o.feet, goal, false, false, o.blocks) {
+        Ok(_) => Ok(Some(super::EndAct::Cross { goal })),
+        // the planner sees a floored cell next to the bot (a walk, or one step down onto floor): walk
+        // onto it and look again from there; giving up here dropped the goal over the void
+        Err("a ground path exists") => {
+            let dir = crate::survival::moves::gap::direction(o.feet, goal);
+            Ok(Some(super::EndAct::Walk { to: Vec3::new(f64::from(cx + dir.0) + 0.5, o.feet.y, f64::from(cz + dir.1) + 0.5) }))
+        }
+        Err(why) => Err(why),
+    }
 }
