@@ -79,6 +79,13 @@ impl Fight {
         if let Some(a) = void::clutch(o.grid, o.feet, o.on_ground, o.blocks) {
             return a;
         }
+        // 0a. standing in breath: out of the cloud before anything else (a bridge run or a pillar
+        // would otherwise keep the bot in it)
+        if o.on_ground {
+            if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
+                return a;
+            }
+        }
         // 0b. getting to the island across the gap (the guard blocks would fight the bridge)
         if let Some(g) = self.goal {
             match super::route::approach(o, g, self.crossings) {
@@ -94,10 +101,7 @@ impl Fight {
                 }
             }
         }
-        // 2. breath clouds and fireballs
-        if let Some(a) = breath::avoid(o.grid, o.feet, o.clouds) {
-            return a;
-        }
+        // 2. fireballs (breath clouds were handled above)
         if let Some(a) = breath::shield_fireball(o.feet, o.projectiles) {
             return a;
         }

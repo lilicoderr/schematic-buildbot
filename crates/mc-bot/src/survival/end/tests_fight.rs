@@ -261,6 +261,24 @@ mod crossing {
         (sim, Vec3::new(45.5, 48.0, 0.5))
     }
 
+    /// Live: a bot stood still on a one-block bridge inside a breath cloud (no spot with the edge
+    /// margin in reach, so no way out by ring search). It must step away from the cloud.
+    #[test]
+    fn in_breath_on_a_one_block_bridge_the_bot_steps_away() {
+        let mut sim = Sim::blank();
+        for x in 0..=30 {
+            sim.grid.edits.insert(BlockPos::new(x, 47, 0), Kind::Solid);
+        }
+        sim.feet = Vec3::new(15.5, 48.0, 0.5);
+        sim.clouds.push((super::super::Cloud { pos: Vec3::new(14.5, 48.0, 0.5), radius: 3.0 }, 600));
+        let mut fight = Fight::new(Exit::Stay);
+        let act: EndAct = sim.observe_with(|o| fight.step(o, false));
+        match act {
+            EndAct::Walk { to } => assert!(to.x > 15.5 && to.z == 0.5, "walks {to:?}"),
+            other => panic!("expected a step away from the cloud, got {other:?}"),
+        }
+    }
+
     #[test]
     fn stalled_at_the_wall_the_bot_pillars_up_and_walks_on() {
         let (mut sim, goal) = wall_island();
