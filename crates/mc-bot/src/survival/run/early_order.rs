@@ -53,7 +53,9 @@ const MEATS: [&str; 4] = ["cooked_mutton", "cooked_beef", "cooked_porkchop", "co
 /// Whether the goal gets the early order (the speedrun, the blueprint builds and the dragon
 /// hooks that start from a portal do not).
 pub fn applies(goal: &Goal) -> bool {
-    matches!(goal, Goal::IronGear | Goal::DiamondGear | Goal::KillDragon)
+    // KillDragon keeps its stages as before the early order: with the early order its Nether
+    // portal stage finds no flat cast site near the pit the bot is left in (dragon_e2e)
+    matches!(goal, Goal::IronGear | Goal::DiamondGear)
 }
 
 /// Whether the order may run in `dim`: never in the Nether, the End or another dimension.

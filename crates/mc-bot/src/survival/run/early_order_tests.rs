@@ -90,8 +90,9 @@ fn any_colour_of_three_makes_its_bed_and_mixed_colours_do_not() {
 }
 
 #[test]
-fn only_the_gear_and_dragon_goals_get_the_order() {
-    assert!(applies(&Goal::IronGear) && applies(&Goal::DiamondGear) && applies(&Goal::KillDragon));
+fn only_the_gear_goals_get_the_order() {
+    // the dragon goal is left out in the ladder integration (its portal stage breaks with the order)
+    assert!(applies(&Goal::IronGear) && applies(&Goal::DiamondGear) && !applies(&Goal::KillDragon));
     assert!(!applies(&Goal::Speedrun));
     assert!(!applies(&Goal::Build(BTreeMap::new())));
 }
