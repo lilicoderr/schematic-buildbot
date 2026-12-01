@@ -23,6 +23,11 @@ fn main() -> Result<()> {
     if host != "127.0.0.1" || port == "25565" {
         return fail("combat trials run only against a local test server");
     }
+    // the same clock as the server (`tick rate N` there): `--tick-rate N`, 20 by default
+    if let Some(i) = args.iter().position(|a| a == "--tick-rate") {
+        let rate: u32 = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        mc_bot::tick::set_rate(rate).or_else(fail)?;
+    }
     let mut f = Fighter::join(&addr, host, port.parse().map_err(std::io::Error::other)?, &name)?;
     f.trace = args.iter().any(|a| a == "--trace");
     let (tx, rx) = channel();

@@ -79,7 +79,8 @@ pub fn profile(type_id: i32) -> Option<Profile> {
         112 => p("vex", 6, 1.0, 0.0, Melee),
         114 => p("vindicator", 7, 1.5, 0.0, Melee),
         116 => p("warden", 10, 3.0, 20.0, Flee),
-        118 => p("witch", 6, 0.0, 8.0, Bow),
+        // Witch.java:66 RangedAttackGoal range 10 (the potion choice uses 8 for slowness)
+        118 => p("witch", 6, 0.0, 10.0, Bow),
         120 => fire(p("wither_skeleton", 7, 1.2, 0.0, Melee)),
         123 => p("zoglin", 6, 1.5, 0.0, Melee),
         124 => p("zombie", 4, 1.0, 0.0, Melee),
