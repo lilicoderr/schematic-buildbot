@@ -62,6 +62,8 @@ pub fn creative_slot(layout: &Layout, slot: i16, item_id: i32) -> PacketBuf {
 pub enum PlayerAction {
     PressShift,
     ReleaseShift,
+    /// Get up out of a bed (ordinal 2; 0 once the shift actions are gone).
+    StopSleeping,
     StartSprinting,
     StopSprinting,
 }
@@ -72,6 +74,8 @@ pub fn player_command(layout: &Layout, entity_id: i32, action: PlayerAction) -> 
     let ordinal = match action {
         PlayerAction::PressShift => 0,
         PlayerAction::ReleaseShift => 1,
+        PlayerAction::StopSleeping if layout.sneak_by_input => 0,
+        PlayerAction::StopSleeping => 2,
         PlayerAction::StartSprinting if layout.sneak_by_input => 1,
         PlayerAction::StopSprinting if layout.sneak_by_input => 2,
         PlayerAction::StartSprinting => 3,

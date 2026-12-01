@@ -33,6 +33,8 @@ pub struct Fake {
     /// Mobs in sight (type id, distance) and the armor worn.
     pub mobs: Vec<(i32, f64)>,
     pub armor: Vec<&'static str>,
+    /// Every cell walked through, in order.
+    pub trail: Vec<Cell>,
 }
 
 pub fn name(s: &str) -> &'static str {
@@ -45,7 +47,7 @@ pub fn name(s: &str) -> &'static str {
 
 impl Fake {
     pub fn new(world: Synth, cell: Cell, items: &[(&'static str, i32)]) -> Self {
-        Fake { world, feet: cell_feet(cell), inv: items.iter().copied().collect(), sneaking: false, mine: Default::default(), dry_water: false, bridges: false, gap_calls: 0, boat: false, looks: 0, dodge_once: None, mobs: Vec::new(), armor: Vec::new() }
+        Fake { world, feet: cell_feet(cell), inv: items.iter().copied().collect(), sneaking: false, mine: Default::default(), dry_water: false, bridges: false, gap_calls: 0, boat: false, looks: 0, dodge_once: None, mobs: Vec::new(), armor: Vec::new(), trail: Vec::new() }
     }
 
     fn eye(&self) -> Vec3 {
@@ -161,6 +163,7 @@ impl NetherBody for Fake {
     }
     fn walk(&mut self, route: &[Cell]) -> Result<()> {
         assert_eq!(route.first(), Some(&self.cell()));
+        self.trail.extend_from_slice(route);
         for w in route.windows(2) {
             assert_eq!((w[0].0 - w[1].0).abs() + (w[0].2 - w[1].2).abs(), 1, "{route:?}");
             assert!((-2..=1).contains(&(w[1].1 - w[0].1)));

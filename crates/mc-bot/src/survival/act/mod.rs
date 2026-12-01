@@ -7,6 +7,7 @@
 pub mod animals;
 pub mod boat;
 pub mod boat_live;
+pub mod bed;
 pub mod boat_sail;
 #[cfg(test)]
 mod boat_tests;

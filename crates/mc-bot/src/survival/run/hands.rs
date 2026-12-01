@@ -185,6 +185,18 @@ impl Body for Hands {
     fn respawn(&mut self) -> Res<()> {
         self.come_back().map_err(|e| Fail::Lost(format!("could not respawn: {e}")))
     }
+    fn place_bed(&mut self, item: &str, foot: BlockPos, toward: (i32, i32)) -> Res<()> {
+        let r = Hands::place_bed(self, item, foot, toward);
+        sorted(self, r)
+    }
+    fn sleep_in_bed(&mut self, at: BlockPos) -> Res<()> {
+        let r = self.click_bed_to_sleep(at);
+        sorted(self, r)
+    }
+    fn wake_up(&mut self) -> Res<()> {
+        let r = self.leave_bed();
+        sorted(self, r)
+    }
     fn rest(&mut self, millis: u64) -> Res<()> {
         let r = self.idle(Duration::from_millis(millis));
         sorted(self, r)

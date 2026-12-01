@@ -4,6 +4,8 @@
 
 use super::body::{soft, Body, Fail, Res};
 use super::ctx::Run;
+use crate::survival::nether::dimension::Dim;
+use crate::survival::nether::search::seek_enders;
 use super::endermen::{choose_source, hunt, is_cover, tunnel_plan, warped_clue, Ender, EnderBody, Options, Source, EYE};
 use super::explore::Explorer;
 use super::ground::{liquid, passable};
@@ -55,6 +57,17 @@ pub struct RunEnder<'a, B: Body> {
 }
 
 impl<B: Body> RunEnder<'_, B> {
+    /// The Nether search: lava-aware travel toward a warped forest or along a spiral, with no
+    /// day or night gating (the Nether has no day). Errors from the action layer are retries.
+    fn explore_nether(&mut self) -> Res<()> {
+        let Some(nb) = self.run.body.nether() else { return soft("this body cannot travel in the Nether") };
+        match seek_enders(nb, &mut self.explorer.nether) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::Other => soft(e.to_string()),
+            Err(e) => Err(Fail::Lost(e.to_string())),
+        }
+    }
+
     /// Rise out of the water, one block at a time, until feet and head are in the air.
     fn come_up(&mut self) -> Res<()> {
         for _ in 0..40 {
@@ -119,6 +132,9 @@ impl<B: Body> EnderBody for RunEnder<'_, B> {
     fn fight(&mut self, millis: u64) -> Res<bool> { self.run.body.fight_around(millis) }
     fn collect(&mut self, items: &[&str], radius: f64) -> Res<()> { self.run.body.collect(items, radius) }
     fn explore(&mut self) -> Res<()> {
+        if self.run.body.dimension() == Some(Dim::Nether) {
+            return self.explore_nether();
+        }
         // a warped forest has the most endermen: head for its nylium when one is in view
         let feet = self.run.body.feet();
         if let Some(c) = warped_clue(&|c| name_at(&self.run.body, c), feet, 48, feet.1 + 12, feet.1 - 24) {

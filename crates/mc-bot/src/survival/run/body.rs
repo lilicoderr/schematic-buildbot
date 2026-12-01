@@ -30,6 +30,21 @@ pub fn soft<T>(why: impl Into<String>) -> Res<T> {
     Err(Fail::Soft(why.into()))
 }
 
+/// What the planner counts as owned: the bag, plus the armor worn (`worn_armor`) and the off-hand
+/// shield (`has_shield`). Only planning reads this; the bag alone (`carried`) is what crafting,
+/// storing and dropping work on. `has_shield` does not say which shield, so a bag shield is not
+/// counted a second time.
+pub fn owned<B: Body + ?Sized>(body: &B) -> Inventory {
+    let mut have = body.carried();
+    for piece in body.worn_armor() {
+        have.add(piece, 1, None);
+    }
+    if body.has_shield() && !have.items.contains_key("shield") {
+        have.add("shield", 1, None);
+    }
+    have
+}
+
 /// One crafting job: grid rows of item names ("" is a hole).
 #[derive(Debug, Clone)]
 pub struct CraftJob {
@@ -58,7 +73,8 @@ pub trait Body {
     fn feet(&self) -> Cell;
     /// Block name at `p`; `None` while the chunk is not loaded.
     fn block(&self, p: BlockPos) -> Option<&'static str>;
-    /// The carried items, tools with their remaining durability.
+    /// The carried items, tools with their remaining durability. Worn armor and the off-hand are
+    /// not in here (see [`owned`]), so no action that works on the bag reaches for them.
     fn carried(&self) -> Inventory;
     fn free_slots(&self) -> usize;
     fn food(&self) -> i32;
@@ -150,6 +166,20 @@ pub trait Body {
     /// Right-click the top of the block `p` holding `item` (hoe, seeds, bone meal).
     fn use_on(&mut self, _item: &str, _p: BlockPos) -> Res<()> {
         soft("this body cannot use items on blocks")
+    }
+    /// Place the bed `item` with its foot on `foot` and its head one cell toward `toward`
+    /// (cardinal). Both cells must be free and the foot must stand on something.
+    fn place_bed(&mut self, _item: &str, _foot: BlockPos, _toward: (i32, i32)) -> Res<()> {
+        soft("this body cannot place a bed")
+    }
+    /// Right-click the bed at `at` to lie down (refused by the server with monsters near or in
+    /// the day). Returns Ok when the click was sent; whether the bot sleeps shows in the time.
+    fn sleep_in_bed(&mut self, _at: BlockPos) -> Res<()> {
+        soft("this body cannot sleep")
+    }
+    /// Get up out of a bed (player command: stop sleeping).
+    fn wake_up(&mut self) -> Res<()> {
+        soft("this body cannot leave a bed")
     }
     /// The `age` of the crop block at `p`, if it is one.
     fn crop_age(&self, _p: BlockPos) -> Option<u8> {

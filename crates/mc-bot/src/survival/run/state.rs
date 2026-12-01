@@ -24,6 +24,8 @@ pub struct State {
     /// Blocks the bot placed and has not taken back.
     pub placed: BTreeSet<Cell>,
     pub home: Option<Cell>,
+    /// The early order's stack of cooked meat was reached once: it is not farmed again.
+    pub meat_done: bool,
     /// The server and goal this file belongs to ([`identity`]).
     pub world: Option<String>,
     /// Seconds of run time used by earlier sessions (the `--minutes` budget carries over).
@@ -51,6 +53,9 @@ impl State {
         out.push_str(&format!("elapsed {}
 ", self.used()));
         out.extend(self.home.map(|c| format!("home {}\n", show(c))));
+        if self.meat_done {
+            out.push_str("meat-done\n");
+        }
         out.extend(self.death.map(|c| {
             let dim = self.death_dim.map_or(String::new(), |d| format!(" {}", d.name()));
             format!("death {} {}{dim}\n", show(c), self.death_at.unwrap_or(0))
@@ -78,6 +83,7 @@ impl State {
                 "world" => s.world = Some(w.get(1)?.to_string()),
                 "elapsed" => s.elapsed = w.get(1)?.parse().ok()?,
                 "home" => s.home = Some(cell(&w[1..])?),
+                "meat-done" => s.meat_done = true,
                 "death" => {
                     s.death = Some(cell(&w[1..])?);
                     s.death_at = w.get(4).and_then(|t| t.parse().ok()).filter(|&t| t > 0);

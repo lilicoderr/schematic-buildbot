@@ -157,28 +157,50 @@ pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
 
 /// [`survive_until`] with a chosen reserve (`None`: just the goal).
 pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
-    let have = run.body.carried();
-    let first = crate::survival::plan::early::early_stages(&have);
     // monsters are hunted (spiders, for the bow's string) only in the stage that carries the bow;
     // the flag is put back on every exit
     let before = run.hunt_hostile;
-    let mut out = Outcome::Done;
-    for stage in first.into_iter().chain(goal.stages(&have, reserve)) {
-        run.hunt_hostile = goal.has_hook() && stage.contains_key("bow");
-        match run.run(&stage) {
-            Outcome::Done => {}
-            other => {
-                out = other;
-                break;
-            }
-        }
-    }
+    let out = run_stages(run, goal, reserve);
     run.hunt_hostile = before;
     if out != Outcome::Done {
         return out;
     }
     if goal.has_hook() {
         return crate::survival::dragon::run_stage(run, goal);
+    }
+    Outcome::Done
+}
+
+/// The early steps, then the goal's stages; see [`survive_with`].
+fn run_stages<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
+    let have = crate::survival::run::body::owned(&run.body);
+    let first = crate::survival::plan::early::early_stages(&have);
+    // goals without the early order keep their stages as made before any step ran
+    let early = crate::survival::run::early_order::applies(goal);
+    let up_front = if early { Vec::new() } else { goal.stages(&have, reserve) };
+    for stage in first {
+        run.hunt_hostile = goal.has_hook() && stage.contains_key("bow");
+        match run.run(&stage) {
+            Outcome::Done => {}
+            other => return other,
+        }
+    }
+    let stages = if early {
+        // the early order (wool, bed, cooked meat) before the goal's own stages; see `early_order`
+        run.hunt_hostile = false;
+        if let Err(stop) = crate::survival::run::early_order::run_early(run, goal) {
+            return stop;
+        }
+        goal.stages(&run.body.carried(), reserve)
+    } else {
+        up_front
+    };
+    for stage in stages {
+        run.hunt_hostile = goal.has_hook() && stage.contains_key("bow");
+        match run.run(&stage) {
+            Outcome::Done => {}
+            other => return other,
+        }
     }
     Outcome::Done
 }
