@@ -35,7 +35,9 @@ pub(super) struct Shelter {
 
 /// Steps of a staircase shelter: two or three below the surface.
 const STAIR_STEPS: usize = 3;
-const STAIR_MIN: usize = 2;
+/// Plan B: the staircase is at least three blocks down (shorter ones are not dug; the hillside or
+/// the hut is the fallback).
+const STAIR_MIN: usize = 3;
 /// Blocks carried before dusk: a hut takes [`HUT_BLOCKS`], so the spare stock is that many.
 pub const SPARE_BLOCKS: u32 = HUT_BLOCKS;
 /// From this time of day (ticks, dusk is 12000) the spare blocks are gathered, not waited for.
