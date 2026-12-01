@@ -147,6 +147,7 @@ impl Tracker {
                 if event == 3 && self.mobs.remove(&eid).is_some() {
                     self.killed.push(eid);
                 }
+                self.end.event(eid, event);
                 self.shield_disabled |= eid == own && event == 30;
             }
             wire::CB_SET_ENTITY_DATA => {
@@ -285,6 +286,24 @@ mod tests {
             b.write_f64(v);
         }
         t.on_packet(1, wire::CB_ADD_ENTITY, &mut b).unwrap();
+    }
+
+    #[test]
+    fn a_dragon_removed_while_alive_is_not_dead_its_death_event_is() {
+        // the server also removes entities out of tracking range: that is not a death
+        let mut t = Tracker::default();
+        add(&mut t, 10, E::ENDER_DRAGON);
+        let mut rm = PacketBuf::new();
+        rm.write_varint(1);
+        rm.write_varint(10);
+        t.on_packet(1, wire::CB_REMOVE_ENTITIES, &mut rm).unwrap();
+        assert!(t.end.dragon().is_none(), "the dragon is out of sight");
+        assert!(!t.end.dragon_dead(), "a removal while healthy must not end the fight");
+        let mut ev = PacketBuf::new();
+        ev.write_i32(10);
+        ev.write_u8(3);
+        t.on_packet(1, wire::CB_ENTITY_EVENT, &mut ev).unwrap();
+        assert!(t.end.dragon_dead(), "the death event ends the fight");
     }
 
     #[test]

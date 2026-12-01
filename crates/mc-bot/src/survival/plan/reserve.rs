@@ -33,7 +33,9 @@ pub fn with_reserve(wanted: &BTreeMap<String, u32>, have: &Inventory, r: Reserve
         out.entry("shield".to_string()).or_insert(1);
     }
     for (item, n) in list.into_iter().filter(|l| l.1 > 0) {
-        *out.entry(item.to_string()).or_default() += n;
+        let slot = out.entry(item.to_string()).or_default();
+        // arrows are a stock, not an extra: a wanted 64 already holds the reserve's 16
+        *slot = if item == "arrow" { (*slot).max(n) } else { *slot + n };
     }
     out
 }

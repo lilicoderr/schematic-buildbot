@@ -18,6 +18,7 @@ pub struct Saved {
     pub changed: HashMap<BlockPos, &'static str>,
     pub feet: Cell,
     pub animals: Vec<MockAnimal>,
+    pub spiders: Vec<(i32, Cell)>,
     pub blazes: Vec<(i32, f32)>,
 }
 
@@ -42,17 +43,18 @@ pub struct E2e {
 impl E2e {
     pub fn new(m: Mock) -> E2e {
         let mut saved = HashMap::new();
-        saved.insert(Dim::Nether, Saved { terrain: nether_world, changed: HashMap::new(), feet: (0, 64, 0), animals: Vec::new(), blazes: (1..=4).map(|i| (i, 20.0)).collect() });
+        saved.insert(Dim::Nether, Saved { terrain: nether_world, changed: HashMap::new(), feet: (0, 64, 0), animals: Vec::new(), spiders: Vec::new(), blazes: (1..=4).map(|i| (i, 20.0)).collect() });
         E2e { m, dim: Dim::Overworld, saved, mine: HashSet::new(), sneaking: false, enders: vec![Ender { id: 1, pos: (24.0, 64.0, 40.0), angry: false }, Ender { id: 2, pos: (30.0, 64.0, 50.0), angry: false }], kills: 0, spawned: 0, sim: Sim::new(), trips: Vec::new(), strong: Default::default(), die_in_end: 0 }
     }
 
     /// Leave the current dimension for `to`, standing at `at` there.
     pub fn switch(&mut self, to: Dim, at: Cell) {
         let from = self.dim;
-        let mut s = self.saved.remove(&to).unwrap_or(Saved { terrain: if to == Dim::End { end_world } else { overworld }, changed: HashMap::new(), feet: at, animals: Vec::new(), blazes: Vec::new() });
+        let mut s = self.saved.remove(&to).unwrap_or(Saved { terrain: if to == Dim::End { end_world } else { overworld }, changed: HashMap::new(), feet: at, animals: Vec::new(), spiders: Vec::new(), blazes: Vec::new() });
         std::mem::swap(&mut self.m.terrain, &mut s.terrain);
         std::mem::swap(&mut self.m.changed, &mut s.changed);
         std::mem::swap(&mut self.m.animals, &mut s.animals);
+        std::mem::swap(&mut self.m.spiders, &mut s.spiders);
         std::mem::swap(&mut self.m.blazes, &mut s.blazes);
         s.feet = self.m.feet;
         self.saved.insert(from, s);
@@ -95,6 +97,9 @@ impl Body for E2e {
     fn threat(&self) -> crate::survival::run::arbiter::Threat { self.m.threat() }
     fn creepers(&self) -> Vec<Cell> { self.m.creepers() }
     fn animals(&self, radius: f64) -> Vec<Animal> { self.m.animals(radius) }
+    fn hostiles_near(&self, at: Cell, radius: f64) -> u32 { self.m.hostiles_near(at, radius) }
+    fn is_night(&self) -> bool { self.m.is_night() }
+    fn day_time(&self) -> Option<i64> { self.m.day_time() }
     fn blazes(&self) -> Vec<BlazeSeen> { self.m.blazes() }
     fn crop_age(&self, p: BlockPos) -> Option<u8> { self.m.crop_age(p) }
     fn dimension(&self) -> Option<Dim> { Some(self.dim) }
@@ -121,6 +126,7 @@ impl Body for E2e {
         if self.dim != Dim::Overworld {
             self.switch(Dim::Overworld, (0, 64, 0));
         }
+        // the death took the bow; its string comes back from the spiders of the night (see `Mock`)
         self.m.respawn()
     }
     fn wear_best(&mut self) -> Res<()> { Ok(()) }

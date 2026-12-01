@@ -268,5 +268,24 @@ mod tests {
         let b = parse(&args(&["--want", "iron_ingot=3", "localhost:1"]));
         assert!(b.goal.is_none() && b.wanted["iron_ingot"] == 3);
     }
+
+    #[test]
+    fn a_hook_goal_with_the_iron_set_plans_no_diamond_hunt_or_pickaxe() {
+        use mc_bot::survival::goal::IRON_SET;
+        let a = parse(&args(&["--goal", "nether-portal", "localhost:1"]));
+        let goal = a.goal.expect("--goal nether-portal");
+        let mut have = Inventory::default();
+        for item in IRON_SET {
+            have.add(item, 1, None);
+        }
+        let wanted = goal.wanted();
+        assert!(!wanted.contains_key("diamond_pickaxe") && !wanted.contains_key("obsidian"), "{wanted:?}");
+        let p = plan(&wanted, &have);
+        let diamond: Vec<&str> = p.tasks.iter().map(|t| t.action.output().0).filter(|i| i.starts_with("diamond")).collect();
+        assert!(diamond.is_empty(), "diamond still planned: {diamond:?}");
+        for stage in goal.stages(&have, None) {
+            assert!(!stage.contains_key("diamond_pickaxe"), "{stage:?}");
+        }
+    }
 }
 

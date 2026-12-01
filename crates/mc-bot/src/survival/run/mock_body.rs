@@ -37,6 +37,7 @@ impl Body for Mock {
         }
         self.feet = to;
         self.breathe(if self.get(at(to)) == "water" { 10 } else { 4 });
+        self.spider_tick();
         Ok(())
     }
     fn air(&self) -> Option<i32> {
@@ -156,7 +157,8 @@ impl Body for Mock {
         for item in job.rows.iter().flatten().filter(|i| !i.is_empty()) {
             self.take(item, job.times)?;
         }
-        let per = if job.output.ends_with("_planks") || job.output == "stick" { 4 } else { 1 };
+        // the yield of one craft: four planks, sticks and arrows, one of the rest
+        let per = if job.output.ends_with("_planks") || job.output == "stick" || job.output == "arrow" { 4 } else { 1 };
         self.inv.add(&job.output, per * job.times, None);
         Ok(())
     }
@@ -216,8 +218,9 @@ impl Body for Mock {
     fn health(&self) -> f32 {
         self.health
     }
-    fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
-        self.hostiles
+    fn hostiles_near(&self, at: Cell, radius: f64) -> u32 {
+        let near = self.spiders.iter().filter(|(_, s)| f64::from(s.0 - at.0).hypot(f64::from(s.2 - at.2)) <= radius).count() as u32;
+        self.hostiles + near
     }
     fn foes(&self) -> Vec<super::body::Foe> {
         self.foes.clone()
@@ -383,6 +386,7 @@ impl Body for Mock {
         if let Some(t) = self.time.as_mut() {
             *t += (millis / 50) as i64;
         }
+        self.spider_tick();
         if self.hunger >= 18 {
             self.health = (self.health + 1.0).min(20.0);
         }

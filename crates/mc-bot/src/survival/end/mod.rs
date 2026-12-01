@@ -103,6 +103,8 @@ pub struct Obs<'a> {
     pub portal: Option<Vec3>,
     /// A carved pumpkin is on the head.
     pub helmet: bool,
+    /// The dragon's death was seen (the fight is over; see `EndWorld::dragon_dead`).
+    pub dragon_dead: bool,
 }
 
 impl Crystal {

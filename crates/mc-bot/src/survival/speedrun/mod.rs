@@ -55,7 +55,8 @@ pub fn run<B: Body>(run: &mut Run<B>) -> Outcome {
 pub fn chain<B: Body>(run: &mut Run<B>, speedrun: bool) -> Outcome {
     use crate::survival::nether::dimension::Dim;
     if !speedrun && run.body.dimension() == Some(Dim::Overworld) {
-        let portal_kit = [("bucket", 2), ("flint_and_steel", 1)].iter().map(|(k, n)| (k.to_string(), *n)).collect();
+        // the cast-frame portal (lava and water, no diamond pick) needs the cobblestone of its platform
+        let portal_kit = [("bucket", 2), ("flint_and_steel", 1), ("cobblestone", kit::CAST_BLOCKS)].iter().map(|(k, n)| (k.to_string(), *n)).collect();
         match run.run(&portal_kit) {
             Outcome::Done => {}
             other => return other,

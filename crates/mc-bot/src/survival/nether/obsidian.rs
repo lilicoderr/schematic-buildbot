@@ -218,6 +218,12 @@ pub fn choose_route(c: &ObsidianCtx) -> Option<Route> {
         .map(|(r, _)| r)
 }
 
+/// Empty buckets the cast route needs: one is filled with water and one with lava at the pool
+/// (`refill`). No water or lava bucket is listed, because the planner cannot make one.
+pub const CAST_BUCKETS: u32 = 2;
+/// Cobblestone the cast route places as its platform and backstops (`cast_frame`).
+pub const CAST_TEMP_BLOCKS: u32 = 32;
+
 /// The goal list for a route.
 pub fn wanted_for(r: Route) -> BTreeMap<String, u32> {
     let mut m: BTreeMap<String, u32> = ["iron_helmet", "iron_chestplate", "iron_sword", "flint_and_steel", "golden_helmet"]
@@ -226,7 +232,7 @@ pub fn wanted_for(r: Route) -> BTreeMap<String, u32> {
         Route::Carry => &[("obsidian", 10)],
         Route::MineExisting => &[("diamond_pickaxe", 1), ("obsidian", 10)],
         Route::PourAndMine => &[("diamond_pickaxe", 1), ("water_bucket", 1), ("obsidian", 10)],
-        Route::CastFrame => &[("bucket", 1), ("water_bucket", 1), ("cobblestone", 32)],
+        Route::CastFrame => &[("bucket", CAST_BUCKETS), ("cobblestone", CAST_TEMP_BLOCKS)],
     };
     m.extend(extra.iter().map(|&(k, n)| (k.to_string(), n)));
     m

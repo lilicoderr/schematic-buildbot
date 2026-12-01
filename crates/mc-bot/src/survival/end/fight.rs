@@ -4,8 +4,17 @@
 use super::cage::CageJob;
 use super::crystals::{shoot_open, Spike};
 use super::dragon::{self, Phase};
-use super::{breath, endermen, void, EndAct, Obs};
+use super::{breath, endermen, void, Crystal, EndAct, Obs};
 use crate::world::Vec3;
+
+/// Why the fight stops when no arrow can be shot at the crystals (see [`no_ammo`]).
+pub const NO_ARROWS: &str = "the End crystals fall only to arrows, and no bow with arrows is carried: the dragon run needs a bow and arrows before the fight";
+
+/// The crystals stand and nothing can be shot at them: no bow, or no arrow left. The fight then
+/// stops with [`NO_ARROWS`] rather than idling until the time runs out.
+pub fn no_ammo(crystals: &[Crystal], has_bow: bool, arrows: i32) -> bool {
+    !crystals.is_empty() && !(has_bow && arrows > 0)
+}
 
 /// What to do once the dragon is dead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,10 +114,13 @@ impl Fight {
                 Phase::Charging => EndAct::Shield { face: d.pos },
                 _ => dragon::shoot_flying(o, &d),
             }
-        } else if self.exit == Exit::Portal {
-            exit_walk(o)
+        } else if o.dragon_dead {
+            // the dragon died: into the exit portal (or stay)
+            if self.exit == Exit::Portal { exit_walk(o) } else { EndAct::Idle }
         } else {
-            EndAct::Idle
+            // lost sight, not dead: the server removes a dragon that is out of tracking range too,
+            // so go back to the island centre and wait there for it to come into view
+            centre_walk(o)
         };
         let act = match act {
             EndAct::Walk { to } => EndAct::Walk { to: super::route::next_step(o.grid, o.feet, to) },
@@ -131,7 +143,16 @@ fn look_guard(o: &Obs, act: EndAct) -> EndAct {
 /// After the dragon: step into the exit portal. Down from a tower first (never fly), then walk
 /// to the portal cell (or the fountain's foot while it is not seen), staying off the void edge.
 fn exit_walk(o: &Obs) -> EndAct {
-    let to = o.portal.unwrap_or(Vec3::new(dragon::FOUNTAIN.0, o.feet.y, dragon::FOUNTAIN.1));
+    walk_to(o, o.portal.unwrap_or(Vec3::new(dragon::FOUNTAIN.0, o.feet.y, dragon::FOUNTAIN.1)))
+}
+
+/// The island centre (the fountain), where a dragon that is out of sight is waited for.
+fn centre_walk(o: &Obs) -> EndAct {
+    walk_to(o, Vec3::new(dragon::FOUNTAIN.0, o.feet.y, dragon::FOUNTAIN.1))
+}
+
+/// Walk to `to` on the island, the guard blocks keeping off the void edge.
+fn walk_to(o: &Obs, to: Vec3) -> EndAct {
     if o.feet.horiz_dist(to) < 0.3 {
         return EndAct::Idle;
     }
