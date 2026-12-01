@@ -66,9 +66,7 @@ pub fn jump_ticks(from: Vec3, to: Vec3, stride: f64) -> Vec<Vec3> {
     out
 }
 
-/// A client tick. At most one move packet goes out per tick.
-pub const TICK_MS: u64 = 50;
-
+/// At most one move packet goes out per client tick (`crate::tick::tick_ms`).
 /// What the guard decided about one move.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Admit {
@@ -135,9 +133,9 @@ impl MoveGuard {
         }
         if let Some(at) = self.last_ms {
             let age = now_ms.saturating_sub(at);
-            if age < TICK_MS {
+            if age < crate::tick::tick_ms() {
                 self.stats.deferred += 1;
-                return Admit::Wait(TICK_MS - age);
+                return Admit::Wait(crate::tick::tick_ms() - age);
             }
         }
         self.last_ms = Some(now_ms);
@@ -227,7 +225,7 @@ mod tests {
     fn vanilla_violations(sent: &[(u64, Vec3)], start: Vec3) -> usize {
         let (mut good, mut accepted, mut tick, mut n, mut bad) = (start, start, 0u64, 0u32, 0);
         for &(t, p) in sent {
-            while t / TICK_MS > tick {
+            while t / crate::tick::tick_ms() > tick {
                 tick += 1;
                 good = accepted;
                 n = 0;
@@ -268,7 +266,7 @@ mod tests {
     fn assert_once_per_tick(sent: &[(u64, Vec3)]) {
         for w in sent.windows(2) {
             assert!(
-                w[1].0 - w[0].0 >= TICK_MS,
+                w[1].0 - w[0].0 >= crate::tick::tick_ms(),
                 "two moves within one tick: {w:?}"
             );
         }

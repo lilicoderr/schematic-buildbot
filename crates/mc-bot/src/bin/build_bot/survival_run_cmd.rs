@@ -46,9 +46,9 @@ struct Args {
 
 fn usage() -> String {
     tr!(
-        "usage: build-bot survival <schematic> <host:port> [options]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [options]\n  --name NAME     bot name (default SurvivalBot)\n  --state FILE    resume file (default survival-NAME.state)\n  --minutes N     stop gathering (resumably) after N minutes\n  --gather-area x1,z1,x2,z2  dig only there (repeatable; this or the next is required)\n  --allow-gather-anywhere  dig wherever it walks; MAY DAMAGE BUILDS\n  --protect x1,z1,x2,z2  never dig or place there (repeatable)\n  --bed-strike    kill the perched dragon with beds (default on for a speedrun with 5 beds; --no-bed-strike)
+        "usage: build-bot survival <schematic> <host:port> [options]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [options]\n  --name NAME     bot name (default SurvivalBot)\n  --state FILE    resume file (default survival-NAME.state)\n  --minutes N     stop gathering (resumably) after N minutes (game time)\n  --tick-rate N   game ticks per second, 20 by default (the server: /tick rate N)\n  --gather-area x1,z1,x2,z2  dig only there (repeatable; this or the next is required)\n  --allow-gather-anywhere  dig wherever it walks; MAY DAMAGE BUILDS\n  --protect x1,z1,x2,z2  never dig or place there (repeatable)\n  --bed-strike    kill the perched dragon with beds (default on for a speedrun with 5 beds; --no-bed-strike)
   --seed N        your world's seed, used to head for a forest and to snap the stronghold estimate\n  --then-build    gather all the build needs (scaffold too), then build it; run again to resume\n    --site x,y,z  where the bot stands when building starts (default: where it first joins)\n    --scaffold dirt|cobblestone   --build-state FILE\n1.21.1 offline-mode servers only. Without --then-build the bot ends with the materials in its\ninventory or in chests it placed. --then-build is not live-verified. Only run it where you may dig.",
-        "사용법: build-bot survival <설계도> <host:port> [옵션]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [옵션]\n  --name 이름     봇 이름 (기본 SurvivalBot)\n  --state 파일    이어하기 파일 (기본 survival-이름.state)\n  --minutes N     N분 뒤 채집 중단 (이어하기 가능)\n  --gather-area x1,z1,x2,z2  이 안에서만 팜 (반복 가능; 이것이나 다음 옵션이 필수)\n  --allow-gather-anywhere  다니는 곳 어디든 팜. 건축물이 손상될 수 있음\n  --protect x1,z1,x2,z2  이 영역은 파거나 놓지 않음 (반복 가능)\n  --bed-strike    앉은 용을 침대로 공격 (속도 달리기에 침대 5개 이상이면 기본 켜짐; --no-bed-strike)
+        "사용법: build-bot survival <설계도> <host:port> [옵션]\n       build-bot survival --want iron_ingot=3 [--want ...] <host:port> [옵션]\n  --name 이름     봇 이름 (기본 SurvivalBot)\n  --state 파일    이어하기 파일 (기본 survival-이름.state)\n  --minutes N     N분 뒤 채집 중단 (이어하기 가능, 게임 시간)\n  --tick-rate N   초당 게임 틱, 기본 20 (서버: /tick rate N)\n  --gather-area x1,z1,x2,z2  이 안에서만 팜 (반복 가능; 이것이나 다음 옵션이 필수)\n  --allow-gather-anywhere  다니는 곳 어디든 팜. 건축물이 손상될 수 있음\n  --protect x1,z1,x2,z2  이 영역은 파거나 놓지 않음 (반복 가능)\n  --bed-strike    앉은 용을 침대로 공격 (속도 달리기에 침대 5개 이상이면 기본 켜짐; --no-bed-strike)
   --seed N        내 월드의 시드. 숲 방향과 스트롱홀드 위치 보정에 씁니다 (선택)\n  --then-build    건축에 필요한 것(비계 포함)을 모두 모은 뒤 짓습니다. 다시 실행하면 이어합니다\n    --site x,y,z  건축을 시작할 때 봇이 설 자리 (기본: 처음 접속한 자리)\n    --scaffold dirt|cobblestone   --build-state 파일\n1.21.1 오프라인 모드 서버 전용. --then-build 가 없으면 재료는 인벤토리나 봇이 놓은 상자에\n남습니다. --then-build 는 실제 서버에서 아직 확인하지 않았습니다. 파도 되는 곳에서만 실행하세요."
     )
 }
@@ -72,6 +72,10 @@ fn parse(args: &[String]) -> Args {
             "--name" => out.name = value(),
             "--state" => out.state = Some(value()),
             "--minutes" => out.minutes = Some(value().parse().unwrap_or_else(|_| fail(usage()))),
+            "--tick-rate" => {
+                let rate: u32 = value().parse().unwrap_or_else(|_| fail(usage()));
+                mc_bot::tick::set_rate(rate).unwrap_or_else(|e| fail(e));
+            }
             "--seed" => out.seed = Some(value().parse().unwrap_or_else(|_| fail(usage()))),
             "--protect" => out.protected.push(area(&value()).unwrap_or_else(|| fail(usage()))),
             "--gather-area" => out.gather_areas.push(area(&value()).unwrap_or_else(|| fail(usage()))),
@@ -167,12 +171,17 @@ fn try_connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Res
     run.strongholds = a.seed.map(stronghold_positions).unwrap_or_default();
     let started = Instant::now();
     run.log = Box::new(move |line| {
-        let t = started.elapsed().as_secs();
+        // the log clock is game time: at 40 ticks per second two game seconds pass per wall second
+        let t = mc_bot::tick::game_secs(started.elapsed()) as u64;
         println!("[{:02}:{:02}] {line}", t / 60, t % 60);
     });
     // the budget counts the time of earlier sessions of this state file too
     let used = run.state.elapsed;
-    run.deadline = a.minutes.map(|m| started + Duration::from_secs((m * 60).saturating_sub(used)));
+    // the budget is game time: at a higher tick rate the same game minutes take less wall time
+    run.deadline = a.minutes.map(|m| {
+        let game = (m * 60).saturating_sub(used) as f64;
+        started + Duration::from_secs_f64(game * f64::from(mc_bot::tick::BASE_RATE) / f64::from(mc_bot::tick::rate()))
+    });
     Ok(run)
 }
 

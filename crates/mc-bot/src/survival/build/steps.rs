@@ -98,7 +98,7 @@ pub fn may_remove(placed_by_us: bool, found: &str) -> std::result::Result<(), St
 /// to be in sight: if it is not from here, from a nearby spot with a way back. Returns false if
 /// it was gone already.
 pub fn remove(h: &mut Hands, at: BlockPos, ours: bool) -> Result<bool> {
-    h.idle(Duration::from_millis(50))?;
+    h.idle(crate::tick::tick())?;
     if !h.is_solid(at) {
         return Ok(false);
     }

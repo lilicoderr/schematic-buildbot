@@ -199,7 +199,8 @@ impl Body for Hands {
         sorted(self, r)
     }
     fn rest(&mut self, millis: u64) -> Res<()> {
-        let r = self.idle(Duration::from_millis(millis));
+        // the wait is game time: scaled to this run's tick rate (see `crate::tick`)
+        let r = self.idle(crate::tick::game_wait(Duration::from_millis(millis)));
         sorted(self, r)
     }
 }

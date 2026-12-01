@@ -18,7 +18,9 @@ use std::time::{Duration, Instant};
 
 /// Combat's packets (the bridge driver and the ghast watch need them) and the dimension ones.
 const WATCH: &[i32] = &[CB_LOGIN, CB_RESPAWN, 1, 31, 32, 46, 47, 60, 66, 88, 90, 112];
-const TICK: Duration = Duration::from_millis(50);
+fn tick() -> Duration {
+    crate::tick::tick()
+}
 
 fn tapped() -> &'static [i32] {
     static ALL: std::sync::OnceLock<Vec<i32>> = std::sync::OnceLock::new();
@@ -116,11 +118,11 @@ impl Traveller {
                     let Some(path) = out else { return fail("no safe way out of the portal") };
                     super::body::NetherBody::walk(&mut self.fighter.hands, &path)?;
                 }
-                Act::StayOut => self.pace(TICK)?,
+                Act::StayOut => self.pace(tick())?,
                 Act::WalkIn => self.walk_where(&|c| c == (foot.x, foot.y, foot.z))?,
                 Act::Hold => {
                     self.fighter.hands.client.send_pos_look(true)?;
-                    self.pace(TICK)?;
+                    self.pace(tick())?;
                 }
                 Act::Arrived(dim) => {
                     let entry = Place { dim: from, at: foot };
@@ -143,7 +145,7 @@ impl Traveller {
     fn arrive(&mut self, entry: Place) -> Result<()> {
         let end = Instant::now() + Duration::from_secs(30);
         let exit = loop {
-            self.pace(TICK)?;
+            self.pace(tick())?;
             let c = self.fighter.hands.cell();
             let found = self.fighter.hands.find_blocks(&["nether_portal"], 4, 1).first().copied();
             let floor = self.fighter.hands.block_name(BlockPos::new(c.0, c.1 - 1, c.2));

@@ -81,7 +81,7 @@ impl Hands {
     }
 
     fn dig(&mut self, pos: BlockPos, under_feet: bool) -> Result<Dug> {
-        self.idle(Duration::from_millis(50))?;
+        self.idle(crate::tick::tick())?;
         let Some(block) = self.block_name(pos) else { return fail("the block's chunk is not loaded") };
         if matches!(block, "air" | "cave_air" | "water" | "lava") {
             return fail(format!("nothing to dig at {pos:?} ({block})"));

@@ -14,7 +14,9 @@ use crate::survival::moves::clutch::Dim as ClutchDim;
 use crate::world::BlockPos;
 use std::time::{Duration, Instant};
 
-const TICK: Duration = Duration::from_millis(50);
+fn tick() -> Duration {
+    crate::tick::tick()
+}
 const PORTALS: &[&str] = &["nether_portal", "end_portal"];
 
 fn lost<T>(r: crate::survival::act::error::Result<T>) -> Res<T> {
@@ -66,7 +68,7 @@ pub fn cross(f: &mut Fighter) -> Res<()> {
         let inside = now == from && in_portal(f);
         match crossing.tick(now, inside) {
             Act::StayOut if inside => step_out(f)?,
-            Act::StayOut => pace(f, TICK)?,
+            Act::StayOut => pace(f, tick())?,
             Act::WalkIn => {
                 let goal = (foot.x, foot.y, foot.z);
                 let Some(path) = route(&f.hands, f.hands.cell(), &|c| c == goal) else { return soft("no safe way into the portal") };
@@ -74,7 +76,7 @@ pub fn cross(f: &mut Fighter) -> Res<()> {
             }
             Act::Hold => {
                 lost(f.hands.client.send_pos_look(true))?;
-                pace(f, TICK)?;
+                pace(f, tick())?;
             }
             Act::Arrived(_) => return arrive(f),
             Act::Fail(why) => return soft(why),
@@ -98,7 +100,7 @@ fn arrive(f: &mut Fighter) -> Res<()> {
     f.tracker = Default::default();
     let end = Instant::now() + Duration::from_secs(30);
     loop {
-        pace(f, TICK)?;
+        pace(f, tick())?;
         let c = f.hands.cell();
         if f.hands.client.chunks.loaded() && f.hands.block_name(BlockPos::new(c.0, c.1 - 1, c.2)).is_some() {
             break;

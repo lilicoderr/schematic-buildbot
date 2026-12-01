@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 
 /// Fall distance per tick while dropping off an edge.
 const FALL_STEP: f64 = 0.5;
-const TICK: Duration = Duration::from_millis(50);
 /// The "kick" reason of a bot that stopped because another bot of its build failed.
 pub const STOPPED: &str = "stopped: another bot of this build failed";
 
@@ -382,7 +381,7 @@ impl PlayClient {
         self.conn.send(id, s.as_slice())
     }
 
-    /// Wait for the next 20 Hz tick boundary while answering incoming packets.
+    /// Wait for the next game tick boundary (the run's tick rate, 20 Hz by default) while answering incoming packets.
     pub(crate) fn tick(&mut self) -> io::Result<()> {
         loop {
             self.pump_once()?;
@@ -392,7 +391,8 @@ impl PlayClient {
         }
         let now = Instant::now();
         // after a pause start over: catching up would send several moves in one server tick
-        self.next_tick = if now > self.next_tick + TICK / 2 { now + TICK } else { self.next_tick + TICK };
+        let step = crate::tick::tick();
+        self.next_tick = if now > self.next_tick + step / 2 { now + step } else { self.next_tick + step };
         Ok(())
     }
 

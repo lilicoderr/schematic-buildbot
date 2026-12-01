@@ -16,7 +16,7 @@ impl Fighter {
     pub fn place_tactical(&mut self, at: BlockPos) -> Result<()> {
         self.lower_shield()?;
         let Some(item) = kit::FILLERS.iter().copied().find(|f| self.hands.count_of(f) > 0) else {
-            return self.hands.idle(std::time::Duration::from_millis(50));
+            return self.hands.idle(crate::tick::tick());
         };
         match self.hands.place_block_within(item, at, super::kit::PLACE_WAIT) {
             Ok(()) => {
@@ -76,7 +76,7 @@ impl Fighter {
                 }
             }
         } else {
-            self.hands.idle(std::time::Duration::from_millis(50))?;
+            self.hands.idle(crate::tick::tick())?;
         }
         if let Some(weapon) = super::supply_live::sturdy_weapon(&self.hands) {
             self.hands.equip(weapon)?;
