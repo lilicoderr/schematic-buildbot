@@ -143,7 +143,7 @@ impl<B: Body> Run<B> {
             fake_ores: 0,
             night_noted: None,
             no_prey: std::collections::BTreeSet::new(),
-            no_progress_limit: std::time::Duration::from_secs(90),
+            no_progress_limit: NO_PROGRESS_LIMIT,
             in_night: false,
             portal_in,
             end_portal,
@@ -243,6 +243,22 @@ impl<B: Body> Run<B> {
         SCAFFOLD.into_iter().find(|s| inv.items.get(*s).is_some_and(|n| *n > 0))
     }
 
+    /// Whether a wait (hunt, walk, craft, smelt) has made no progress for [`Run::no_progress_limit`]:
+    /// progress is a step taken or the count of its item changed. Then the wait says which it was
+    /// and gives up (a soft failure), so the runner moves on. Progress restarts the clock.
+    pub(super) fn stalled(&mut self, watch: &mut Progress, cell: crate::nav::Cell, count: u32, what: &str) -> bool {
+        if watch.cell != cell || watch.count != count {
+            *watch = Progress { at: Instant::now(), cell, count };
+            return false;
+        }
+        if watch.at.elapsed() <= self.no_progress_limit {
+            return false;
+        }
+        let secs = self.no_progress_limit.as_secs();
+        self.say(format!("{what}: no item gained and no step taken for {secs} s: moving on"));
+        true
+    }
+
     /// Every [`BEAT`]: where the bot is, how it is, what it carries and what it is doing. Called
     /// from every step and every planning round, so a line comes at least every 30 seconds.
     pub(super) fn heartbeat(&mut self) {
@@ -303,5 +319,23 @@ impl<B: Body> Run<B> {
             }
         }
         Ok(moved)
+    }
+}
+
+/// The no-progress limit of every wait (gathering, hunting, walking, crafting and smelting): a
+/// wait that makes no step and gains nothing for this long gives up and says why.
+pub const NO_PROGRESS_LIMIT: Duration = Duration::from_secs(90);
+
+/// The progress mark of one wait: when it last changed, and what it stood on and carried then.
+#[derive(Debug, Clone)]
+pub struct Progress {
+    pub(super) at: Instant,
+    pub(super) cell: crate::nav::Cell,
+    pub(super) count: u32,
+}
+
+impl Progress {
+    pub fn new(cell: crate::nav::Cell, count: u32) -> Self {
+        Progress { at: Instant::now(), cell, count }
     }
 }

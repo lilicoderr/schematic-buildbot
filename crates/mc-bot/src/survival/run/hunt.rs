@@ -4,7 +4,7 @@
 //! the run was allowed to: the combat guard does the killing.
 
 use super::body::{soft, Animal, Body, Fail, Res};
-use super::ctx::Run;
+use super::ctx::{Progress, Run};
 use super::early_order::{WOOL, WOOL_FOR_BED};
 use super::explore::Explorer;
 use super::gather::DROPS;
@@ -142,6 +142,7 @@ impl<B: Body> Run<B> {
         let total = self.body.count(item) + count;
         let (mut idle, mut misses) = (0, 0);
         let mut failed: BTreeMap<i32, u32> = BTreeMap::new();
+        let mut watch = Progress::new(self.body.feet(), self.body.count(item));
         for _ in 0..MAX_ROUNDS {
             self.upkeep()?;
             if self.body.free_slots() <= 4 {
@@ -161,6 +162,10 @@ impl<B: Body> Run<B> {
                 }
                 self.wait_for_monsters(explorer)?;
                 continue;
+            }
+            // a step or a change in the count is progress; none for the limit ends the hunt
+            if self.stalled(&mut watch, self.body.feet(), self.body.count(item), &format!("hunt:{item}")) {
+                return soft(format!("hunting {item}: no progress"));
             }
             let mut animals = self.body.animals(SEARCH);
             animals.retain(|a| failed.get(&a.id).is_none_or(|n| *n < GIVE_UP_ON));

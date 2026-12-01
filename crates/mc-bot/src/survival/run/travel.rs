@@ -2,7 +2,7 @@
 
 use super::arbiter::{drifted, in_zone, keep_away, set_no_detour, WalkScope, AVOID_REPLANS, ZONE_STEP};
 use super::body::{soft, Body, Fail, Res};
-use super::ctx::Run;
+use super::ctx::{Progress, Run};
 use super::ground::passable;
 use super::moves::{Kind, Move};
 use super::path::{find, Costs, Limits, NEAR};
@@ -110,6 +110,7 @@ impl<B: Body> Run<B> {
         let mut failures: HashMap<Cell, u32> = HashMap::new();
         let mut last = String::from("no safe way found");
         let mut drifts = 0;
+        let mut watch = Progress::new(self.body.feet(), 0);
         for _ in 0..REPLANS {
             self.heartbeat();
             if goal(&self.body, self.body.feet()) {
@@ -138,6 +139,9 @@ impl<B: Body> Run<B> {
             for step in &way {
                 if self.upkeep()? {
                     break;
+                }
+                if self.stalled(&mut watch, self.body.feet(), 0, "walk") {
+                    return soft(format!("walking: no progress, last: {last}"));
                 }
                 self.breathe_in_time()?;
                 match self.do_move(step) {

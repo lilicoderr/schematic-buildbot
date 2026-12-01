@@ -1,7 +1,7 @@
 //! Craft and smelt tasks.
 
 use super::body::{soft, Body, CraftJob, Res, SmeltJob};
-use super::ctx::Run;
+use super::ctx::{Progress, Run};
 use super::grid::{cells, fill};
 use super::wood::{Woods, SPECIES};
 
@@ -32,8 +32,12 @@ impl<B: Body> Run<B> {
         }
         let shape = cells(pattern, inputs, table);
         let mut left = times;
+        let mut watch = Progress::new(self.body.feet(), self.body.count(item));
         while left > 0 {
             self.upkeep()?;
+            if self.stalled(&mut watch, self.body.feet(), self.body.count(item), &format!("craft:{item}")) {
+                return soft(format!("crafting {item}: no progress"));
+            }
             let carried = self.body.carried().items;
             let names = |i: usize| woods.names(&inputs[i].0);
             // planks keep the wood of the log they are cut from
@@ -80,8 +84,12 @@ impl<B: Body> Run<B> {
         self.have_ready(&woods.names(input), count)?;
         self.have_ready(&woods.names(fuel), fuel_count)?;
         let mut left = count;
+        let mut watch = Progress::new(self.body.feet(), self.body.count(item));
         while left > 0 {
             self.upkeep()?;
+            if self.stalled(&mut watch, self.body.feet(), self.body.count(item), &format!("smelt:{item}")) {
+                return soft(format!("smelting {item}: no progress"));
+            }
             let mut batch = left.min(64);
             let burn = |b: u32| (u64::from(fuel_count) * u64::from(b)).div_ceil(u64::from(count)) as u32;
             let input_name = woods.names(input).into_iter().find(|n| self.body.count(n) >= batch);

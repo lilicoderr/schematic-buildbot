@@ -266,3 +266,30 @@ fn a_gathering_with_no_progress_says_why_and_gives_up() {
     assert_ne!(outcome, Outcome::Done, "{:?}", lines.borrow());
     assert!(lines.borrow().iter().any(|l| l.contains("no item gained and no step taken")), "{:?}", lines.borrow());
 }
+
+/// Live R14: the 90 s watchdog covered gathering only. A hunt, a walk, a craft or a smelt that
+/// makes no step and gains nothing for the limit now gives up the same way; a step or a change in
+/// the count restarts the clock.
+#[test]
+fn every_wait_gives_up_after_the_no_progress_limit_and_a_step_restarts_it() {
+    use super::ctx::Progress;
+    let mut r = run(Mock::new(oaks), State::default());
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    let feet = r.body.feet();
+    let ago = Instant::now() - (r.no_progress_limit + Duration::from_secs(30));
+    // a hunt with no step and no animal gained: given up, and the line says which wait it was
+    let mut hunt = Progress::new(feet, 0);
+    hunt.at = ago;
+    assert!(r.stalled(&mut hunt, feet, 0, "hunt:beef"));
+    assert!(lines.borrow().iter().any(|l| l.contains("hunt:beef") && l.contains("no item gained and no step taken")), "{:?}", lines.borrow());
+    // a step taken restarts the clock
+    let mut walk = Progress::new(feet, 0);
+    walk.at = ago;
+    assert!(!r.stalled(&mut walk, (feet.0 + 1, feet.1, feet.2), 0, "walk"));
+    // a count gained restarts it too (a craft or a smelt output)
+    let mut craft = Progress::new(feet, 0);
+    craft.at = ago;
+    assert!(!r.stalled(&mut craft, feet, 1, "craft:stone_pickaxe"));
+}
