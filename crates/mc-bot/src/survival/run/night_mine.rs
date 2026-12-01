@@ -103,7 +103,9 @@ impl<B: Body> Run<B> {
     /// What the plan still wants from the rock: the ores of its gather tasks, and stone.
     fn refresh_needs(&mut self, t: &mut Tunnel) {
         t.age = 0;
-        let plan = self.current_plan(&self.wanted.clone());
+        // the night's work is planned from the whole goal: the stage in progress may be done
+        let goal = if self.goal_wanted.is_empty() { self.wanted.clone() } else { self.goal_wanted.clone() };
+        let plan = self.current_plan(&goal);
         let mut ores = Vec::new();
         let mut stone = false;
         for task in &plan.tasks {
@@ -200,7 +202,7 @@ impl<B: Body> Run<B> {
 
     /// The next craft or smelt of the plan (raw food counts), done at a station in the tunnel.
     fn night_craft(&mut self, t: &mut Tunnel) -> Res<bool> {
-        let mut wanted = self.wanted.clone();
+        let mut wanted = if self.goal_wanted.is_empty() { self.wanted.clone() } else { self.goal_wanted.clone() };
         if let Some((item, n)) = self.food_wants() {
             wanted.insert(item, n);
         }

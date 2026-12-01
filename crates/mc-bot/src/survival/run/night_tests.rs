@@ -638,3 +638,28 @@ fn a_hut_shelter_digs_on_from_inside_at_night_instead_of_resting() {
     assert!(worked, "the hut's night digs on from inside: feet {:?}, lines {:?}", r.body.feet(), lines.borrow());
     assert_ne!(r.body.feet(), (0, 60, 0), "the bot moved underground");
 }
+
+/// Live R21 (2x): the night began in the stage "craft 1 x stone_pickaxe", which was already done:
+/// the tunnel planned from that stage alone (nothing to fetch) and the bot rested sealed all night.
+/// The night's work is planned from the whole goal (the iron set), not from the current stage.
+#[test]
+fn the_night_plans_its_digging_from_the_goal_not_from_a_finished_stage() {
+    use super::night_mine::Tunnel;
+    let hut = |p: BlockPos| if p.y >= 64 || (p.x == 0 && p.z == 0 && (p.y == 60 || p.y == 61)) { "air" } else { "stone" };
+    let mut m = Mock::new(hut);
+    m.time = Some(13_000);
+    m.inv.add("wooden_pickaxe", 1, None);
+    m.inv.add("stone_pickaxe", 1, None);
+    m.inv.add("cobblestone", 4, None);
+    let mut r = Run::new(m, State::default());
+    r.body.feet = (0, 60, 0);
+    // the stage in progress is satisfied (the stone pickaxe is held); the goal is the iron set
+    r.wanted.insert("stone_pickaxe".into(), 1);
+    r.goal_wanted = crate::survival::goal::Goal::IronGear.wanted();
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    let mut t = Tunnel::start(r.body.feet(), None);
+    let worked = r.night_round(&mut t).unwrap();
+    assert!(worked, "the goal still needs stone and ore: the bot digs: feet {:?}, lines {:?}", r.body.feet(), lines.borrow());
+}

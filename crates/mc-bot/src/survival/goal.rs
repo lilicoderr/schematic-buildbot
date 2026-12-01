@@ -220,6 +220,7 @@ pub fn reserve_for(goal: &Goal) -> Reserve {
 
 /// [`survive_until`] with a chosen reserve (`None`: just the goal).
 pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
+    run.goal_wanted = goal.wanted();
     // monsters are hunted (spiders, for the bow's string) only in the stage that carries the bow;
     // the flag is put back on every exit
     let before = run.hunt_hostile;
