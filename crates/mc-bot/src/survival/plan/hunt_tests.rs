@@ -86,3 +86,42 @@ fn other_cooked_food_counts_toward_the_food_reserve() {
     assert!(!with_reserve(&BTreeMap::new(), &full, Reserve::default()).contains_key("cooked_beef"));
 }
 
+
+const PASSIVE_MEAT: [&str; 5] = ["cow", "pig", "sheep", "chicken", "rabbit"];
+
+#[test]
+fn a_meat_want_is_met_by_any_cooked_meat_held() {
+    let have = Inventory::parse("cooked_porkchop 4").unwrap();
+    let p = plan(&want(&[("meat", 4)]), &have);
+    assert!(p.tasks.is_empty() && p.unobtainable.is_empty(), "{}", report::render(&p));
+}
+
+#[test]
+fn a_meat_want_hunts_any_passive_animal_and_cooks_the_meat_got() {
+    let have = Inventory::default();
+    let p = plan(&want(&[("meat", 6)]), &have);
+    assert!(p.unobtainable.is_empty() && p.tasks.iter().all(|t| !matches!(t.action, Action::Manual { .. })), "{}", report::render(&p));
+    let h = hunts(&p);
+    assert_eq!(h.len(), 1, "{}", report::render(&p));
+    assert!(h[0].1 >= 6 && !h[0].2, "{h:?}");
+    for m in PASSIVE_MEAT {
+        assert!(h[0].3.iter().any(|x| x == m), "{m} is not among {:?}", h[0].3);
+    }
+    replay(&p, &have).unwrap();
+}
+
+#[test]
+fn raw_meat_held_is_cooked_for_a_meat_want_and_not_hunted_again() {
+    let have = Inventory::parse("porkchop 3\nfurnace 1\ncoal 4").unwrap();
+    let p = plan(&want(&[("meat", 3)]), &have);
+    assert!(hunts(&p).is_empty(), "{}", report::render(&p));
+    assert!(p.tasks.iter().any(|t| matches!(&t.action, Action::Smelt { item, .. } if item == "cooked_porkchop")), "{}", report::render(&p));
+    replay(&p, &have).unwrap();
+}
+
+#[test]
+fn a_kind_specific_want_still_hunts_only_its_own_animal() {
+    let p = plan(&want(&[("cooked_mutton", 3)]), &Inventory::default());
+    let h = hunts(&p);
+    assert!(!h.is_empty() && h.iter().all(|x| x.3.iter().all(|m| m == "sheep")), "{h:?}");
+}

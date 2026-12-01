@@ -256,3 +256,41 @@ fn the_bot_closes_in_to_two_and_a_half_blocks_before_it_swings() {
     assert!(!near_enough((0, 64, 0), (3, 64, 0)));
     assert!(!near_enough((0, 64, 0), (1, 66, 0)));
 }
+
+fn only(species: &'static str) -> Mock {
+    let mut mock = Mock::new(pasture);
+    mock.animals = (0..4).map(|i| MockAnimal::new(i + 1, species, (-8 + i, 64, 4))).collect();
+    mock
+}
+
+fn meat_held<B: Body>(r: &Run<B>) -> u32 {
+    crate::survival::run::foodplan::MEATS.iter().chain(crate::survival::run::junk::RAW.iter().filter(|r| !matches!(**r, "cod" | "salmon"))).map(|k| r.body.count(k)).sum()
+}
+
+#[test]
+fn a_meat_want_is_met_by_pigs_alone() {
+    let mut r = run(only("pig"));
+    assert_eq!(r.run(&want("meat", 4)), Outcome::Done);
+    assert!(meat_held(&r) >= 4, "{:?}", r.body.carried().items);
+}
+
+#[test]
+fn a_meat_want_is_met_by_chickens_alone() {
+    let mut r = run(only("chicken"));
+    assert_eq!(r.run(&want("meat", 4)), Outcome::Done);
+    assert!(meat_held(&r) >= 4, "{:?}", r.body.carried().items);
+}
+
+#[test]
+fn a_meat_want_still_takes_cows() {
+    let mut r = run(field(5));
+    assert_eq!(r.run(&want("meat", 4)), Outcome::Done);
+    assert!(meat_held(&r) >= 4);
+}
+
+#[test]
+fn a_meat_want_with_no_animal_in_reach_ends_bounded() {
+    let mut r = run(Mock::new(pasture));
+    let out = r.run(&want("meat", 4));
+    assert!(matches!(out, Outcome::NeedsPerson(_) | Outcome::Stuck(_)), "{out:?}");
+}
