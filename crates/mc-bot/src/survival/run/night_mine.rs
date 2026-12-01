@@ -116,6 +116,8 @@ impl<B: Body> Run<B> {
         }
         ores.sort();
         ores.dedup();
+        // the cobblestone reserve is the night's block reserve: while it is short, stone is dug
+        stone |= self.body.count("cobblestone") < crate::survival::goal::IRON_BLOCKS;
         t.ores = ores;
         t.stone = stone;
     }
@@ -227,6 +229,23 @@ impl<B: Body> Run<B> {
         }
     }
 
+    /// The night has no safe work from here: say why, once per tunnel (the blocks on each side).
+    fn note_no_work(&mut self, t: &mut Tunnel) {
+        if t.logged {
+            return;
+        }
+        t.logged = true;
+        let f = self.body.feet();
+        let sides: Vec<String> = TURNS
+            .iter()
+            .map(|&(dx, dz)| {
+                let names: Vec<&str> = [1, 0, -1].iter().map(|&dy| self.body.block(BlockPos::new(f.0 + dx, f.1 + dy, f.2 + dz)).unwrap_or("?")).collect();
+                format!("{dx},{dz}: {names:?}")
+            })
+            .collect();
+        self.say(format!("night: no safe work from {f:?} (ores {:?}, stone {}; sides up, level, down: {}); resting", t.ores, t.stone, sides.join(" ")));
+    }
+
     /// One piece of safe work; `false` when there is none (the caller rests). A mob in the
     /// tunnel or low health seals the bot in and ends the digging for the night.
     pub(super) fn night_round(&mut self, t: &mut Tunnel) -> Res<bool> {
@@ -256,6 +275,7 @@ impl<B: Body> Run<B> {
             return Ok(true);
         }
         if t.ores.is_empty() && !t.stone {
+            self.note_no_work(t);
             return Ok(false);
         }
         let worked = match self.take_ores(t).and_then(|ore| if ore { Ok(true) } else { self.stair_down_any_side(t) }) {
@@ -264,15 +284,8 @@ impl<B: Body> Run<B> {
             Err(e) => return Err(e),
         };
         t.done = !worked;
-        if !worked && !t.logged {
-            // the night has no safe work from here: say why once (the blocks on each side of the bot)
-            t.logged = true;
-            let f = self.body.feet();
-            let sides: Vec<String> = TURNS.iter().map(|&(dx, dz)| {
-                let names: Vec<&str> = [1, 0, -1].iter().map(|&dy| self.body.block(BlockPos::new(f.0 + dx, f.1 + dy, f.2 + dz)).unwrap_or("?")).collect();
-                format!("{dx},{dz}: {names:?}")
-            }).collect();
-            self.say(format!("night: no safe work from {f:?} (sides up, level, down: {}); resting", sides.join(" ")));
+        if !worked {
+            self.note_no_work(t);
         }
         Ok(worked)
     }
