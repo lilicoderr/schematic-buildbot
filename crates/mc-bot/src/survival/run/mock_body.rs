@@ -211,6 +211,12 @@ impl Body for Mock {
     fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
         self.hostiles
     }
+    fn foes(&self) -> Vec<super::body::Foe> {
+        self.foes.clone()
+    }
+    fn worn_armor(&self) -> Vec<&'static str> {
+        self.worn.clone()
+    }
     fn armor_points(&self) -> u32 {
         self.armor
     }
@@ -248,6 +254,10 @@ impl Body for Mock {
         }
         self.inv = Inventory::default();
         self.health = 20.0;
+        // the respawn is always in the Overworld
+        if self.dim.is_some() {
+            self.dim = Some(crate::survival::nether::dimension::Dim::Overworld);
+        }
         Ok(())
     }
     fn animals(&self, radius: f64) -> Vec<Animal> {

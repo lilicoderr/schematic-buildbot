@@ -7,6 +7,7 @@ use super::body::{Body, Fail, Res};
 use super::ground::{carries, passable};
 use super::guard::Guard;
 use crate::nav::Cell;
+use crate::survival::nether::dimension::Dim;
 use crate::world::BlockPos;
 
 pub const HAZARD: u32 = 100;
@@ -16,6 +17,7 @@ pub const SHELTER: u32 = 75;
 /// Blocks needed to wall in with.
 pub const SEAL_BLOCKS: u32 = 4;
 pub const DANGER: u32 = 70;
+pub const AVOID: u32 = 68;
 pub const BLOCK: u32 = 65;
 pub const FIGHT: u32 = 65;
 pub const EAT: u32 = 55;
@@ -27,6 +29,22 @@ pub const ARCHER_RANGE: f64 = 18.0;
 /// Eat at or below this hunger, or hurt with the bar not full.
 pub const EAT_HUNGER: i32 = 14;
 pub const EAT_HURT: f32 = 14.0;
+/// Overworld keep-away (owner's rules): a group of `GROUP` hostiles within `GROUP_RADIUS` of one
+/// another is gone round, and so is a skeleton unless the bot wears full iron (or better) and has
+/// a shield. Zones reach `KEEP_AWAY` from their mob; a bot within `MELEE` of one fights instead.
+pub const GROUP: usize = 5;
+pub const GROUP_RADIUS: f64 = 12.0;
+pub const KEEP_AWAY: f64 = 16.0;
+pub const MELEE: f64 = 2.5;
+/// Extra cost of each step into a keep-away zone (a detour of up to this many steps per cell wins).
+pub const ZONE_STEP: u32 = 40;
+/// Path re-plans per walk when the mobs drift this far (blocks) from where the way was planned.
+pub const AVOID_REPLANS: usize = 4;
+pub const REPLAN_DRIFT: f64 = 3.0;
+/// With a shield and an aimed skeleton, the bot blocks for `BLOCK_WINDOW` ticks, then goes on
+/// round the mobs for `DETOUR_TICKS` ticks (no shield raised) before it may block again.
+pub const BLOCK_WINDOW: u32 = 10;
+pub const DETOUR_TICKS: u32 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Duty {
@@ -35,6 +53,8 @@ pub enum Duty {
     /// Wall in with blocks and let the mobs be.
     Shelter,
     Danger,
+    /// Go round a group or a skeleton instead of fighting it (see [`keep_away`]).
+    Avoid,
     /// Shield up against an aimed skeleton.
     Block,
     Fight,
@@ -70,6 +90,8 @@ pub struct Facts {
     pub night: bool,
     /// Building blocks carried.
     pub blocks: u32,
+    /// Keep-away applies: a keep-away mob is near and the bot can step off, not in melee.
+    pub avoid: bool,
 }
 
 /// How many hostiles the bot can take on: AltoClef's `canDealWith`.
@@ -91,6 +113,7 @@ pub fn priority(duty: Duty, f: &Facts) -> u32 {
         Duty::Flee => FLEE,
         Duty::Shelter => SHELTER,
         Duty::Danger => DANGER,
+        Duty::Avoid => AVOID,
         Duty::Block => BLOCK,
         Duty::Fight => FIGHT,
         Duty::Creeper => CREEPER_BASE + (f.threat.fuse.clamp(0.0, 1.0) * 50.0) as u32,
@@ -117,6 +140,7 @@ pub fn pick(f: &Facts) -> (Duty, u32) {
     let weak_night = f.night && f.armor < super::care::NIGHT_ARMOR && (t.hostiles >= 2 || f.health < 14.0);
     let dangerous = !strong || in_danger(f.armor, f.health, t.hostiles) || weak_night;
     up.push((Duty::Shelter, t.hostiles > 0 && f.blocks >= SEAL_BLOCKS && dangerous));
+    up.push((Duty::Avoid, f.avoid));
     let mut best = (Duty::Task, 0);
     for (duty, on) in up {
         let p = priority(duty, f);
@@ -234,8 +258,76 @@ fn seal_in<B: Body>(body: &mut B) -> Res<bool> {
     Ok(any)
 }
 
+/// Iron or better in all four armour slots, and a shield held.
+pub fn full_iron_kit(worn: &[&str], shield: bool) -> bool {
+    shield
+        && ["helmet", "chestplate", "leggings", "boots"].iter().all(|kind| {
+            worn.iter().any(|n| matches!(n.rsplit_once('_'), Some((tier, k)) if k == *kind && matches!(tier, "iron" | "diamond" | "netherite")))
+        })
+}
+
+/// Horizontal distance between two cells.
+pub fn horiz(a: Cell, b: Cell) -> f64 {
+    f64::from((a.0 - b.0).pow(2) + (a.2 - b.2).pow(2)).sqrt()
+}
+
+/// Where the bot keeps away from now: skeletons (unless full iron with a shield) and every mob of
+/// a group of `GROUP` within `GROUP_RADIUS` of one another. Empty where the rule does not apply:
+/// in the Nether or End (blaze camp, dragon), in a datapack dimension, or inside a shelter.
+pub fn keep_away<B: Body>(body: &B) -> Vec<Cell> {
+    if matches!(body.dimension(), Some(Dim::Nether | Dim::End | Dim::Other)) || walled_in(body) {
+        return Vec::new();
+    }
+    let foes = body.foes();
+    let skeletons = !full_iron_kit(&body.worn_armor(), body.has_shield());
+    foes.iter()
+        .filter(|f| (f.skeleton && skeletons) || foes.iter().filter(|g| horiz(f.at, g.at) <= GROUP_RADIUS).count() >= GROUP)
+        .map(|f| f.at)
+        .collect()
+}
+
+thread_local! {
+    /// Set by the walk when its cheapest way has to enter a keep-away zone (no detour exists).
+    static NO_DETOUR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Recorded by the walk: `true` when the planned way must go through a zone (see `travel::go`).
+pub fn set_no_detour(blocked: bool) {
+    NO_DETOUR.with(|c| c.set(blocked));
+}
+
+fn no_detour() -> bool {
+    NO_DETOUR.with(std::cell::Cell::get)
+}
+
+/// Whether a keep-away zone is in reach, the bot is out of melee, some step takes it further
+/// from the nearest mob (cornered), and a detour exists (else the fight code keeps the body).
+fn avoiding<B: Body>(body: &B, centers: &[Cell]) -> bool {
+    let feet = body.feet();
+    let near = |c: Cell| centers.iter().map(|k| horiz(*k, c)).fold(f64::MAX, f64::min);
+    let here = near(feet);
+    if centers.is_empty() || here > KEEP_AWAY || here <= MELEE || no_detour() {
+        return false;
+    }
+    MOVES
+        .iter()
+        .flat_map(|d| [0, -1, 1].map(|y| (feet.0 + d.0, feet.1 + y, feet.2 + d.1)))
+        .any(|c| standable(body, c) && !hazard_at(body, c) && near(c) > here)
+}
+
+/// Whether `c` lies in a keep-away zone (within `KEEP_AWAY` of one of the mobs `centers`).
+pub fn in_zone(centers: &[Cell], c: Cell) -> bool {
+    centers.iter().any(|k| horiz(*k, c) <= KEEP_AWAY)
+}
+
+/// Whether the keep-away zones moved enough since they were planned round to re-plan the way.
+pub fn drifted(planned: &[Cell], now: &[Cell]) -> bool {
+    planned.len() != now.len() || planned.iter().zip(now).any(|(a, b)| horiz(*a, *b) > REPLAN_DRIFT)
+}
+
 fn facts<B: Body>(body: &B) -> Facts {
-    Facts { hazard: hazard_at(body, body.feet()), health: body.health(), hunger: body.food(), armor: body.armor_points(), threat: body.threat(), night: body.is_night(), blocks: blocks(body) }
+    let centers = keep_away(body);
+    Facts { hazard: hazard_at(body, body.feet()), health: body.health(), hunger: body.food(), armor: body.armor_points(), threat: body.threat(), night: body.is_night(), blocks: blocks(body), avoid: avoiding(body, &centers) }
 }
 
 /// The arbiter between the loop and the combat guard: it takes the body for the duties of its
@@ -245,24 +337,47 @@ pub struct Arbiter<G> {
     pub last: Duty,
     pub note: Option<String>,
     fled: u32,
+    /// Ticks in a row the shield went up against an aimed skeleton (see `BLOCK_WINDOW`).
+    aimed_for: u32,
+    /// Ticks of detour still owed before the shield may go up again (see `DETOUR_TICKS`).
+    detour_left: u32,
 }
 
 impl<G> Arbiter<G> {
     pub fn new(inner: G) -> Self {
-        Arbiter { inner, last: Duty::Task, note: None, fled: 0 }
+        Arbiter { inner, last: Duty::Task, note: None, fled: 0, aimed_for: 0, detour_left: 0 }
     }
 }
 
 impl<B: Body, G: Guard<B>> Guard<B> for Arbiter<G> {
     fn watch(&mut self, body: &mut B) -> Res<bool> {
-        let f = facts(body);
+        let mut f = facts(body);
+        // a usable shield against an aimed skeleton beats going round it, for a bounded window
+        let detouring = self.detour_left > 0;
+        self.detour_left = self.detour_left.saturating_sub(1);
+        if f.threat.aimed && body.has_shield() && !detouring {
+            f.avoid = false;
+        }
         let (duty, number) = pick(&f);
         if duty != self.last {
             self.note = Some(format!("duty {duty:?} ({number}), health {:.0}, {} hostile(s)", f.health, f.threat.hostiles));
         }
         self.last = duty;
+        if duty == Duty::Block && f.threat.aimed {
+            self.aimed_for += 1;
+            if self.aimed_for >= BLOCK_WINDOW {
+                self.aimed_for = 0;
+                self.detour_left = DETOUR_TICKS;
+            }
+        } else {
+            self.aimed_for = 0;
+        }
         let fleeing = matches!(duty, Duty::Flee | Duty::Danger);
         self.fled = if fleeing { self.fled + 1 } else { 0 };
+        // going round a group or a skeleton: the travel plans the way round and no fight starts
+        if duty == Duty::Avoid {
+            return Ok(false);
+        }
         let acted = match duty {
             Duty::Hazard => get_out(body)?,
             Duty::Flee | Duty::Danger if self.fled <= FLEE_TICKS => match f.threat.nearest {
@@ -297,3 +412,7 @@ impl<B: Body, G: Guard<B>> Guard<B> for Arbiter<G> {
 #[cfg(test)]
 #[path = "arbiter_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "keep_away_tests.rs"]
+mod keep_away_tests;

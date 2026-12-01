@@ -88,6 +88,13 @@ pub struct Run<B: Body> {
 
 impl<B: Body> Run<B> {
     pub fn new(body: B, state: State) -> Self {
+        // the portals of an earlier session (the state file is bound to this world already)
+        let portal_in = state
+            .portal_in
+            .iter()
+            .filter_map(|(d, &c)| crate::survival::nether::dimension::Dim::parse(d).map(|d| (d, c)))
+            .collect();
+        let end_portal = state.end_portal;
         Run {
             body,
             guard: Box::new(super::guard::NoGuard),
@@ -103,8 +110,8 @@ impl<B: Body> Run<B> {
             fortresses: Vec::new(),
             strongholds: Vec::new(),
             bed_strike: None,
-            portal_in: std::collections::HashMap::new(),
-            end_portal: None,
+            portal_in,
+            end_portal,
             stronghold_dive: None,
             log: Box::new(|_| {}),
             deadline: None,
@@ -127,6 +134,21 @@ impl<B: Body> Run<B> {
             dig_ok: std::collections::HashMap::new(),
             sign_ok: std::collections::HashMap::new(),
         }
+    }
+
+    /// Remember where the portal of `dim` stands, in memory and in the state file (so a restart
+    /// walks back to it instead of searching the whole way).
+    pub fn note_portal(&mut self, dim: crate::survival::nether::dimension::Dim, at: crate::nav::Cell) {
+        self.portal_in.insert(dim, at);
+        self.state.portal_in.insert(dim.name().to_string(), at);
+        self.state.save();
+    }
+
+    /// Remember the stronghold's End portal block the bot entered through.
+    pub fn note_end_portal(&mut self, at: crate::nav::Cell) {
+        self.end_portal = Some(at);
+        self.state.end_portal = Some(at);
+        self.state.save();
     }
 
     /// The bot came out of a portal: every remembered place belongs to the other dimension
