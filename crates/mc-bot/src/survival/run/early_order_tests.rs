@@ -59,10 +59,11 @@ fn logged(run: &mut Run<Mock>) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
 #[test]
 fn the_meat_stack_is_split_over_the_four_kinds_sheep_first() {
     let list = meat_steps(&Inventory::default(), 64);
-    assert_eq!(list.len(), 4);
+    assert_eq!(list.len(), 5, "any food animal: rabbit is a kind too");
     let kinds: Vec<&str> = list.iter().map(|s| s.1.keys().next().unwrap().as_str()).collect();
-    assert_eq!(kinds, ["cooked_mutton", "cooked_beef", "cooked_porkchop", "cooked_chicken"]);
-    assert!(list.iter().all(|s| s.1.values().next() == Some(&16)));
+    assert_eq!(kinds, ["cooked_mutton", "cooked_beef", "cooked_porkchop", "cooked_chicken", "cooked_rabbit"]);
+    let counts: Vec<u32> = list.iter().map(|s| *s.1.values().next().unwrap()).collect();
+    assert_eq!(counts, [13, 13, 13, 13, 12]);
 }
 
 #[test]
@@ -85,10 +86,10 @@ fn the_first_cooked_piece_is_asked_for_before_the_stack() {
 fn a_held_stack_of_other_cooked_meat_skips_the_steps() {
     let have = Inventory::parse("cooked_porkchop 40").unwrap();
     let list = meat_steps(&have, 64);
-    assert_eq!(list.len(), 4, "the meat is missing: four kinds");
-    // 24 missing over four kinds, 6 each; porkchop carries the 40 held too
-    assert_eq!(list[0].1, BTreeMap::from([("cooked_mutton".to_string(), 6)]));
-    assert_eq!(list[2].1, BTreeMap::from([("cooked_porkchop".to_string(), 46)]));
+    assert_eq!(list.len(), 5, "the meat is missing: five kinds");
+    // 24 missing over five kinds, 5 each; porkchop carries the 40 held too
+    assert_eq!(list[0].1, BTreeMap::from([("cooked_mutton".to_string(), 5)]));
+    assert_eq!(list[2].1, BTreeMap::from([("cooked_porkchop".to_string(), 45)]));
     let have = Inventory::parse("cooked_beef 70").unwrap();
     assert!(meat_steps(&have, 64).is_empty());
 }

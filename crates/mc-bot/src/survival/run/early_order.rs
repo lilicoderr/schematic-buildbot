@@ -57,7 +57,7 @@ pub const BEDS: [&str; 16] = [
 /// The cooked meats that count toward the stack (rabbit counts, but is not hunted for).
 const COOKED: [&str; 5] = ["cooked_mutton", "cooked_beef", "cooked_porkchop", "cooked_chicken", "cooked_rabbit"];
 /// The kinds hunted for the stack, sheep first.
-const MEATS: [&str; 4] = ["cooked_mutton", "cooked_beef", "cooked_porkchop", "cooked_chicken"];
+const MEATS: [&str; 5] = ["cooked_mutton", "cooked_beef", "cooked_porkchop", "cooked_chicken", "cooked_rabbit"];
 
 /// Whether the goal gets the early order (the speedrun, the blueprint builds and the dragon
 /// hooks that start from a portal do not).
