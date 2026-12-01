@@ -41,12 +41,22 @@ impl<B: Body> Run<B> {
         })
     }
 
+    /// A stalled gather leaves its spot: one walk in a new search direction (the explorer's next
+    /// waypoint). A walk that cannot be made is no error here; the task is given back as soft.
+    pub(super) fn leave_stalled_spot(&mut self, explorer: &mut Explorer) -> Res<()> {
+        match self.explore_surface(explorer) {
+            Ok(()) | Err(Fail::Soft(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn gather(&mut self, quarry: &Quarry, explorer: &mut Explorer) -> Res<()> {
         let mut banned = HashSet::new();
         self.dig_ok.clear();
         self.sign_ok.clear();
         let mut idle = 0;
         let mut misses = 0;
+        let mut searching = false;
         let mut best = self.tally(quarry);
         let mut last_progress = Instant::now();
         let mut last_feet = self.body.feet();
@@ -94,6 +104,9 @@ impl<B: Body> Run<B> {
             if last_progress.elapsed() > self.no_progress_limit {
                 let secs = self.no_progress_limit.as_secs();
                 self.say(format!("{item}: no item gained and no step taken for {secs} s: moving on"));
+                // the plan changes with the stall: a walk in a new direction, so the task is not asked
+                // again from the same spot (live R16: the same stall came back for minutes)
+                self.leave_stalled_spot(explorer)?;
                 return soft(format!("no progress on {item} for {secs} s"));
             }
             idle += 1;
@@ -104,7 +117,13 @@ impl<B: Body> Run<B> {
             self.say(format!("LOOK before mine {}", super::mock::LOOKS.with(std::cell::Cell::get)));
             match if misses < 6 { self.mine_one(quarry, &mut banned) } else { Ok(false) } {
                 Ok(true) => continue,
-                Ok(false) => {}
+                Ok(false) => {
+                    // said once per task: the search is then by walking and digging, not by a target
+                    if !searching {
+                        searching = true;
+                        self.say(format!("{item}: none in sight, searching"));
+                    }
+                }
                 Err(Fail::Soft(why)) => {
                     misses += 1;
                     self.say(format!("{item}: {why}"));
