@@ -204,6 +204,10 @@ impl<B: Body> Run<B> {
                 Err(lost) => return Err(lost),
             };
             self.say(format!("{key}: {why}"));
+            // the early food step's hunt with no game in sight ends the run at once (no walk)
+            if why.starts_with("no animal in sight for the food step") {
+                return Ok(Outcome::Stuck(why));
+            }
             if why == "inventory full" {
                 match self.make_room(&needed(&todo)) {
                     Ok(()) => continue,

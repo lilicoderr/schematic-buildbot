@@ -106,7 +106,11 @@ pub const RESERVE: Reserve = Reserve { food: 12, blocks: 64, torches: 16, arrows
 
 /// The iron goal's reserve: ten placeable blocks (not 64, which cost the ladder its time), the
 /// same torches and food.
-pub const IRON_RESERVE: Reserve = Reserve { food: 12, blocks: 10, torches: 16, arrows: 16 };
+pub const IRON_RESERVE: Reserve = Reserve { food: 12, blocks: IRON_BLOCKS, torches: 16, arrows: 16 };
+
+/// Cobblestone carried from the stone tier on: the night's block reserve (lead's order; the separate
+/// dirt and plank reserve phase is gone).
+pub const IRON_BLOCKS: u32 = 16;
 
 /// What must be worn and carried before cave and diamond depth: an iron kit (pickaxe, sword,
 /// helmet, chestplate and leggings make 13 armor points, at least `readiness::MIN_ARMOR`) and a
@@ -120,6 +124,21 @@ pub const BOW_ARROWS: u32 = 64;
 /// The iron set the dragon run is ready with: every iron tool and armour piece, and the shield.
 /// Diamond gear is an upgrade on top of it, never a requirement.
 pub const IRON_SET: [&str; 7] = ["iron_pickaxe", "iron_sword", "iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "shield"];
+
+/// The iron goal's pieces in the lead's order (pickaxe, shield, chestplate, leggings, helmet, boots,
+/// sword). Each stage holds the ones before, so a piece is made as soon as its ingots are carried.
+pub const IRON_ORDER: [&str; 7] = ["iron_pickaxe", "shield", "iron_chestplate", "iron_leggings", "iron_helmet", "iron_boots", "iron_sword"];
+
+fn iron_stages() -> Vec<BTreeMap<String, u32>> {
+    let mut at = BTreeMap::new();
+    IRON_ORDER
+        .iter()
+        .map(|item| {
+            at.insert(item.to_string(), 1);
+            at.clone()
+        })
+        .collect()
+}
 
 /// `kit` plus the bow and its arrows. The bow needs no iron: its string comes from spiders, its
 /// arrows from flint (gravel), sticks and feathers (chickens), all of it planned by `plan`.
@@ -166,6 +185,8 @@ impl Goal {
                 out
             }
             Goal::KillDragon => kill_dragon_stages(have),
+            // lead's order: each piece as soon as its ingots exist, each stage holding the ones before
+            Goal::IronGear => iron_stages(),
             Goal::Speedrun => crate::survival::speedrun::kit::stages(),
             // the nether kit, then the bow (blazes are fought with it), then the hook
             _ if self.has_hook() => vec![wanted.clone(), with_bow(wanted)],
@@ -225,7 +246,8 @@ fn run_stages<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) 
     let up_front = if early { Vec::new() } else { goal.stages_with(&have, reserve, portal_lit) };
     // set when the iron gate dropped the food top-up from the stages (see the early order)
     let mut gated = false;
-    run.prepare = early;
+    // no separate dirt and plank reserve phase: the carried cobblestone (IRON_BLOCKS) is the reserve
+    run.prepare = false;
     if early {
         // twenty logs first, before any tool is crafted (fewer when no more trees are reachable)
         if let Err(stop) = crate::survival::run::early_order::logs_step(run, crate::survival::run::early_order::STEP_LIMIT) {
@@ -311,6 +333,17 @@ mod tests {
         assert!(Goal::parse("moon").is_none());
         assert!(Goal::KillDragon.has_hook() && Goal::BlazeRods(7).has_hook());
         assert!(!Goal::IronGear.has_hook() && !Goal::NetherVisit.has_hook());
+    }
+
+    #[test]
+    fn iron_pieces_come_in_the_lead_order_one_stage_each() {
+        let stages = Goal::IronGear.stages(&Inventory::default(), None);
+        assert_eq!(stages.len(), 7);
+        assert_eq!(stages[0].keys().collect::<Vec<_>>(), vec!["iron_pickaxe"]);
+        assert!(stages[1].contains_key("iron_pickaxe") && stages[1].contains_key("shield") && stages[1].len() == 2);
+        assert!(stages[2].contains_key("iron_chestplate") && !stages[2].contains_key("iron_boots"));
+        assert!(stages[6].contains_key("iron_sword") && stages[6].len() == 7);
+        assert_eq!(IRON_BLOCKS, 16);
     }
 
     #[test]
@@ -416,7 +449,7 @@ mod tests {
         // every stage after the gate holds the gate
         assert!(stages[1..].iter().all(|s| READY_KIT.iter().all(|k| s.contains_key(*k))));
         assert!(Goal::DiamondGear.wanted().keys().all(|k| stages[6].contains_key(k)));
-        assert_eq!(Goal::IronGear.stages(&Inventory::default(), None).len(), 1);
+        assert_eq!(Goal::IronGear.stages(&Inventory::default(), None).len(), 7);
     }
 
     #[test]
@@ -431,7 +464,7 @@ mod tests {
 
     #[test]
     fn the_iron_goal_keeps_ten_blocks_and_the_others_sixty_four() {
-        assert_eq!(reserve_for(&Goal::IronGear).blocks, 10);
+        assert_eq!(reserve_for(&Goal::IronGear).blocks, IRON_BLOCKS);
         assert_eq!(reserve_for(&Goal::DiamondGear).blocks, 64);
         assert_eq!(reserve_for(&Goal::KillDragon).blocks, 64);
     }

@@ -188,6 +188,26 @@ fn black_wool_in_the_bag_makes_a_black_bed() {
 }
 
 #[test]
+fn the_early_order_is_eight_logs_then_the_wooden_pair_then_the_stone_pair_with_a_furnace() {
+    use super::early_order::{LOGS_FIRST, MEAT_PHASE, TOP_UP_LIMIT};
+    assert_eq!(LOGS_FIRST, 8, "about 8 logs, a named constant");
+    assert_eq!(MEAT_PHASE, Duration::from_secs(120), "the food step is at most 2 minutes");
+    assert_eq!(TOP_UP_LIMIT, Duration::from_secs(120), "the later food hunt is bounded too");
+    let stone = crate::survival::plan::early::after_bed_stages(&Inventory::default());
+    assert!(stone[0].contains_key("stone_pickaxe") && !stone[0].contains_key("furnace"), "the stone tools come first");
+    assert!(stone[1].contains_key("furnace"), "then the furnace: {:?}", stone[1]);
+}
+
+#[test]
+fn the_iron_stage_never_waits_for_beef_once_the_order_runs() {
+    use super::early_order::iron_gate_reserve;
+    use crate::survival::goal::RESERVE;
+    // the iron stages go on without a food top-up: hunger is handled later (bounded)
+    let hungry = Inventory::parse("cobblestone 16").unwrap();
+    assert_eq!(iron_gate_reserve(Some(RESERVE), &hungry, 8).map(|r| r.food), Some(0));
+}
+
+#[test]
 fn twenty_logs_in_the_bag_skip_the_logs_step() {
     let _bound = watchdog(60);
     let mut m = Mock::new(world);
@@ -338,9 +358,10 @@ fn a_reached_meat_stack_is_remembered_and_not_farmed_again() {
 fn the_iron_gate_drops_the_meat_top_up_once_a_piece_is_carried_or_hunger_is_safe() {
     use super::early_order::iron_gate_reserve;
     use crate::survival::goal::RESERVE;
-    // no cooked piece and hungry: the old reserve (the top-up stays in the stage)
+    // no cooked piece and hungry: the iron stages still run without the food top-up (the later
+    // hunt, bounded, is what feeds the bot)
     let hungry = Inventory::parse("cobblestone 64").unwrap();
-    assert_eq!(iron_gate_reserve(Some(RESERVE), &hungry, 8).map(|r| r.food), Some(12));
+    assert_eq!(iron_gate_reserve(Some(RESERVE), &hungry, 8).map(|r| r.food), Some(0));
     // one cooked piece carried: the stage asks for no beef
     let one = Inventory::parse("cooked_mutton 1").unwrap();
     assert_eq!(iron_gate_reserve(Some(RESERVE), &one, 8).map(|r| r.food), Some(0));
@@ -361,5 +382,48 @@ fn the_gated_iron_stage_asks_for_no_beef_and_the_ungated_one_does() {
     assert!(!gated[0].contains_key("cooked_beef"), "{:?}", gated[0]);
     let open = Goal::IronGear.stages_with(&have, Some(RESERVE), false);
     assert_eq!(open[0].get("cooked_beef"), Some(&11), "{:?}", open[0]);
-    assert!(gated[0].contains_key("iron_pickaxe") && gated[0].contains_key("shield"));
+    assert!(gated[0].contains_key("iron_pickaxe") && gated[1].contains_key("shield"), "lead order: pickaxe, then shield");
+    assert!(gated.iter().all(|st| !st.contains_key("cooked_beef")), "no stage asks for beef once the gate is open");
+}
+
+/// Lead's order: the food step takes only the animals in sight. With none in sight it ends at once
+/// (no walk to find game) and the order goes on.
+#[test]
+fn the_food_step_takes_only_animals_in_sight_and_does_not_walk_to_find_them() {
+    let _bound = watchdog(120);
+    let mut m = Mock::new(world);
+    m.animals.clear();
+    let mut run = Run::new(m, State::default());
+    let lines = logged(&mut run);
+    let start = Instant::now();
+    assert!(run_early_with(&mut run, &Goal::IronGear, 12, Duration::from_secs(60)).is_ok());
+    assert!(start.elapsed() < Duration::from_secs(60), "no long search: {:?}", lines.borrow());
+    assert!(lines.borrow().iter().any(|l| l.contains("no animal in sight")), "{:?}", lines.borrow());
+    assert!(!run.hunt_in_sight, "the flag is put back after the step");
+}
+
+/// Lead's order: the later food hunt runs only when hunger is low or no cooked meat is carried.
+#[test]
+fn the_later_food_hunt_waits_for_hunger_or_an_empty_bag() {
+    use super::early_order::top_up_after_iron;
+    let _bound = watchdog(120);
+    // fed and carrying cooked meat: no hunt at all
+    let mut m = Mock::new(world);
+    m.inv.add("cooked_beef", 4, None);
+    m.animals.clear();
+    m.hunger = 20;
+    let mut run = Run::new(m, State::default());
+    let lines = logged(&mut run);
+    assert!(top_up_after_iron(&mut run, 12).is_ok());
+    assert!(!lines.borrow().iter().any(|l| l.contains("later food hunt")), "{:?}", lines.borrow());
+    // hungry: the hunt runs (bounded)
+    let mut m = Mock::new(world);
+    m.inv.add("cooked_beef", 4, None);
+    m.animals.clear();
+    m.hunger = 10;
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(150));
+    let lines = logged(&mut run);
+    assert!(top_up_after_iron(&mut run, 12).is_ok());
+    assert!(lines.borrow().iter().any(|l| l.contains("later food hunt")), "{:?}", lines.borrow());
 }

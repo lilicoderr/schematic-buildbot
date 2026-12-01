@@ -49,9 +49,21 @@ pub fn wooden_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
     tool_stages(have, 0..1, false)
 }
 
-/// The stone pickaxe and sword, and the shield, after the bed step.
+/// The stone pickaxe and sword, then a furnace stage (lead's order: the stone tier comes right after
+/// the wooden one; the furnace is its own stage so the first stone pickaxe needs no cobblestone
+/// beyond its own), then the shield. Each stage holds the ones before.
 pub fn after_bed_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
-    tool_stages(have, 1..2, true)
+    let mut stages = tool_stages(have, 1..2, false);
+    let mut at = stages.last().cloned().unwrap_or_default();
+    if !owns(have, "furnace") {
+        at.insert("furnace".to_string(), 1);
+        stages.push(at.clone());
+    }
+    if wants_shield(have) {
+        at.insert("shield".to_string(), 1);
+        stages.push(at);
+    }
+    stages
 }
 
 /// Wanted lists to run before anything else: only what is still missing is asked for.
@@ -81,12 +93,14 @@ mod tests {
         assert_eq!(wooden.len(), 1);
         assert_eq!(keys(&wooden[0]), ["wooden_pickaxe", "wooden_sword"]);
         let after = after_bed_stages(&Inventory::default());
-        assert_eq!(after.len(), 1);
+        assert_eq!(after.len(), 2, "the stone stage, then the furnace stage");
         assert_eq!(keys(&after[0]), ["stone_pickaxe", "stone_sword", "wooden_pickaxe", "wooden_sword"]);
+        assert_eq!(keys(&after[1]), ["furnace", "stone_pickaxe", "stone_sword", "wooden_pickaxe", "wooden_sword"]);
         // the wooden pair held: only the stone stage is left before the bed
         let have = Inventory::parse("wooden_pickaxe 1\nwooden_sword 1\n").unwrap();
         assert!(wooden_stages(&have).is_empty());
         assert_eq!(keys(&after_bed_stages(&have)[0]), ["stone_pickaxe", "stone_sword"]);
+        assert_eq!(keys(&after_bed_stages(&have)[1]), ["furnace", "stone_pickaxe", "stone_sword"]);
     }
 
     #[test]

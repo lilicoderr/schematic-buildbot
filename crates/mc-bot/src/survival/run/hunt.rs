@@ -171,6 +171,10 @@ impl<B: Body> Run<B> {
             animals.retain(|a| failed.get(&a.id).is_none_or(|n| *n < GIVE_UP_ON));
             let target = choose(&animals, self.body.feet(), &species, item == "white_wool", KEEP, &|c| self.safe_prey_spot(c)).cloned();
             let Some(target) = target else {
+                // the early food step never walks to find game: the step ends with what is in sight
+                if self.hunt_in_sight {
+                    return soft(format!("no animal in sight for the food step ({item})"));
+                }
                 idle += 1;
                 if idle > PATIENCE {
                     return soft(format!("no {} left to hunt for {item}", species.join("/")));

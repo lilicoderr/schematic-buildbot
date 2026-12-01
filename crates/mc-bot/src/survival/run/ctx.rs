@@ -75,6 +75,8 @@ pub struct Run<B: Body> {
     pub(super) vein: Vec<BlockPos>,
     /// May the loop go after monsters for their drops (string, bone, gunpowder)? At night only.
     pub hunt_hostile: bool,
+    /// The early food step: a hunt takes only the animals in sight and never walks to find one.
+    pub hunt_in_sight: bool,
     /// The crop field being tended, once there is one.
     pub(super) farm: Option<crate::nav::Cell>,
     /// When food chores (breeding, farming) last ran, and when animals were last bred.
@@ -155,6 +157,7 @@ impl<B: Body> Run<B> {
             last_beat: None,
             vein: Vec::new(),
             hunt_hostile: false,
+            hunt_in_sight: false,
             farm: None,
             chores_at: None,
             bred_at: None,

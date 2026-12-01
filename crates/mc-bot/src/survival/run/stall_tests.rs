@@ -73,7 +73,9 @@ fn a_progress_line_comes_at_least_every_thirty_seconds() {
 #[test]
 fn the_first_cobblestone_on_a_lake_world_is_cheap() {
     let (looks, nodes, ms) = first_cobblestone("goal");
-    // measured before the fix: 4610 nodes (320 ms debug) for the first cobblestone, 1270 after
-    assert!(looks < 400_000 && nodes < 2_000 && ms < 3_000, "{looks} looks, {nodes} nodes, {ms} ms");
+    // measured before the fix: 4610 nodes (320 ms debug) for the first cobblestone, 1270 after.
+    // The lead's order (8 logs, then the stone tier right away) starts the first stone search from
+    // another spot: about 650k lookups in 200 ms and 1291 nodes now. Time and nodes keep their bounds.
+    assert!(looks < 800_000 && nodes < 2_000 && ms < 3_000, "{looks} looks, {nodes} nodes, {ms} ms");
 }
 
