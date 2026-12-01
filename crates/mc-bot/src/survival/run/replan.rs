@@ -58,14 +58,21 @@ impl<B: Body> Run<B> {
     /// is an overworld one): the wanted items whose own plan needs a hunt are left out, and the
     /// goal goes on with what the bot carries. Returns the kept wants and the left-out names.
     pub fn without_hunts(&self, wanted: BTreeMap<String, u32>, have: &Inventory) -> (BTreeMap<String, u32>, Vec<String>) {
-        if !matches!(self.body.dimension(), Some(Dim::Nether | Dim::End)) {
+        let no_hunts_here = matches!(self.body.dimension(), Some(Dim::Nether | Dim::End));
+        if !no_hunts_here && self.no_prey.is_empty() {
             return (wanted, Vec::new());
         }
         let mut kept = BTreeMap::new();
         let mut left = Vec::new();
         for (item, n) in wanted {
             let alone = plan(&BTreeMap::from([(item.clone(), n)]), have);
-            if alone.tasks.iter().any(|t| matches!(t.action, Action::Hunt { .. })) {
+            // a want is left out when its plan needs a hunt that cannot be made here, or a food
+            // animal that was looked for in vain (`no_prey`): the goal goes on with the rest
+            let hunt_blocked = alone.tasks.iter().any(|t| match &t.action {
+                Action::Hunt { item: prey, .. } => no_hunts_here || self.no_prey.contains(prey),
+                _ => false,
+            });
+            if hunt_blocked {
                 left.push(item);
             } else {
                 kept.insert(item, n);

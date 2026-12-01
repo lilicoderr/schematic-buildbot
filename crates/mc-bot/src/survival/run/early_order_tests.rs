@@ -143,6 +143,22 @@ fn a_protected_bed_is_not_touched() {
     assert!(!lines.borrow().iter().any(|l| l.contains("a bed in sight taken")));
 }
 
+/// No food animal anywhere (live R11: the beef hunt ended the whole run). The food is searched a
+/// bounded number of times, then left out with a line; the run does not end as stuck.
+#[test]
+fn a_food_animal_nowhere_is_searched_a_bounded_number_of_times_and_left_out() {
+    let _bound = watchdog(170);
+    let mut m = Mock::new(world);
+    m.inv.add("oak_planks", 3, None);
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(160));
+    let lines = logged(&mut run);
+    let outcome = run.run(&std::collections::BTreeMap::from([("cooked_beef".to_string(), 1)]));
+    assert!(!matches!(outcome, Outcome::Stuck(_)), "{outcome:?}: {:?}", lines.borrow());
+    assert!(run.no_prey.contains("beef"), "{:?}", lines.borrow());
+    assert!(lines.borrow().iter().any(|l| l.contains("left out")), "{:?}", lines.borrow());
+}
+
 #[test]
 fn three_black_sheep_give_three_black_wool_and_a_black_bed() {
     let _bound = watchdog(170);

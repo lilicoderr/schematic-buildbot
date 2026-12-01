@@ -98,8 +98,10 @@ impl<B: Body> Run<B> {
             self.body.wall_off((f.0 + dx * 2, f.1, f.2 + dz * 2))?;
         }
         let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block".into()))?;
-        self.clear_leaves(BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
+        // the cell over the bot first: its underside is in sight from the floor, and it is what
+        // hides the cell beside it (leaves in both are cleared in that order)
         self.clear_leaves(BlockPos::new(f.0, f.1 + 2, f.2))?;
+        self.clear_leaves(BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
         // the east cell on top is placed from a jump (the roof above the bot cannot be seen from
         // the floor); the roof above the bot then sits against that block's west side face
         self.body.place_jump_at(item, BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;

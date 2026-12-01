@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 /// Failures of the same task before the bot moves elsewhere, and before it gives up.
 const MOVE_ON: u32 = 3;
 const GIVE_UP: u32 = 8;
+/// Searches for a food animal that finds none before that food is left out of the goal.
+const PREY_TRIES: u32 = 6;
 const MAX_ROUNDS: u32 = 5000;
 
 /// Whether a task's failure counts toward giving up on it. A food hunt with no such animal near is
@@ -99,6 +101,7 @@ impl<B: Body> Run<B> {
     fn rounds(&mut self, wanted: &BTreeMap<String, u32>) -> Res<Outcome> {
         let mut explorer = Explorer::default();
         let mut failures: BTreeMap<String, u32> = BTreeMap::new();
+        let mut prey_misses: BTreeMap<String, u32> = BTreeMap::new();
         self.recover_drops()?;
         let mut last = String::new();
         let mut sword_tries = 0;
@@ -194,6 +197,16 @@ impl<B: Body> Run<B> {
                 continue;
             }
             if !counts_toward_give_up(&why) {
+                // bounded: after PREY_TRIES searches the food is left out of the goal, and the run
+                // goes on with the rest (the upkeep above still runs each round)
+                let food = key.strip_prefix("hunt:").unwrap_or(&key).to_string();
+                let tries = prey_misses.entry(food.clone()).or_default();
+                *tries += 1;
+                if *tries >= PREY_TRIES {
+                    self.say(format!("no {food} animal found in {PREY_TRIES} searches: left out, carrying on with the rest"));
+                    self.no_prey.insert(food);
+                    continue;
+                }
                 match self.explore_surface(&mut explorer) {
                     Ok(()) | Err(Fail::Soft(_)) => {}
                     Err(Fail::Died) => self.recover()?,

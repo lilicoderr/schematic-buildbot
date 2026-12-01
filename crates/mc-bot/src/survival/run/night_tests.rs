@@ -464,6 +464,29 @@ fn a_hit_in_the_bed_gets_the_bot_up_at_once_and_it_shelters() {
     assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "sheltered");
 }
 
+/// Oak leaves over the bot's cell and the cell beside it, on bedrock (no stair): a hut needs both
+/// roof cells cleared first, and the one over the bot is the one the floor can see.
+fn canopy_bedrock(p: BlockPos) -> &'static str {
+    if p.y == 66 && (p.x == 0 || p.x == 1) && p.z == 0 {
+        "oak_leaves"
+    } else if p.y >= 64 {
+        "air"
+    } else {
+        "bedrock"
+    }
+}
+
+#[test]
+fn a_hut_under_a_canopy_clears_the_leaves_over_the_bot_first_and_is_roofed() {
+    let mut r = run(canopy_bedrock, 12_100, 20);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "roof over the bot: {:?}", lines.borrow());
+    assert_eq!(r.body.get(BlockPos::new(1, 66, 0)), "cobblestone", "roof beside it: {:?}", lines.borrow());
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn: {:?}", lines.borrow());
+    assert_eq!(r.body.deaths, 0);
+}
+
 /// Live R11: the second step of the stair did not arrive, and the hut was then built from the
 /// stair (not from the surface cell the night began on) and never completed. The refused step
 /// backs up to the surface, and the hut goes up from there.

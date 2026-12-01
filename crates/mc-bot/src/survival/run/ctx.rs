@@ -49,6 +49,9 @@ pub struct Run<B: Body> {
     pub fake_ores: u32,
     /// The night (day number) whose "no shelter step" diagnostic line was written.
     pub(super) night_noted: Option<i64>,
+    /// Raw food items whose hunt found no animal after its bounded tries: left out of the goal
+    /// (and logged) so the run goes on with the rest. Cleared when a hunt for them succeeds.
+    pub(super) no_prey: std::collections::BTreeSet<String>,
     /// The night check runs (from `upkeep`): not entered again from inside it.
     pub(super) in_night: bool,
     /// Where the portal stands in each dimension the bot has used one in (the way back).
@@ -136,6 +139,7 @@ impl<B: Body> Run<B> {
             xray: false,
             fake_ores: 0,
             night_noted: None,
+            no_prey: std::collections::BTreeSet::new(),
             in_night: false,
             portal_in,
             end_portal,
