@@ -70,6 +70,7 @@ impl<B: Body> Run<B> {
         let mut last = String::new();
         let mut sword_tries = 0;
         let mut day_waits = 0;
+        let mut last_left: Vec<String> = Vec::new();
         for _ in 0..MAX_ROUNDS {
             self.state.save();
             match self.mind_health() {
@@ -95,6 +96,13 @@ impl<B: Body> Run<B> {
                 }
                 Err(Fail::Soft(_)) => {}
                 other => other?,
+            }
+            let (w, have) = self.plan_input(wanted);
+            let (_, left) = self.without_hunts(w, &have);
+            if !left.is_empty() && left != last_left {
+                let place = self.body.dimension().map_or("?", |d| d.name());
+                self.say(format!("no hunts in the {place}: left out {}, carrying on with what is held", left.join(", ")));
+                last_left = left;
             }
             let todo = self.current_plan(wanted);
             let monsters = self.hunt_hostile && self.body.is_night();

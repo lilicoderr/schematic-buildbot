@@ -67,7 +67,11 @@ impl Goal {
             Goal::IronGear => kit("iron").into_iter().chain([("shield".to_string(), 1)]).collect(),
             Goal::DiamondGear => kit("diamond"),
             Goal::KillDragon => return with_bow(IRON_SET.iter().map(|i| (i.to_string(), 1)).collect()),
-            Goal::NetherVisit | Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal => ["iron_helmet", "iron_chestplate", "iron_sword", "diamond_pickaxe", "flint_and_steel", "bucket"]
+            // the hooks make their own obsidian (`nether::obsidian`: mined with a diamond pickaxe
+            // only when one is held, cast from lava otherwise), so the list holds no pickaxe
+            Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal => ["iron_helmet", "iron_chestplate", "iron_sword", "flint_and_steel", "bucket"]
+                .iter().map(|n| (n.to_string(), 1)).chain([("golden_helmet".to_string(), 1)]).collect(),
+            Goal::NetherVisit => ["iron_helmet", "iron_chestplate", "iron_sword", "diamond_pickaxe", "flint_and_steel", "bucket"]
                 .iter().map(|n| (n.to_string(), 1)).chain([("obsidian".to_string(), 10), ("golden_helmet".to_string(), 1)]).collect(),
             Goal::Speedrun => return crate::survival::speedrun::kit::wanted(),
             Goal::Build(map) => return map.clone(),
