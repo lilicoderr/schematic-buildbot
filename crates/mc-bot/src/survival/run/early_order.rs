@@ -233,7 +233,12 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit:
     }
     // the meat phase (any food animal) shares one bound: the steps of all kinds together
     let phase = Instant::now() + MEAT_PHASE.min(limit);
-    for (name, wanted) in meat_steps(&run.body.carried(), stack) {
+    let mut steps = meat_steps(&run.body.carried(), stack);
+    // one cooked piece first: cooking is proven (furnace, fuel) before the stack is hunted
+    if cooked_total(&run.body.carried()) == 0 {
+        steps.insert(0, ("first cooked meat", BTreeMap::from([(MEATS[0].to_string(), 1)])));
+    }
+    for (name, wanted) in steps {
         if run.state.meat_done || Instant::now() >= phase {
             break;
         }

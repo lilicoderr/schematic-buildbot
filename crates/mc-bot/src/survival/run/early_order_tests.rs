@@ -66,6 +66,22 @@ fn the_meat_stack_is_split_over_the_four_kinds_sheep_first() {
 }
 
 #[test]
+fn the_first_cooked_piece_is_asked_for_before_the_stack() {
+    // round 5 of the live run: the stack of 16 raw mutton took the whole phase and nothing was
+    // cooked; one cooked piece first proves the furnace before the stack is hunted
+    let _bound = watchdog(120);
+    let mut m = Mock::new(world);
+    m.animals = (0..3).map(|i| sheep(i + 1, (i * 2, 64, 5), 15)).collect();
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(100));
+    let lines = logged(&mut run);
+    let _ = run_early_with(&mut run, &Goal::IronGear, 64, Duration::from_secs(60));
+    let first = lines.borrow().iter().position(|l| l.contains("first cooked meat"));
+    let stack = lines.borrow().iter().position(|l| l.contains("early order: cooked meat"));
+    assert!(first.is_some() && (stack.is_none() || first < stack), "{:?}", lines.borrow());
+}
+
+#[test]
 fn a_held_stack_of_other_cooked_meat_skips_the_steps() {
     let have = Inventory::parse("cooked_porkchop 40").unwrap();
     let list = meat_steps(&have, 64);
