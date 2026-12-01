@@ -63,7 +63,13 @@ pub fn plan_with(wanted: &BTreeMap<String, u32>, have: &Inventory, options: Opti
     // Held tools that satisfy a wanted item stay usable for making the rest (a wanted diamond
     // pickaxe also mines the wanted obsidian).
     let mut kept: Vec<OwnedTool> = Vec::new();
+    // the pooled meat want is met after the rest (see `Solver::acquire_meat`)
+    let mut meat = 0;
     for (item, &count) in wanted {
+        if item == hunt::MEAT {
+            meat += count;
+            continue;
+        }
         let mut left = solver.take(item, count, &mut Deps::new());
         while left > 0 {
             let Some(at) = solver.tools.iter().position(|t| &t.item == item && t.made_by.is_empty()) else { break };
@@ -83,6 +89,9 @@ pub fn plan_with(wanted: &BTreeMap<String, u32>, have: &Inventory, options: Opti
     solver.tools.extend(kept);
     for (item, count) in missing {
         solver.acquire(item, count, &mut Deps::new());
+    }
+    if meat > 0 {
+        solver.acquire_meat(meat);
     }
     for (item, lots) in &solver.lots {
         let surplus: u32 = lots.iter().filter(|l| l.source.is_some()).map(|l| l.count).sum();

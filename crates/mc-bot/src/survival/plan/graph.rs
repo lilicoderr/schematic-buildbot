@@ -71,6 +71,8 @@ pub enum Action {
         hostile: bool,
         /// Estimated time of the kills alone.
         seconds: u32,
+        /// Raw meat for a pooled meat want: any of `mobs` counts, and the meat is cooked after.
+        pooled: bool,
     },
     /// Upgrade at a smithing table (`inputs` = template, base, addition per result).
     Smith { item: String, count: u32, inputs: Vec<(String, u32)> },

@@ -2,6 +2,7 @@
 //! (with a bow) arrows. The reserve is added to the wanted list, so the plan makes what is
 //! missing and keeps what is held.
 
+use super::hunt::MEAT;
 use super::Inventory;
 use std::collections::BTreeMap;
 
@@ -28,7 +29,7 @@ pub fn with_reserve(wanted: &BTreeMap<String, u32>, have: &Inventory, r: Reserve
     let bow = wanted.contains_key("bow") || have.tools.iter().any(|t| t.0 == "bow") || have.items.contains_key("bow");
     // other cooked food (and bread) held is food already; cooked beef itself is counted by the plan
     let food = r.food.saturating_sub(have.items.iter().filter(|(i, _)| OTHER_FOOD.contains(&i.as_str())).map(|(_, n)| *n).sum());
-    let list = [("cooked_beef", food), ("cobblestone", r.blocks), ("torch", r.torches), ("arrow", if bow { r.arrows } else { 0 })];
+    let list = [(MEAT, food), ("cobblestone", r.blocks), ("torch", r.torches), ("arrow", if bow { r.arrows } else { 0 })];
     if super::early::wants_shield(have) {
         out.entry("shield".to_string()).or_insert(1);
     }
@@ -59,7 +60,7 @@ mod tests {
     #[test]
     fn arrows_need_a_bow() {
         let none = with_reserve(&goal("iron_pickaxe", 1), &Inventory::default(), Reserve::default());
-        assert!(!none.contains_key("arrow") && none["torch"] == 16 && none["cobblestone"] == 64 && none["cooked_beef"] == 12);
+        assert!(!none.contains_key("arrow") && none["torch"] == 16 && none["cobblestone"] == 64 && none["meat"] == 12);
         let bow = with_reserve(&goal("iron_pickaxe", 1), &Inventory::parse("bow 1").unwrap(), Reserve::default());
         assert_eq!(bow["arrow"], 16);
     }

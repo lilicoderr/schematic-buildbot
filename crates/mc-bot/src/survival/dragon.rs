@@ -5,6 +5,7 @@
 
 use crate::survival::goal::Goal;
 use crate::survival::nether::dimension::Dim;
+use crate::survival::plan::hunt::{MEAT, MEATS, RAW_MEATS};
 use crate::survival::run::foodplan::{self, points, Stage};
 use crate::survival::run::{Body, Outcome, Run};
 use std::collections::BTreeMap;
@@ -86,6 +87,16 @@ pub fn ensure_dimension<B: Body>(run: &mut Run<B>, want: Dim) -> Result<(), Outc
 /// Cooked beef (8 hunger points each) carried before the first step into the Nether: the
 /// foodplan want for that stage is the floor, and this is the owner's "plenty of food".
 pub const NETHER_COOKED_MEAT: u32 = 32;
+/// All meat carried, raw or cooked, of any kind: what a pooled meat want counts.
+fn meat_pool(carried: &crate::survival::plan::Inventory) -> u32 {
+    MEATS.iter().chain(RAW_MEATS.iter()).map(|k| carried.items.get(*k).copied().unwrap_or(0)).sum()
+}
+
+/// Hunger points of the raw meat carried, each kind counted as the cooked item it becomes.
+fn raw_meat_points(carried: &crate::survival::plan::Inventory) -> u32 {
+    MEATS.iter().zip(RAW_MEATS).map(|(cooked, raw)| carried.items.get(raw).copied().unwrap_or(0) * points(cooked)).sum()
+}
+
 /// Rounds of cooking and hunting for that food before the bot stays in the Overworld.
 const NETHER_FOOD_ROUNDS: u32 = 2;
 
@@ -93,25 +104,23 @@ const NETHER_FOOD_ROUNDS: u32 = 2;
 /// stage and [`NETHER_COOKED_MEAT`] cooked meat. Short of it, the food is gathered with the normal
 /// planner for a bounded number of rounds; if it is still short the bot does not go in.
 fn nether_food_gate<B: Body>(run: &mut Run<B>) -> Result<(), Outcome> {
-    let meal = points("cooked_beef");
-    let target = foodplan::need(Stage::Nether).1.max(NETHER_COOKED_MEAT * meal);
+    let beef = points("cooked_beef");
+    let target = foodplan::need(Stage::Nether).1.max(NETHER_COOKED_MEAT * beef);
+    // the pooled meat want counts items, whatever kind: the smallest meal (rabbit) sets their number
+    let smallest = points("cooked_rabbit");
     // only cooked food counts here: raw meat is cooked first (below), then counted again
     let mut have = foodplan::cooked_units(&run.body.carried());
     for round in 1..=NETHER_FOOD_ROUNDS {
         if have >= target {
             break;
         }
-        let meals = (target - have).div_ceil(meal);
+        // the raw meat held is cooked first and counts for its own hunger points: only the rest needs meals
+        let raw_points = raw_meat_points(&run.body.carried());
+        let meals = (target - have).saturating_sub(raw_points).div_ceil(smallest);
         run.say(format!("food for the Nether short: {have} of {target} hunger points; cooking {meals} more meals (round {round}/{NETHER_FOOD_ROUNDS})"));
-        // the raw meat held is cooked, each kind as many as are held; the meals come on top
+        // a pooled meat want: all meat carried, raw or cooked, counts toward it; the meals come on top
         let mut wanted: BTreeMap<String, u32> = BTreeMap::new();
-        for (cooked, held) in foodplan::raw_meat_held(&run.body.carried()) {
-            let total = run.body.count(&cooked) + held;
-            wanted.insert(cooked, total);
-        }
-        let beef = run.body.count("cooked_beef") + meals;
-        let entry = wanted.entry("cooked_beef".to_string()).or_insert(0);
-        *entry = (*entry).max(beef);
+        wanted.insert(MEAT.to_string(), meat_pool(&run.body.carried()) + meals);
         let out = run.run(&wanted);
         // the stock is read again before deciding, whatever the round ended with
         have = foodplan::cooked_units(&run.body.carried());
@@ -251,8 +260,9 @@ fn reenter<B: Body>(run: &mut Run<B>, had_bow: bool) -> Result<(), Outcome> {
     if had_bow && run.body.count("bow") == 0 {
         need.insert("bow".to_string(), 1);
     }
-    for (item, n) in [("arrow", if had_bow { 16 } else { 0 }), ("cobblestone", 64), ("cooked_beef", 8)] {
-        if n > 0 && run.body.count(item) < n / 2 {
+    for (item, n) in [("arrow", if had_bow { 16 } else { 0 }), ("cobblestone", 64), (MEAT, 8)] {
+        let have = if item == MEAT { meat_pool(&run.body.carried()) } else { run.body.count(item) };
+        if n > 0 && have < n / 2 {
             need.insert(item.to_string(), n);
         }
     }

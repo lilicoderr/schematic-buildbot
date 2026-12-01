@@ -54,11 +54,6 @@ pub fn cooked_units(inv: &Inventory) -> u32 {
     inv.items.iter().filter(|(n, _)| !RAW.contains(&n.as_str())).map(|(n, c)| points(n) * c).sum()
 }
 
-/// The raw meat carried, as the cooked item each becomes, with the count held (to cook first).
-pub fn raw_meat_held(inv: &Inventory) -> Vec<(String, u32)> {
-    RAW.iter().filter_map(|raw| inv.items.get(*raw).filter(|c| **c > 0).map(|c| (format!("cooked_{raw}"), *c))).collect()
-}
-
 /// `(min, want)` hunger points for a stage.
 pub fn need(stage: Stage) -> (u32, u32) {
     match stage {

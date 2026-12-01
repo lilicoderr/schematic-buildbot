@@ -273,7 +273,7 @@ mod tests {
         assert!(p.unobtainable.is_empty(), "{:?}", p.unobtainable);
         let armor: u32 = READY_KIT.iter().filter_map(|k| crate::survival::combat::gear::armor_piece(k)).map(|a| a.1).sum();
         assert!(armor >= crate::survival::run::readiness::MIN_ARMOR, "{armor}");
-        assert!(stage["torch"] == 16 && stage["cobblestone"] == 64 && stage["cooked_beef"] >= 5);
+        assert!(stage["torch"] == 16 && stage["cobblestone"] == 64 && stage["meat"] >= 5);
     }
 
     #[test]

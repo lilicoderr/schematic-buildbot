@@ -1,4 +1,4 @@
-use super::catalog::{Catalog, Method};
+﻿use super::catalog::{Catalog, Method};
 use super::reserve::{with_reserve, Reserve};
 use super::replay::replay;
 use super::time::estimate;
@@ -81,7 +81,7 @@ fn the_default_reserve_is_fully_obtainable_with_a_bow() {
 fn other_cooked_food_counts_toward_the_food_reserve() {
     let have = Inventory::parse("cooked_porkchop 5\nbread 3").unwrap();
     let w = with_reserve(&want(&[("stone_pickaxe", 1)]), &have, Reserve::default());
-    assert_eq!(w["cooked_beef"], 4);
+    assert_eq!(w["meat"], 4);
     let full = Inventory::parse("cooked_porkchop 12").unwrap();
     assert!(!with_reserve(&BTreeMap::new(), &full, Reserve::default()).contains_key("cooked_beef"));
 }
@@ -125,3 +125,5 @@ fn a_kind_specific_want_still_hunts_only_its_own_animal() {
     let h = hunts(&p);
     assert!(!h.is_empty() && h.iter().all(|x| x.3.iter().all(|m| m == "sheep")), "{h:?}");
 }
+
+

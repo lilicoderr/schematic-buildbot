@@ -23,7 +23,9 @@ impl<B: Body> Run<B> {
             // going underground with too little food: stock up first
             wanted = meal;
         }
-        if let Some((cooked, n)) = self.food_wants() {
+        // a pooled meat want already counts the raw meat held and cooks what it needs, so the
+        // per-kind wish is left out then (it would count the same meat twice)
+        if let Some((cooked, n)) = self.food_wants().filter(|_| !wanted.contains_key(crate::survival::plan::hunt::MEAT)) {
             // raw meat in the bag: have it cooked rather than carry it. Cooking what is held is
             // not a reason to hunt for more, so this only raises the wish up to what is held.
             let held = have.items.get(&cooked).copied().unwrap_or(0);

@@ -10,7 +10,7 @@ use super::gather::DROPS;
 use super::ground::{carries, liquid, passable};
 use super::junk::READY;
 use crate::nav::Cell;
-use crate::survival::plan::hunt::PREY;
+use crate::survival::plan::hunt::{PREY, RAW_MEATS};
 use crate::world::BlockPos;
 use std::collections::BTreeMap;
 
@@ -135,11 +135,12 @@ impl<B: Body> Run<B> {
     }
 
     /// Kill game until `count` more `item` are carried.
-    pub(super) fn hunt_task(&mut self, item: &str, count: u32, mobs: &[String], hostile: bool, explorer: &mut Explorer) -> Res<()> {
+    pub(super) fn hunt_task(&mut self, item: &str, count: u32, mobs: &[String], hostile: bool, pooled: bool, explorer: &mut Explorer) -> Res<()> {
         let drops = drops_of(mobs);
         let species: Vec<&str> = mobs.iter().map(String::as_str).collect();
-        let total = self.body.count(item) + count;
-        let (mut idle, mut misses) = (0, 0);
+        // a pooled hunt counts every raw meat kind: whichever animal gave it
+        let held = |s: &Self| if pooled { RAW_MEATS.iter().map(|k| s.body.count(k)).sum() } else { s.body.count(item) };
+        let total = held(self) + count;        let (mut idle, mut misses) = (0, 0);
         let mut failed: BTreeMap<i32, u32> = BTreeMap::new();
         for _ in 0..MAX_ROUNDS {
             self.upkeep()?;
@@ -150,7 +151,7 @@ impl<B: Body> Run<B> {
                 Ok(()) | Err(Fail::Soft(_)) => {}
                 Err(e) => return Err(e),
             }
-            if self.body.count(item) >= total {
+            if held(self) >= total {
                 return Ok(());
             }
             if hostile {

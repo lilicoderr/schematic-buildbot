@@ -4,6 +4,7 @@
 use super::catalog::{Catalog, Method};
 use super::data::{Data, Recipe, RecipeKind};
 use super::graph::{Action, ManualReason, Task, TaskId};
+use super::hunt::{MEATS, RAW_MEATS};
 use super::manual::Rule;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,6 +37,8 @@ pub struct Solver {
     pub from_inventory: BTreeMap<String, u32>,
     /// Avoid mining coal (see `Options::no_coal`).
     pub no_coal: bool,
+    /// Set while a pooled meat want is being met: raw meat hunts take any passive animal.
+    pub pooled: bool,
 }
 
 impl Solver {
@@ -98,6 +101,28 @@ impl Solver {
         }
         self.busy.pop();
         self.take(item, missing, deps);
+    }
+
+    /// Meets a pooled meat want of `count`: any cooked meat held, then the raw meat held (smelted),
+    /// and only the rest is hunted, from whichever passive animal is in sight.
+    pub fn acquire_meat(&mut self, count: u32) {
+        let mut deps = Deps::new();
+        let mut left = count;
+        for kind in MEATS {
+            left = self.take(kind, left, &mut deps);
+        }
+        for (kind, raw) in MEATS.iter().zip(RAW_MEATS) {
+            let n = self.stock(raw).min(left);
+            if n > 0 {
+                self.acquire(kind, n, &mut deps);
+                left -= n;
+            }
+        }
+        if left > 0 {
+            self.pooled = true;
+            self.acquire(MEATS[0], left, &mut deps);
+            self.pooled = false;
+        }
     }
 
     fn manual(&mut self, item: &str, rule: &Rule, count: u32) {

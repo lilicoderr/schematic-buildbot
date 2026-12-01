@@ -74,6 +74,20 @@ pub fn hunt_sources() -> BTreeMap<&'static str, HuntSource> {
         .collect()
 }
 
+/// The pooled meat want: any cooked meat satisfies it, and raw meat held is cooked toward it.
+pub const MEAT: &str = "meat";
+/// The cooked meats a [`MEAT`] want is met with.
+pub const MEATS: [&str; 5] = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_rabbit"];
+/// The raw meat each of [`MEATS`] smelts from, in the same order.
+pub const RAW_MEATS: [&str; 5] = ["beef", "porkchop", "mutton", "chicken", "rabbit"];
+/// The passive animals that give meat: a pooled meat hunt takes whichever is in sight.
+pub const MEAT_SPECIES: [&str; 5] = ["cow", "pig", "sheep", "chicken", "rabbit"];
+
+/// Whether `item` is raw meat (what a passive animal drops before it is cooked).
+pub fn is_raw_meat(item: &str) -> bool {
+    RAW_MEATS.contains(&item)
+}
+
 /// The species the bot hunts for food or drops without being asked to: the passive ones.
 pub fn passive_species() -> impl Iterator<Item = &'static str> {
     PREY.iter().filter(|p| !p.hostile).map(|p| p.mob)
@@ -83,13 +97,17 @@ impl super::solve::Solver {
     /// A hunt task for `count` x `item`; kills need no tools, so nothing else is acquired.
     pub fn hunt(&mut self, item: &str, source: &HuntSource, count: u32) {
         let kills = source.kills_for(count);
+        // a pooled meat want takes any passive animal in sight, whichever gives the raw meat
+        let pooled = self.pooled && is_raw_meat(item);
+        let mobs = if pooled { MEAT_SPECIES.iter().map(|m| m.to_string()).collect() } else { source.mobs.iter().map(|m| m.to_string()).collect() };
         let action = super::graph::Action::Hunt {
             item: item.into(),
             count,
-            mobs: source.mobs.iter().map(|m| m.to_string()).collect(),
+            mobs,
             kills,
             hostile: source.hostile,
             seconds: kills * source.secs_per_kill(),
+            pooled,
         };
         let id = self.push(action, super::solve::Deps::new());
         self.add_lot(item, count, Some(id));

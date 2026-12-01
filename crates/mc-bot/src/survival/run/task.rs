@@ -103,9 +103,9 @@ impl<B: Body> Run<B> {
                     explorer,
                 )
             }
-            Action::Hunt { item, count, mobs, hostile, .. } => {
+            Action::Hunt { item, count, mobs, hostile, pooled, .. } => {
                 self.reclaim_stations()?;
-                self.hunt_task(item, *count, mobs, *hostile, explorer)
+                self.hunt_task(item, *count, mobs, *hostile, *pooled, explorer)
             }
             Action::Craft { item, times, table, inputs, pattern, .. } => {
                 self.craft_task(&woods, item, *times, *table, inputs, pattern.as_deref())
