@@ -302,3 +302,53 @@ fn a_sword_and_food_are_enough_without_armor_but_a_sword_is_not_optional() {
     m.inv.items.remove("stone_sword");
     assert!(!strong(&m), "food alone is not strong");
 }
+
+#[test]
+fn on_open_ground_with_no_cover_a_cover_cell_is_built_and_used() {
+    use super::endermen_live::RunEnder;
+    use super::explore::Explorer;
+    use super::mock::Mock as Body;
+    use crate::survival::run::ctx::Run;
+    use crate::survival::run::state::State;
+    use crate::world::BlockPos;
+    fn flat(p: BlockPos) -> &'static str {
+        if p.y < 64 { "stone" } else { "air" }
+    }
+    let mut body = Body::new(flat);
+    body.feet = (0, 64, 0);
+    body.inv.add("cobblestone", 20, None);
+    let mut run = Run::new(body, State::default());
+    let found = RunEnder { run: &mut run, explorer: Explorer::default(), clue: None }.take_cover();
+    assert_eq!(found.ok(), Some(true), "a hut is built where the bot stands");
+    assert_eq!(run.body.feet, (0, 64, 0), "built on the spot, no walk");
+    assert_eq!(run.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "the roof is laid");
+}
+
+#[test]
+fn lava_beside_the_spot_sends_the_bot_to_a_dry_one_before_it_builds() {
+    use super::endermen_live::RunEnder;
+    use super::explore::Explorer;
+    use super::mock::Mock as Body;
+    use crate::survival::run::ctx::Run;
+    use crate::survival::run::state::State;
+    use crate::world::BlockPos;
+    fn lava_flat(p: BlockPos) -> &'static str {
+        if p.y < 64 {
+            "stone"
+        } else if p == BlockPos::new(1, 64, 0) {
+            "lava"
+        } else {
+            "air"
+        }
+    }
+    let mut body = Body::new(lava_flat);
+    body.feet = (0, 64, 0);
+    body.inv.add("cobblestone", 20, None);
+    let mut run = Run::new(body, State::default());
+    let found = RunEnder { run: &mut run, explorer: Explorer::default(), clue: None }.take_cover();
+    assert_eq!(found.ok(), Some(true));
+    let f = run.body.feet;
+    assert_ne!(f, (0, 64, 0), "lava is next to the first spot: another one is picked");
+    assert_eq!(run.body.get(BlockPos::new(f.0, f.1 + 2, f.2)), "cobblestone", "the roof is laid there");
+    assert_eq!(run.body.get(BlockPos::new(1, 64, 0)), "lava", "the lava is left alone");
+}

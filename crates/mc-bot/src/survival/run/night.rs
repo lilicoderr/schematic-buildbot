@@ -82,7 +82,7 @@ impl<B: Body> Run<B> {
 
     /// Four walls at foot and head height, then the roof laid on top of a wall first. With a
     /// torch to place the hut is one cell longer (the torch needs a free spot to stand in).
-    fn build_hut(&mut self) -> Res<Shelter> {
+    pub(super) fn build_hut(&mut self) -> Res<Shelter> {
         if self.body.count("torch") > 0 && self.block_count() >= WIDE_HUT_BLOCKS {
             return self.build_wide_hut();
         }
