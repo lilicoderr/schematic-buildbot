@@ -1,10 +1,11 @@
 //! Following a way move by move, re-planning when the world disagrees.
 
+use super::arbiter::{drifted, in_zone, keep_away, set_no_detour, AVOID_REPLANS, ZONE_STEP};
 use super::body::{soft, Body, Fail, Res};
 use super::ctx::Run;
 use super::ground::passable;
 use super::moves::{Kind, Move};
-use super::path::{find, Limits, NEAR};
+use super::path::{find, Costs, Limits, NEAR};
 use super::safety::{at, safe_to_dig, View};
 use crate::nav::Cell;
 use std::collections::{HashMap, HashSet};
@@ -12,6 +13,12 @@ use std::collections::{HashMap, HashSet};
 const REPLANS: usize = 12;
 
 impl<B: Body> Run<B> {
+    /// Extra step cost of the keep-away zones round the mobs now (see `arbiter::keep_away`).
+    fn zone_cost(&self) -> impl Fn(Cell) -> u32 {
+        let centers = keep_away(&self.body);
+        move |c| if in_zone(&centers, c) { ZONE_STEP } else { 0 }
+    }
+
     /// [`Self::plan_way`] with a given gear, whose dig-rule answers may already be cached.
     pub fn plan_way_with(
         &self,
@@ -23,7 +30,8 @@ impl<B: Body> Run<B> {
         // the world does not change during a search: every block is asked for once
         let seen: std::cell::RefCell<HashMap<crate::world::BlockPos, Option<&'static str>>> = Default::default();
         let view = |p| *seen.borrow_mut().entry(p).or_insert_with(|| self.body.block(p));
-        find(&view, gear, self.body.feet(), goal, estimate, &HashSet::new(), limits)
+        let zone = self.zone_cost();
+        find(&view, gear, self.body.feet(), goal, estimate, &Costs { banned: &HashSet::new(), extra: &zone }, limits)
     }
 
     pub fn plan_way(
@@ -34,7 +42,15 @@ impl<B: Body> Run<B> {
         limits: Limits,
     ) -> Option<Vec<Move>> {
         let view = |p| self.body.block(p);
-        find(&view, &self.gear(), self.body.feet(), goal, estimate, banned, limits)
+        let zone = self.zone_cost();
+        find(&view, &self.gear(), self.body.feet(), goal, estimate, &Costs { banned, extra: &zone }, limits)
+    }
+
+    /// The way [`Self::plan_way`] would take with no keep-away zones (for comparing the two).
+    fn plan_way_unzoned(&self, goal: &dyn Fn(Cell) -> bool, estimate: &dyn Fn(Cell) -> u32, banned: &HashSet<Cell>) -> Option<Vec<Move>> {
+        let view = |p| self.body.block(p);
+        let none = |_: Cell| 0u32;
+        find(&view, &self.gear(), self.body.feet(), goal, estimate, &Costs { banned, extra: &none }, NEAR)
     }
 
     pub fn do_move(&mut self, step: &Move) -> Res<()> {
@@ -91,11 +107,13 @@ impl<B: Body> Run<B> {
         let mut banned = HashSet::new();
         let mut failures: HashMap<Cell, u32> = HashMap::new();
         let mut last = String::from("no safe way found");
+        let mut drifts = 0;
         for _ in 0..REPLANS {
             if goal(&self.body, self.body.feet()) {
                 return Ok(());
             }
             let body = &self.body;
+            let planned = keep_away(body);
             let Some(way) = self.plan_way(&|c| goal(body, c), estimate, &banned, NEAR) else {
                 if std::env::var_os("SURVIVAL_DIAG").is_some() {
                     let diag = self.surroundings();
@@ -106,6 +124,14 @@ impl<B: Body> Run<B> {
                 }
                 return soft(last);
             };
+            // no detour: the zoned way leaves the bot in its zones no less than the plain way does
+            // (a corridor past the mobs); then the fight code keeps the body
+            let blocked = !planned.is_empty() && {
+                let exposed = |w: &[Move]| w.iter().filter(|m| in_zone(&planned, m.to)).count();
+                let plain = self.plan_way_unzoned(&|c| goal(body, c), estimate, &banned);
+                plain.is_some_and(|p| exposed(&way) > 0 && exposed(&way) >= exposed(&p))
+            };
+            set_no_detour(blocked);
             for step in &way {
                 if self.upkeep()? {
                     break;
@@ -124,6 +150,11 @@ impl<B: Body> Run<B> {
                         break;
                     }
                     Err(e) => return Err(e),
+                }
+                // the mobs moved: plan the way round them again (a few times per walk at most)
+                if drifts < AVOID_REPLANS && drifted(&planned, &keep_away(&self.body)) {
+                    drifts += 1;
+                    break;
                 }
             }
         }

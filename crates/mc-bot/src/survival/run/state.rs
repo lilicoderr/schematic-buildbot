@@ -2,6 +2,7 @@
 //! what the bot carries and has stored, so only places and chest contents need remembering.
 
 use crate::nav::Cell;
+use crate::survival::nether::dimension::Dim;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -14,6 +15,12 @@ pub struct State {
     pub death: Option<Cell>,
     /// When the bot died, in seconds since the Unix epoch (the drops despawn after five minutes).
     pub death_at: Option<u64>,
+    /// The dimension the bot died in (`None` for files from before it was recorded).
+    pub death_dim: Option<Dim>,
+    /// Where the portal stands in each dimension (by dimension name) the bot used one in.
+    pub portal_in: BTreeMap<String, Cell>,
+    /// The stronghold's End portal block the bot entered through.
+    pub end_portal: Option<Cell>,
     /// Blocks the bot placed and has not taken back.
     pub placed: BTreeSet<Cell>,
     pub home: Option<Cell>,
@@ -44,7 +51,12 @@ impl State {
         out.push_str(&format!("elapsed {}
 ", self.used()));
         out.extend(self.home.map(|c| format!("home {}\n", show(c))));
-        out.extend(self.death.map(|c| format!("death {} {}\n", show(c), self.death_at.unwrap_or(0))));
+        out.extend(self.death.map(|c| {
+            let dim = self.death_dim.map_or(String::new(), |d| format!(" {}", d.name()));
+            format!("death {} {}{dim}\n", show(c), self.death_at.unwrap_or(0))
+        }));
+        out.extend(self.portal_in.iter().map(|(d, &c)| format!("portal {d} {}\n", show(c))));
+        out.extend(self.end_portal.map(|c| format!("end_portal {}\n", show(c))));
         out.extend(self.stations.iter().map(|(n, &c)| format!("station {n} {}\n", show(c))));
         out.extend(self.placed.iter().map(|&c| format!("placed {}\n", show(c))));
         for (at, items) in &self.chests {
@@ -69,7 +81,12 @@ impl State {
                 "death" => {
                     s.death = Some(cell(&w[1..])?);
                     s.death_at = w.get(4).and_then(|t| t.parse().ok()).filter(|&t| t > 0);
+                    s.death_dim = w.get(5).and_then(|d| Dim::parse(d));
                 }
+                "portal" => {
+                    s.portal_in.insert(w.get(1)?.to_string(), cell(w.get(2..)?)?);
+                }
+                "end_portal" => s.end_portal = Some(cell(&w[1..])?),
                 "placed" => {
                     s.placed.insert(cell(&w[1..])?);
                 }
@@ -166,5 +183,26 @@ mod tests {
         s.chests.push(((4, 64, 4), BTreeMap::from([("dirt".to_string(), 70)])));
         assert_eq!(State::parse(&s.to_text()), Some(s));
         assert_eq!(State::parse("something else"), None);
+    }
+
+    #[test]
+    fn the_death_dimension_and_the_portals_survive_a_restart() {
+        let mut s = State { death: Some((5, 40, 5)), death_at: Some(1700), death_dim: Some(Dim::Nether), ..Default::default() };
+        s.portal_in.insert("overworld".into(), (100, 64, -20));
+        s.portal_in.insert("nether".into(), (12, 70, -3));
+        s.end_portal = Some((-4, 60, 9));
+        let text = s.to_text();
+        assert!(text.contains("death 5 40 5 1700 nether") && text.contains("portal nether 12 70 -3") && text.contains("end_portal -4 60 9"));
+        assert_eq!(State::parse(&text), Some(s));
+    }
+
+    #[test]
+    fn a_file_from_before_the_portals_and_the_death_dimension_still_loads() {
+        let old = "survival-state 1\nworld abc\nelapsed 30\nhome 1 64 -2\ndeath 0 12 5 1700\nstation furnace 3 64 3\n";
+        let s = State::parse(old).expect("an old state file is still read");
+        assert_eq!(s.death, Some((0, 12, 5)));
+        assert_eq!(s.death_dim, None, "unknown: the death is taken as the body's own dimension");
+        assert!(s.portal_in.is_empty() && s.end_portal.is_none());
+        assert_eq!(s.stations.get("furnace"), Some(&(3, 64, 3)));
     }
 }
