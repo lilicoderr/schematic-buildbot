@@ -214,6 +214,7 @@ pub fn get_pearls<B: Body>(run: &mut Run<B>, n: u32) -> Outcome {
         return Outcome::Done;
     }
     let o = options(&run.body);
+    run.say(format!("DBG pearls: strong {} armor {} sword {:?} inv {:?}", o.strong, run.body.armor_points(), super::gear_pick::best_sword(&run.body.carried()), run.body.carried().items));
     let Some(source) = choose_source(need, &o) else {
         return Outcome::Stuck("no way to get ender pearls: no piglin gold, and no endermen about or not strong enough".into());
     };
