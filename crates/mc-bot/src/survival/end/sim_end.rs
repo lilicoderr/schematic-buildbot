@@ -183,6 +183,7 @@ impl Sim {
             helmet: self.helmet,
             phase: None,
             portal: self.portal(),
+            dragon_dead: self.dragon_dead,
         };
         f(&o)
     }

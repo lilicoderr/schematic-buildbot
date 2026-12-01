@@ -32,7 +32,7 @@ pub struct Snap {
     pub exited: bool,
     /// The weapon in hand is charged for a full hit.
     pub charged: bool,
-    /// The dragon fight is over (dragon dead and the exit portal active).
+    /// The dragon's death was seen (the fight is over once the bot may leave; see `EndWorld`).
     pub dragon_dead: bool,
     /// Beds in the pack (any colour).
     pub beds: i32,
@@ -98,6 +98,7 @@ pub fn drive_with(body: &mut dyn EndBody, exit: Exit, max_ticks: u32, bed_strike
                 helmet: s.helmet,
                 phase: s.phase,
                 portal: s.portal,
+                dragon_dead: s.dragon_dead,
             };
             bed.as_mut().and_then(|b| b.step(&o, s.beds, s.armor)).unwrap_or_else(|| fight.step(&o, s.charged))
         };

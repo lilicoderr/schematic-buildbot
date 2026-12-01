@@ -42,15 +42,17 @@ pub struct EndWorld {
     enders: HashMap<i32, Vec3>,
     /// Crystals the server removed since the last drain (their ids).
     pub destroyed: Vec<i32>,
-    /// A dragon has been seen: when it is gone again, it is dead.
-    pub seen_dragon: bool,
+    /// The id the dragon was last added under (its death event comes from that id).
+    last_dragon: Option<i32>,
+    /// The dragon's death was seen (see [`EndWorld::event`]). Removal alone is not a death.
+    dead: bool,
 }
 
 impl EndWorld {
     pub fn add(&mut self, id: i32, type_id: i32, pos: Vec3, yaw: f32, vel: Vec3) {
         match type_id {
             ENDER_DRAGON => {
-                self.seen_dragon = true;
+                self.last_dragon = Some(id);
                 self.dragon = Some((id, Body { pos, vel: Vec3::new(0.0, 0.0, 0.0), yaw }));
             }
             END_CRYSTAL => drop(self.crystals.insert(id, pos)),
@@ -93,12 +95,25 @@ impl EndWorld {
             self.destroyed.push(id);
         }
         if self.dragon.as_ref().is_some_and(|d| d.0 == id) {
+            if !self.dead && std::env::var_os("SURVIVAL_DIAG").is_some() {
+                eprintln!("diag dragon #{id} removed while alive (lost sight, not a death)");
+            }
             self.dragon = None;
             self.phase_id = None;
         }
         self.fireballs.remove(&id);
         self.clouds.remove(&id);
         self.enders.remove(&id);
+    }
+
+    /// An entity event. Status 3 is a living entity's death: the dragon's death is seen this way.
+    pub fn event(&mut self, id: i32, status: u8) {
+        if status == 3 && self.last_dragon == Some(id) && !self.dead {
+            self.dead = true;
+            if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                eprintln!("diag dragon #{id}: death event");
+            }
+        }
     }
 
     pub fn data(&mut self, id: i32, values: &[(u8, DataValue)]) {
@@ -162,8 +177,9 @@ impl EndWorld {
 }
 
 impl EndWorld {
-    /// The dragon was seen and is gone: it died (the exit portal is open).
+    /// The dragon died: its death event was seen (the exit portal opens then). A dragon that is
+    /// only gone from the tracked entities (out of range, chunk unloaded) is not dead.
     pub fn dragon_dead(&self) -> bool {
-        self.seen_dragon && self.dragon.is_none()
+        self.dead
     }
 }
