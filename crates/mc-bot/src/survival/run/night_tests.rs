@@ -562,3 +562,54 @@ fn a_blocked_tunnel_side_turns_to_a_clear_one_instead_of_resting_all_night() {
     assert!(worked, "the tunnel goes on to the south: feet {:?}, lines {:?}", r.body.feet(), lines.borrow());
     assert_ne!(r.body.feet(), (0, 60, 0), "the bot moved");
 }
+
+/// Open ground with one block overhead (two above the feet): not a cave, the night is still on.
+fn one_block_overhead(p: BlockPos) -> &'static str {
+    if p.x == 0 && p.z == 0 && p.y == 66 {
+        "stone"
+    } else {
+        flat(p)
+    }
+}
+
+/// A real pocket: the bot's cell walled on all four sides at feet and head height, roofed over.
+fn sealed_pit(p: BlockPos) -> &'static str {
+    let inside = p.x == 0 && p.z == 0 && (p.y == 64 || p.y == 65);
+    let around = p.x.abs() <= 1 && p.z.abs() <= 1 && (64..=66).contains(&p.y);
+    if around && !inside {
+        "stone"
+    } else {
+        flat(p)
+    }
+}
+
+#[test]
+fn one_block_overhead_on_open_ground_still_takes_the_shelter() {
+    // live (shelter-base hut-on-grass_5): one block over the bot ended the night policy as
+    // "underground" while the bot stood on open grass; no shelter was built
+    let mut r = run(one_block_overhead, 13_000, 12);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(format!("{:?}", lines.borrow()).contains("sheltering"), "{:?}", lines.borrow());
+}
+
+#[test]
+fn a_real_sealed_pit_is_not_given_a_new_shelter() {
+    // walls on all four sides at feet and head height and a roof: the bot is already sealed in
+    let mut r = run(sealed_pit, 13_000, 12);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(!format!("{:?}", lines.borrow()).contains("sheltering"), "{:?}", lines.borrow());
+    assert_eq!(r.body.count("cobblestone"), 12, "no block placed for a new shelter");
+}
+
+#[test]
+fn the_cell_over_the_stair_seal_is_closed_too() {
+    // live (stair-v2 trial 1): the head cell over the seal was dug so the body could cross the
+    // step, and it stayed open beside the bot (a zombie reached it); it is placed from a jump
+    let mut r = run(flat, 12_100, 20);
+    let shelter = r.dig_stairs().unwrap();
+    assert!(shelter.stairs.is_some());
+    assert_ne!(r.body.get(BlockPos::new(2, 63, 0)), "air", "the cell over the seal is closed");
+    assert_ne!(r.body.get(BlockPos::new(2, 62, 0)), "air", "the seal is placed");
+}
