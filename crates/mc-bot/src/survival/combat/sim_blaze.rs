@@ -30,6 +30,7 @@ pub struct Report {
     pub recoveries: u32,
     pub died: bool,
     pub ticks: u32,
+    pub arrows: i32,
 }
 
 impl Blaze {
@@ -93,7 +94,7 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
         }
         let views: Vec<BlazeView> = blazes.iter().map(|(b, _)| BlazeView { distance: b.x.hypot(b.z), sees_me: b.sees(), volley: b.volley() && b.sees(), eye_dist: (b.x.hypot(b.z) - 0.4).max(0.0), dy: 0.0, health: b.hp, line: b.sees() }).collect();
         let incoming = views.iter().any(|v| v.volley);
-        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, arrows, swing_ready: swing >= CHARGE, incoming, hold_shield: shield > 0 && shield < 8, cooling: false, hide_cooling: false, idle: false, blazes: views };
+        let c = Camp { health, rods, in_fire: false, shield: true, has_food: food > 0, hunger: 20, arrows, swing_ready: swing >= CHARGE, incoming, hold_shield: shield > 0 && shield < 8, cooling: false, hide_cooling: false, idle: false, blazes: views };
         let mut act = decide(&c);
         if act == Act::Recover && !recovering {
             (recovering, recoveries) = (true, recoveries + 1);
@@ -147,7 +148,130 @@ pub fn camp(start: usize, respawn: i32, food: i32, limit: u32) -> Report {
             break;
         }
     }
-    Report { rods, kills, health, recoveries, died: health <= 0.0, ticks: tick }
+    Report { rods, kills, health, recoveries, died: health <= 0.0, ticks: tick, arrows }
+}
+
+/// The fortress spawner of a pile-up (its block centre; the bot stands at the origin) and the
+/// arrows the kit carries (the harness gives 64).
+const SPAWNER: (f64, f64) = (14.5, 0.5);
+const ARROWS: i32 = 64;
+/// 1.21.1 BaseSpawner: one attempt every 200 to 800 ticks (the fast end here); it spawns while
+/// fewer than 6 blazes stand in its 9x9x9 box (the block inflated by 4), and a spawn lands within
+/// 4 blocks sideways. Blazes outside the box do not count against it.
+const SPAWN_EVERY: i32 = 200;
+const SPAWN_CAP: usize = 6;
+const BOX: f64 = 4.5;
+
+/// Through the cover's one-block opening only a narrow cone of the box sees the bot.
+fn cone(b: &Blaze) -> bool {
+    b.x > 1.0 && b.z.abs() <= 0.12 * b.x
+}
+
+/// Quiet for this long (a hit, a kill or a bot health loss resets it): the blazes count as idle.
+const IDLE_TICKS: u32 = 240;
+/// A walk out of the cover lasts this long (the blaze_run cooldown is the same order).
+const ADVANCE_TICKS: u32 = 60;
+
+fn in_spawner_box(x: f64, z: f64) -> bool {
+    (x - SPAWNER.0).abs() <= BOX && (z - SPAWNER.1).abs() <= BOX
+}
+
+/// Health comes back at 1 point per 80 ticks while the hunger bar is 18 or more (natural regen).
+fn natural_regen(health: f32, hunger: i32) -> f32 {
+    if hunger >= 18 { (health + 0.0125).min(20.0) } else { health }
+}
+
+/// A fortress spawner pile-up: blazes spawn into the spawner's box and hang there (10 to 19
+/// blocks out) and volley at the bot in cover. `hunger` is the bar at the start (20 is full); a
+/// meal is 6 points and takes 32 ticks.
+pub fn pile_up(limit: u32, hunger: i32) -> Report {
+    let mut blazes: Vec<(Blaze, usize)> = Vec::new();
+    let mut spawned = 0usize;
+    let (mut health, mut rods, mut kills, mut tick) = (20.0f32, 0u32, 0u32, 0u32);
+    let (mut shield, mut swing, mut draw, mut eating, mut hunger, mut arrows) = (0, 100, 0, 0, hunger, ARROWS);
+    let (mut recoveries, mut recovering, mut last_event) = (0u32, false, 0u32);
+    let (mut out_until, mut advance_after) = (0u32, 0u32);
+    while tick < limit && rods < RODS_WANTED {
+        tick += 1;
+        if tick as i32 % SPAWN_EVERY == 0 && blazes.iter().filter(|(b, _)| in_spawner_box(b.x, b.z)).count() < SPAWN_CAP {
+            let (dx, dz) = (((spawned * 5) % 9) as f64 - 4.0, ((spawned * 7) % 9) as f64 - 4.0);
+            let t = (spawned as i32 * 33) % CYCLE;
+            blazes.push((Blaze { x: SPAWNER.0 + dx, z: SPAWNER.1 + dz, hp: 20.0, t }, spawned));
+            spawned += 1;
+        }
+        // out of the cover (a walk-out) every blaze has a line on the bot
+        let outside = tick < out_until;
+        let seen = |b: &Blaze| cone(b) || outside;
+        let views: Vec<BlazeView> = blazes
+            .iter()
+            .map(|(b, _)| BlazeView { distance: b.x.hypot(b.z), sees_me: seen(b), volley: b.volley() && seen(b), eye_dist: (b.x.hypot(b.z) - 0.4).max(0.0), dy: 0.0, health: b.hp, line: seen(b) })
+            .collect();
+        let incoming = views.iter().any(|v| v.volley);
+        let idle = tick - last_event >= IDLE_TICKS;
+        let c = Camp { health, rods, in_fire: false, shield: true, has_food: true, hunger, arrows, swing_ready: swing >= CHARGE, incoming, hold_shield: shield > 0 && shield < 8, cooling: tick < advance_after, hide_cooling: false, idle, blazes: views };
+        let act = decide(&c);
+        if act == Act::Recover && !recovering {
+            (recovering, recoveries) = (true, recoveries + 1);
+        }
+        if recovering {
+            // sealed in: nothing reaches the bot until it is back at the resume health
+            recovering = health < RESUME_HEALTH;
+            eating += 1;
+            if eating >= 32 {
+                (eating, hunger) = (0, (hunger + 6).min(20));
+            }
+            health = natural_regen(health, hunger);
+            for (b, _) in blazes.iter_mut() {
+                b.t = (b.t + 1) % CYCLE;
+            }
+            continue;
+        }
+        shield = if matches!(act, Act::Shield(_)) { shield + 1 } else { 0 };
+        draw = if matches!(act, Act::Shoot(_)) { draw + 1 } else { 0 };
+        eating = if act == Act::Eat { eating + 1 } else { 0 };
+        swing += 1;
+        match act {
+            Act::Strike(i) => {
+                swing = 0;
+                blazes[i].0.hp -= SWORD;
+            }
+            Act::Shoot(i) if draw >= 20 => {
+                (draw, arrows) = (0, arrows - 1);
+                blazes[i].0.hp -= 6.0;
+            }
+            Act::Eat if eating >= 32 => {
+                (eating, hunger) = (0, (hunger + 6).min(20));
+            }
+            // a walk out of the cover: the blazes see the bot for a while, then it is back
+            Act::Advance(_) => {
+                (out_until, advance_after) = (tick + ADVANCE_TICKS, tick + ADVANCE_TICKS);
+            }
+            _ => {}
+        }
+        for (b, _) in blazes.iter_mut() {
+            b.t = (b.t + 1) % CYCLE;
+        }
+        let hurt_before = health;
+        for (b, _) in &blazes {
+            if b.lands() && seen(b) && shield < WARMUP {
+                health -= after_armor(5.0) + 1.0;
+            }
+        }
+        let before = blazes.len();
+        blazes.retain(|(b, _)| b.hp > 0.0);
+        for k in 0..before - blazes.len() {
+            rods += u32::from((kills + k as u32).is_multiple_of(2));
+        }
+        kills += (before - blazes.len()) as u32;
+        if health < hurt_before || blazes.len() < before {
+            last_event = tick;
+        }
+        health = natural_regen(health, hunger);
+        if health <= 0.0 {
+            break;
+        }
+    }
+    Report { rods, kills, health, recoveries, died: health <= 0.0, ticks: tick, arrows }
 }
 
 #[cfg(test)]
@@ -169,6 +293,16 @@ mod tests {
         println!("{r:?}");
         assert!(r.rods >= RODS_WANTED && !r.died, "{r:?}");
         assert!(r.health > 0.0, "{r:?}");
+    }
+
+    #[test]
+    fn a_pile_up_at_the_spawner_is_fought_to_seven_rods_and_not_waited_out() {
+        // blazes keep refilling the spawner's box (six at a time) while they hang 10 to 19 blocks
+        // out; the bot must cut them down from its cover and keep the rods coming, not shield
+        // or wait until the time runs out
+        let r = pile_up(30000, 16);
+        println!("PILE_UP: {r:?}");
+        assert!(!r.died && r.rods >= RODS_WANTED, "{r:?}");
     }
 
     #[test]

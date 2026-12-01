@@ -35,6 +35,13 @@ const NEAR_ADVANCE: f64 = 6.5;
 pub const ADVANCE_RANGE: f64 = 12.0;
 /// Seconds without a hit, a kill or a volley before the bot goes out to them.
 pub const IDLE_SECS: f64 = 12.0;
+/// Blazes farther than `COUNT_RADIUS` are shot at from the cover only down to this many arrows:
+/// the last ones are kept for the blazes that hang close.
+pub const ARROW_RESERVE: i32 = 8;
+/// The bow reaches the far blazes of a pile-up out to this distance.
+pub const FAR_RANGE: f64 = 24.0;
+/// Hunger bar below which the bot eats (natural regeneration needs 18 or more).
+pub const REGEN_HUNGER: i32 = 18;
 
 fn is_fire(name: &str) -> bool {
     matches!(name, "fire" | "soul_fire" | "lava" | "magma_block")
@@ -148,6 +155,8 @@ pub struct Camp {
     pub in_fire: bool,
     pub shield: bool,
     pub has_food: bool,
+    /// The hunger bar (20 is full).
+    pub hunger: i32,
     pub arrows: i32,
     pub swing_ready: bool,
     /// A fireball is predicted to arrive within a few ticks (tracked small fireballs).
@@ -225,17 +234,30 @@ pub fn decide(c: &Camp) -> Act {
     }
     // the bow is the weapon for a blaze beyond reach or hovering above it; never swap to it
     // with one in reach (that resets the sword's swing)
+    // a far blaze (past the count radius) is shot only while the arrows are above the reserve
     if c.arrows > 0 && reachable.is_none() {
-        let shootable = |b: &BlazeView| b.line && !b.in_reach();
+        let shootable = |b: &BlazeView| b.line && !b.in_reach() && (b.distance <= COUNT_RADIUS || c.arrows > ARROW_RESERVE);
         let weakest = c.blazes.iter().enumerate().filter(|b| shootable(b.1)).min_by(|a, b| a.1.health.total_cmp(&b.1.health).then(a.1.distance.total_cmp(&b.1.distance))).map(|b| b.0);
         if let Some(i) = weakest {
             return Act::Shoot(i);
         }
     }
+    // hungry and healing is wanted, no fireball on its way: a meal now (natural regeneration
+    // stops below 18 hunger, so waiting out the wave at 17 health never heals)
+    if c.has_food && c.hunger < REGEN_HUNGER && c.health < 20.0 && !c.incoming {
+        return Act::Eat;
+    }
     // nobody sees me (they hover behind the cover) or there are no arrows: after a quiet while
     // walk out toward the nearest, a blaze without a bow only if it hangs low enough to reach
     if c.idle && !c.cooling && near <= CROWD_COUNT && c.health >= RESUME_HEALTH && (c.arrows == 0 || !c.blazes.iter().any(|b| b.line)) {
         if let Some(i) = nearest(c, |b| !b.in_reach() && b.distance <= ADVANCE_RANGE && (c.arrows > 0 || (b.sees_me && b.dy <= LOW_BLAZE))) {
+            return Act::Advance(i);
+        }
+    }
+    // a pile-up hanging 11 to 24 blocks out with no line from the cover: step out for one (the
+    // bow only, above the arrow reserve), never with a crowd close or with the health low
+    if !c.cooling && near <= CROWD_COUNT && c.health >= RESUME_HEALTH && c.arrows > ARROW_RESERVE && reachable.is_none() {
+        if let Some(i) = nearest(c, |b| !b.line && !b.in_reach() && b.distance <= FAR_RANGE && b.distance > COUNT_RADIUS) {
             return Act::Advance(i);
         }
     }
@@ -287,7 +309,7 @@ mod tests {
     use crate::survival::nether::world::synth::Synth;
 
     fn camp() -> Camp {
-        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, arrows: 8, swing_ready: true, incoming: false, hold_shield: false, cooling: false, hide_cooling: false, idle: false, blazes: vec![] }
+        Camp { health: 20.0, rods: 0, in_fire: false, shield: true, has_food: true, hunger: 20, arrows: 8, swing_ready: true, incoming: false, hold_shield: false, cooling: false, hide_cooling: false, idle: false, blazes: vec![] }
     }
     /// A blaze `distance` away at my level (eye distance a little under it).
     fn blaze(distance: f64, sees_me: bool, volley: bool) -> BlazeView {
@@ -309,6 +331,7 @@ mod tests {
         c.shield = false;
         assert_eq!(decide(&c), Act::Wait, "no bow swap with one in reach");
         c.blazes = vec![blaze(12.0, true, false)];
+        c.arrows = ARROW_RESERVE + 1;
         assert_eq!(decide(&c), Act::Shoot(0));
         c.arrows = 0;
         assert_eq!(decide(&c), Act::Wait);
@@ -533,5 +556,46 @@ mod tests {
         c.health = 20.0;
         c.blazes[0].distance = 30.0;
         assert_ne!(decide(&c), Act::Advance(0), "too far to walk to");
+    }
+
+    #[test]
+    fn hungry_and_hurt_with_no_fireball_on_its_way_it_eats() {
+        let mut c = camp();
+        c.health = 17.0;
+        c.hunger = 16;
+        c.arrows = 0;
+        c.shield = false;
+        c.blazes = vec![hover(7.0, 6.0)];
+        assert_eq!(decide(&c), Act::Eat, "natural regeneration needs 18 hunger: eat at 17 health");
+        c.incoming = true;
+        assert_ne!(decide(&c), Act::Eat, "a fireball on its way: no meal now");
+        c.incoming = false;
+        c.hunger = 18;
+        assert_ne!(decide(&c), Act::Eat, "fed enough to regenerate");
+    }
+
+    #[test]
+    fn a_far_blaze_with_a_line_is_shot_down_to_the_arrow_reserve_not_below() {
+        let mut c = camp();
+        c.arrows = ARROW_RESERVE + 1;
+        c.blazes = vec![BlazeView { line: true, ..blaze(18.0, true, false) }];
+        assert_eq!(decide(&c), Act::Shoot(0), "above the reserve: a far shot");
+        c.arrows = ARROW_RESERVE;
+        assert_ne!(decide(&c), Act::Shoot(0), "at the reserve: the last arrows stay for close blazes");
+        c.blazes = vec![BlazeView { line: true, ..blaze(8.0, true, false) }];
+        assert_eq!(decide(&c), Act::Shoot(0), "a close blaze takes the reserve too");
+    }
+
+    #[test]
+    fn a_pile_up_out_of_sight_is_walked_out_to_for_a_line() {
+        let mut c = camp();
+        c.arrows = ARROW_RESERVE + 4;
+        c.blazes = (0..6).map(|i| BlazeView { line: false, sees_me: false, ..blaze(12.0 + i as f64, false, false) }).collect();
+        assert_eq!(decide(&c), Act::Advance(0), "no line from the cover, 12 blocks out: step out");
+        c.cooling = true;
+        assert_eq!(decide(&c), Act::Wait, "no new walk right after one");
+        c.cooling = false;
+        c.health = 12.0;
+        assert_ne!(decide(&c), Act::Advance(0), "hurt: stay in cover");
     }
 }
