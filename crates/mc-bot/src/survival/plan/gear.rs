@@ -6,6 +6,9 @@ use super::solve::{Deps, OwnedTool, Solver};
 use super::sources::GatherSource;
 use super::tools::{self, DigMods, ToolKind};
 
+/// Blocks a plan keeps in place: never burned as fuel.
+const STATIONS: [&str; 4] = ["crafting_table", "furnace", "smithing_table", "chest"];
+
 /// A speed tool is only made when it saves at least this much digging (one minute).
 const WORTH_TICKS: u64 = 1200;
 /// From this many blocks on, a stone tool is made instead of a wooden one.
@@ -111,7 +114,8 @@ impl Solver {
         let carried = |s: &Self, item: &str| -> u32 {
             s.lots.get(item).map_or(0, |l| l.iter().filter(|l| l.source.is_none()).map(|l| l.count).sum())
         };
-        let preferred = ["coal", "charcoal"].into_iter().chain(data.fuels.keys().copied());
+        // a station is never burned: a crafting table placed nearby is in `have` but not in the bag
+        let preferred = ["coal", "charcoal"].into_iter().chain(data.fuels.keys().copied().filter(|f| !STATIONS.contains(f)));
         let held = preferred
             .filter_map(|f| data.fuels.get(f).map(|&burn| (f, units(burn))))
             .find(|&(f, n)| data.durability(f) == 0 && f != "lava_bucket" && carried(self, f) >= n);
