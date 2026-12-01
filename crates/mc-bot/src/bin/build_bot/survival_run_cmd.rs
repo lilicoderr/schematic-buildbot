@@ -12,11 +12,15 @@ use mc_bot::survival::run::ctx::Hint;
 use mc_bot::survival::run::fight::CombatGuard;
 use mc_bot::survival::run::protect::Area;
 use mc_bot::survival::run::state::identity;
+use mc_bot::survival::run::runner::{should_reconnect, MAX_RECONNECTS};
 use mc_bot::survival::run::{Outcome, Run, State};
 use mc_bot::{tr, version};
 use mc_seed::{biome_id, Dimension, Version, World};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+
+/// Wait before a resume joins again (the server may still be closing the old connection).
+const RECONNECT_WAIT: Duration = Duration::from_secs(5);
 
 struct Args {
     source: Option<String>,
@@ -132,6 +136,11 @@ fn cell(text: &str) -> Option<(i32, i32, i32)> {
 
 /// Join the server and set up the gather loop.
 fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fighter> {
+    try_connect(a, state_file, within).unwrap_or_else(|e| fail(tr!("cannot join: {}", "접속 실패: {}", e)))
+}
+
+/// [`connect`] that returns a failed join instead of ending the process (a resume retries it).
+fn try_connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Result<Run<Fighter>, String> {
     let (host, port) = match a.server.rsplit_once(':') {
         Some((h, p)) => (h.to_string(), p.parse().unwrap_or_else(|_| fail(usage()))),
         None => (a.server.clone(), 25565),
@@ -145,11 +154,11 @@ fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fig
         ));
     }
     state.since = Some(Instant::now());
-    let fighter = Fighter::join(&format!("{host}:{port}"), &host, port, &a.name)
-        .unwrap_or_else(|e| fail(tr!("cannot join: {}", "접속 실패: {}", e)));
+    let fighter = Fighter::join(&format!("{host}:{port}"), &host, port, &a.name).map_err(|e| e.to_string())?;
     let mut run = Run::new(fighter, state);
     run.guard = Box::new(mc_bot::survival::run::arbiter::Arbiter::new(CombatGuard::default()));
-    run.protected = std::mem::take(&mut a.protected);
+    // a resume joins again with the same areas: they are kept, not taken
+    run.protected = a.protected.clone();
     run.within = within;
     run.wood_hint = a.seed.and_then(forest_hint);
     run.fortresses = a.seed.map(|s| mc_bot::survival::nether::fortress::from_seed("1.21.1", s, (0, 0), 4000, 6)).unwrap_or_default().into_iter().map(|t| (t.x, t.z)).collect();
@@ -164,7 +173,7 @@ fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fig
     // the budget counts the time of earlier sessions of this state file too
     let used = run.state.elapsed;
     run.deadline = a.minutes.map(|m| started + Duration::from_secs((m * 60).saturating_sub(used)));
-    run
+    Ok(run)
 }
 
 /// The overworld's strongholds for this seed (empty if the world cannot be made).
@@ -209,14 +218,42 @@ pub fn survival_cmd(args: &[String]) {
     a.identity = identity(&a.server, &a.wanted);
     let preview = plan(&a.wanted, &Inventory::default());
     println!("{}", tr!("{} tasks from an empty inventory", "빈 인벤토리 기준 작업 {}개", preview.tasks.len()));
-    let mut run = connect(&mut a, &path, within);
-    let outcome = match a.goal.take() {
-        // gates and the reserve are on; wants given too are gathered after the goal
-        Some(goal) => match survive_until(&mut run, &goal) {
-            Outcome::Done if !extra.is_empty() => run.run(&extra),
-            other => other,
-        },
-        None => run.run(&a.wanted),
+    let goal = a.goal.take();
+    let mut run = connect(&mut a, &path, within.clone());
+    // a lost connection is resumed from the state file on a new join, MAX_RECONNECTS times at most
+    let mut used = 0;
+    let outcome = loop {
+        let outcome = match &goal {
+            // gates and the reserve are on; wants given too are gathered after the goal
+            Some(goal) => match survive_until(&mut run, goal) {
+                Outcome::Done if !extra.is_empty() => run.run(&extra),
+                other => other,
+            },
+            None => run.run(&a.wanted),
+        };
+        let why = match &outcome {
+            Outcome::Interrupted(why) if should_reconnect(why, used) => why.clone(),
+            _ => break outcome,
+        };
+        // the next joins are tried until one gets in or the attempts are used up
+        let mut next = None;
+        while next.is_none() {
+            used += 1;
+            println!("{}", tr!("connection lost ({}): joining again from the state file ({} of {})", "연결 끊김({}): 이어하기 파일로 다시 접속합니다 ({}/{})", why, used, MAX_RECONNECTS));
+            std::thread::sleep(RECONNECT_WAIT);
+            match try_connect(&mut a, &path, within.clone()) {
+                Ok(r) => next = Some(r),
+                Err(e) if should_reconnect(&e, used) => println!("{}", tr!("cannot join: {}", "접속 실패: {}", e)),
+                Err(e) => {
+                    println!("{}", tr!("cannot join: {}", "접속 실패: {}", e));
+                    break;
+                }
+            }
+        }
+        match next {
+            Some(r) => run = r,
+            None => break Outcome::Interrupted(why),
+        }
     };
     let code = match outcome {
         Outcome::Done => {

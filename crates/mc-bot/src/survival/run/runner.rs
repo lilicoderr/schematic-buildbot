@@ -26,6 +26,25 @@ pub fn counts_toward_give_up(why: &str) -> bool {
     !missing_food
 }
 
+/// Lost connections a run resumes from its state file before it ends (a multiplayer server may
+/// drop the bot; each resume is a new join, so the count is bounded).
+pub const MAX_RECONNECTS: u32 = 3;
+
+/// Whether an interrupted run goes on from the state file on a new connection: the connection
+/// was lost (a socket, frame or disconnect error), not the time limit, a death or a stop of the
+/// run, and fewer than [`MAX_RECONNECTS`] were used (`used`).
+pub fn should_reconnect(why: &str, used: u32) -> bool {
+    if used >= MAX_RECONNECTS {
+        return false;
+    }
+    const ENDS: [&str; 4] = ["time limit", "died", "사망", "stopped: "];
+    if ENDS.iter().any(|s| why.contains(s)) {
+        return false;
+    }
+    const LOST: [&str; 9] = ["connection", "disconnected", "corrupt deflate", "frame", "reset", "broken pipe", "end of file", "timed out", "refused"];
+    LOST.iter().any(|s| why.contains(s))
+}
+
 #[cfg(test)]
 mod give_up_tests {
     use super::counts_toward_give_up;
@@ -230,5 +249,28 @@ impl<B: Body> Run<B> {
             }
         }
         Ok(Outcome::Stuck("too many rounds".into()))
+    }
+}
+
+#[cfg(test)]
+mod reconnect_tests {
+    use super::{should_reconnect, MAX_RECONNECTS};
+
+    /// Live R14: a bad compressed frame ended the 45-minute run at 43 minutes; a lost connection
+    /// is resumed from the state file, a bounded number of times, and nothing else is.
+    #[test]
+    fn a_lost_connection_is_resumed_a_bounded_number_of_times() {
+        for why in ["corrupt deflate stream (frame of 5 bytes)", "connection closed", "disconnected: Disconnected", "os error 10054: reset"] {
+            assert!(should_reconnect(why, 0), "{why}");
+            assert!(should_reconnect(why, MAX_RECONNECTS - 1), "{why}");
+            assert!(!should_reconnect(why, MAX_RECONNECTS), "{why}: bounded");
+        }
+    }
+
+    #[test]
+    fn a_time_limit_a_death_or_a_stop_ends_the_run() {
+        for why in ["time limit reached", "disconnected: died", "disconnected: 사망", "stopped: another bot of this build failed", "no path to the stone"] {
+            assert!(!should_reconnect(why, 0), "{why}");
+        }
     }
 }

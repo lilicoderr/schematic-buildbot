@@ -114,6 +114,7 @@ fn decode_frame(frame: Vec<u8>, threshold: Option<usize>) -> io::Result<(i32, Pa
     let packet_bytes = match threshold {
         None => frame,
         Some(_) => {
+            let frame_len = frame.len();
             let mut fb = PacketBuf::from_vec(frame);
             let data_len = fb
                 .read_varint()
@@ -126,11 +127,17 @@ fn decode_frame(frame: Vec<u8>, threshold: Option<usize>) -> io::Result<(i32, Pa
                 if data_len > MAX_PACKET {
                     return Err(bad("compressed packet declares too much data"));
                 }
+                // a bad stream names its frame (the lengths and the first body bytes), so a
+                // desynced connection can be told from one bad packet in the log
+                let head: Vec<String> = rest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+                let here = format!("frame of {frame_len} bytes, data length {data_len}, body starts {}", head.join(" "));
                 let dec = ZlibDecoder::new(&rest[..]);
                 let mut out = Vec::with_capacity(data_len);
-                dec.take(data_len as u64 + 1).read_to_end(&mut out)?;
+                dec.take(data_len as u64 + 1)
+                    .read_to_end(&mut out)
+                    .map_err(|e| io::Error::new(e.kind(), format!("{e} ({here})")))?;
                 if out.len() != data_len {
-                    return Err(bad("inflated size differs from the declared size"));
+                    return Err(bad(&format!("inflated size differs from the declared size ({here})")));
                 }
                 out
             }

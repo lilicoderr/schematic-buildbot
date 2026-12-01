@@ -161,3 +161,62 @@ fn back_to_back_frames_are_split_correctly() {
     assert_eq!(id2, 2);
     assert_eq!(pb.read_rest(), b"defg");
 }
+
+/// The client's receive loop in miniature: bytes arrive in pieces of any size (read timeouts
+/// and short reads), frames are parsed from the front of an inbox, and nothing may be lost or
+/// misread at any split. Sizes cross the threshold both ways and include a chunk-sized packet.
+#[test]
+fn compressed_stream_parses_across_arbitrary_chunk_splits() {
+    let mut seed: u32 = 0x1234_5678;
+    let mut rnd = move |n: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 8) % n.max(1)
+    };
+    let threshold = Some(256);
+    let mut bodies: Vec<(i32, Vec<u8>)> = Vec::new();
+    for i in 0..300 {
+        let len = match i % 4 {
+            0 => rnd(200) as usize,
+            1 => rnd(2000) as usize,
+            2 => rnd(40_000) as usize,
+            _ => if i == 150 { 300_000 } else { rnd(64) as usize },
+        };
+        // mostly repetitive bytes (compresses), sometimes noise (stays large)
+        let body: Vec<u8> = (0..len).map(|k| if i % 3 == 0 { rnd(256) as u8 } else { (k % 7) as u8 }).collect();
+        bodies.push((0x20 + (i % 50) as i32, body));
+    }
+    let mut wire = Vec::new();
+    for (id, body) in &bodies {
+        wire.extend(frame::encode(*id, body, threshold));
+    }
+    let mut inbox: Vec<u8> = Vec::new();
+    let mut got: Vec<(i32, Vec<u8>)> = Vec::new();
+    let mut pos = 0;
+    while pos < wire.len() {
+        let n = (1 + rnd(9000) as usize).min(wire.len() - pos);
+        inbox.extend_from_slice(&wire[pos..pos + n]);
+        pos += n;
+        while let Some((used, id, mut pb)) = frame::try_parse_frame(&inbox, threshold).expect("no decode error") {
+            inbox.drain(..used);
+            got.push((id, pb.read_rest()));
+        }
+    }
+    assert!(inbox.is_empty(), "{} bytes left over", inbox.len());
+    assert_eq!(got.len(), bodies.len());
+    for (i, ((id, body), (gid, gbody))) in bodies.iter().zip(&got).enumerate() {
+        assert_eq!((id, body.len()), (gid, gbody.len()), "packet {i}");
+        assert!(body == gbody, "packet {i} differs");
+    }
+}
+
+/// A compressed frame whose body is no zlib stream: the error names the frame (live R14 ended on
+/// a bare "corrupt deflate stream", which says nothing about where the stream went wrong).
+#[test]
+fn a_bad_compressed_frame_error_names_its_lengths() {
+    // frame of 5 bytes: VarInt(data length 5) then four bytes that are not a zlib stream
+    let wire = [5u8, 5, 0xFF, 0xFF, 0xFF, 0xFF];
+    let Err(e) = frame::try_parse_frame(&wire, Some(256)) else { panic!("a bad frame decoded") };
+    let err = e.to_string();
+    assert!(err.contains("corrupt deflate stream"), "{err}");
+    assert!(err.contains("5 bytes") && err.contains("data length 5"), "{err}");
+}
