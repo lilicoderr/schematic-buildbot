@@ -316,8 +316,11 @@ def setup4(r, p, c):
 def setup5(r, p, c):
     reset(r, p, 100, 0, dim="the_end", y=50)
     if GEAR_MODE == "iron":
-        give(r, p, ["cobblestone 128", "water_bucket", "arrow 64"])  # with the iron set's 64: 128 arrows
-        give_iron_gear(r, p)
+        # the normal kit first: the goal plans its wants (planks, sticks, torches, ...) from the
+        # inventory, and an unmet want sends the bot to gather overworld logs from the End (stuck).
+        # give_kit brings the iron set (64 arrows) and cobblestone 64; here 64 more of each: 128 of both.
+        give_kit(r, p)
+        give(r, p, ["cobblestone 64", "water_bucket", "arrow 64"])
         return
     give(r, p, GEAR[:6] + ["bow", "arrow 128", "cobblestone 128", "water_bucket", "cooked_beef 32", "shield"])
 
@@ -385,7 +388,11 @@ def run_bot(a, goal, minutes, log_path, rc=None, after_join=None, late=None):
             after_join()
             time.sleep(2)
             if "No entity" in rc.cmd(f"data get entity {a.player} Pos"):
-                raise RuntimeError("bot left or died during setup")
+                # a throwaway session whose goal finished on the kit ("done", exit 0) has left on
+                # purpose: its player data is saved on disconnect. Anything else is a death or a drop.
+                warm_text = open(os.path.join(a.out, "warm.log"), encoding="utf-8", errors="replace").read()
+                if not (warm.poll() == 0 and "done:" in warm_text):
+                    raise RuntimeError("bot left or died during setup")
         finally:
             warm.kill()
             warm.wait()
