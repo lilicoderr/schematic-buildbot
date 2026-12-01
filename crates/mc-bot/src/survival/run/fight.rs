@@ -280,6 +280,7 @@ impl Body for Fighter {
     fn wall_off(&mut self, toward: Cell) -> Res<()> {
         let feet = Body::feet(&self.hands);
         let mut placed = 0;
+        let mut why = String::from("no wall cell to fill");
         for at in super::care::wall_cells(feet, toward) {
             if self.hands.is_solid(at) {
                 placed += 1;
@@ -287,12 +288,16 @@ impl Body for Fighter {
             }
             let Some(item) = crate::survival::combat::kit::FILLERS.iter().copied().find(|f| self.hands.count_of(f) > 0) else { break };
             let r = self.hands.place_block(item, at);
-            if sorted(&self.hands, r).is_ok() {
-                self.wall_blocks.push(at);
-                placed += 1;
+            match sorted(&self.hands, r) {
+                Ok(()) => {
+                    self.wall_blocks.push(at);
+                    placed += 1;
+                }
+                // the reason is kept: a silent failure cannot be read from a live run
+                Err(e) => why = format!("{e:?}"),
             }
         }
-        if placed == 0 { super::body::soft("no block could be placed") } else { Ok(()) }
+        if placed == 0 { super::body::soft(format!("no block could be placed: {why}")) } else { Ok(()) }
     }
     fn toss(&mut self, item: &str, count: u32) -> Res<u32> { Body::toss(&mut self.hands, item, count) }
     fn raining(&self) -> bool { self.hands.raining }
