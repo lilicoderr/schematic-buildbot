@@ -45,6 +45,10 @@ pub const REPLAN_DRIFT: f64 = 3.0;
 /// round the mobs for `DETOUR_TICKS` ticks (no shield raised) before it may block again.
 pub const BLOCK_WINDOW: u32 = 10;
 pub const DETOUR_TICKS: u32 = 20;
+/// Consecutive walk ticks of going round before the fight code gets `AVOID_REST_TICKS` ticks back
+/// (followers cannot hold the bot in a detour for ever; the count carries over between walks).
+pub const AVOID_MAX_TICKS: u32 = 60;
+pub const AVOID_REST_TICKS: u32 = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Duty {
@@ -300,6 +304,43 @@ fn no_detour() -> bool {
     NO_DETOUR.with(std::cell::Cell::get)
 }
 
+thread_local! {
+    /// Walks in progress (nested `go` calls count too): keep-away applies only while one runs.
+    static WALKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Held for the length of a walk (`travel::go`). Keep-away applies only while one is held, and
+/// the no-detour flag is cleared when the outermost walk starts and ends, errors included.
+pub struct WalkScope;
+
+impl WalkScope {
+    pub fn begin() -> Self {
+        WALKS.with(|w| {
+            if w.get() == 0 {
+                set_no_detour(false);
+            }
+            w.set(w.get() + 1);
+        });
+        WalkScope
+    }
+}
+
+impl Drop for WalkScope {
+    fn drop(&mut self) {
+        WALKS.with(|w| {
+            w.set(w.get().saturating_sub(1));
+            if w.get() == 0 {
+                set_no_detour(false);
+            }
+        });
+    }
+}
+
+/// Whether a walk is in progress on this thread.
+pub fn walking() -> bool {
+    WALKS.with(|w| w.get() > 0)
+}
+
 /// Whether a keep-away zone is in reach, the bot is out of melee, some step takes it further
 /// from the nearest mob (cornered), and a detour exists (else the fight code keeps the body).
 fn avoiding<B: Body>(body: &B, centers: &[Cell]) -> bool {
@@ -327,7 +368,9 @@ pub fn drifted(planned: &[Cell], now: &[Cell]) -> bool {
 
 fn facts<B: Body>(body: &B) -> Facts {
     let centers = keep_away(body);
-    Facts { hazard: hazard_at(body, body.feet()), health: body.health(), hunger: body.food(), armor: body.armor_points(), threat: body.threat(), night: body.is_night(), blocks: blocks(body), avoid: avoiding(body, &centers) }
+    // going round mobs is a walk's business: stationary tasks fight as they always did
+    let avoid = walking() && avoiding(body, &centers);
+    Facts { hazard: hazard_at(body, body.feet()), health: body.health(), hunger: body.food(), armor: body.armor_points(), threat: body.threat(), night: body.is_night(), blocks: blocks(body), avoid }
 }
 
 /// The arbiter between the loop and the combat guard: it takes the body for the duties of its
@@ -341,11 +384,17 @@ pub struct Arbiter<G> {
     aimed_for: u32,
     /// Ticks of detour still owed before the shield may go up again (see `DETOUR_TICKS`).
     detour_left: u32,
+    /// Consecutive walk ticks spent going round (see `AVOID_MAX_TICKS`).
+    avoid_run: u32,
+    /// Ticks left with the detour off after a long run or a hit while going round.
+    avoid_off: u32,
+    /// Health at the last tick, to see a hit taken while going round.
+    prev_health: f32,
 }
 
 impl<G> Arbiter<G> {
     pub fn new(inner: G) -> Self {
-        Arbiter { inner, last: Duty::Task, note: None, fled: 0, aimed_for: 0, detour_left: 0 }
+        Arbiter { inner, last: Duty::Task, note: None, fled: 0, aimed_for: 0, detour_left: 0, avoid_run: 0, avoid_off: 0, prev_health: f32::MAX }
     }
 }
 
@@ -357,6 +406,25 @@ impl<B: Body, G: Guard<B>> Guard<B> for Arbiter<G> {
         self.detour_left = self.detour_left.saturating_sub(1);
         if f.threat.aimed && body.has_shield() && !detouring {
             f.avoid = false;
+        }
+        // hit while going round: the old fight behaviour for a while
+        if self.last == Duty::Avoid && f.health < self.prev_health {
+            self.avoid_off = AVOID_REST_TICKS;
+        }
+        self.prev_health = f.health;
+        // going round for too long in a row: the fight code gets its turn
+        if self.avoid_off > 0 {
+            self.avoid_off -= 1;
+            f.avoid = false;
+        } else if f.avoid {
+            self.avoid_run += 1;
+            if self.avoid_run > AVOID_MAX_TICKS {
+                self.avoid_run = 0;
+                self.avoid_off = AVOID_REST_TICKS;
+                f.avoid = false;
+            }
+        } else if walking() {
+            self.avoid_run = 0;
         }
         let (duty, number) = pick(&f);
         if duty != self.last {

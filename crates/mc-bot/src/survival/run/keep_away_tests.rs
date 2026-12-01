@@ -184,14 +184,59 @@ fn no_way_round_still_gives_a_way_and_hands_the_body_to_the_fight() {
     let way = way_cells(mock_with(corridor, foes.clone()), GOAL).expect("the only way is through them");
     assert!(zone_cells(&way, &centres(&foes)) > 8);
 
-    // walking it records that no detour exists
+    // walking it records that no detour exists while the walk runs, and the flag is cleared after
     let mut r = Run::new(mock_with(corridor, foes.clone()), State::default());
     r.go(&|_, c| c == GOAL, &|_| 0).expect("walks through");
-    assert!(no_detour());
+    assert!(!no_detour(), "cleared when the walk ends");
 
     let mut r = Run::new(mock_with(ground, foes), State::default());
     r.go(&|_, c| c == GOAL, &|_| 0).expect("walks round");
     assert!(!no_detour());
+}
+
+#[test]
+fn keep_away_is_only_for_a_walk_in_progress() {
+    set_no_detour(false);
+    let mut a = Arbiter::new(Spy::default());
+    a.watch(&mut mock_with(ground, vec![skeleton(3, 0)])).unwrap();
+    assert_ne!(a.last, Duty::Avoid, "stationary: no detour is held");
+    assert_eq!(a.inner.asked, 1, "the fight code is asked, as it was before keep-away");
+    let _walk = WalkScope::begin();
+    a.watch(&mut mock_with(ground, vec![skeleton(3, 0)])).unwrap();
+    assert_eq!(a.last, Duty::Avoid, "inside a walk: gone round");
+}
+
+#[test]
+fn a_hit_while_going_round_falls_back_to_the_fight() {
+    set_no_detour(false);
+    let _walk = WalkScope::begin();
+    let mut m = mock_with(ground, vec![skeleton(3, 0)]);
+    let mut a = Arbiter::new(Spy::default());
+    a.watch(&mut m).unwrap();
+    assert_eq!(a.last, Duty::Avoid);
+    m.health = 15.0;
+    a.watch(&mut m).unwrap();
+    assert_ne!(a.last, Duty::Avoid, "health dropped while going round");
+    assert_eq!(a.inner.asked, 1);
+}
+
+#[test]
+fn going_round_is_bounded_across_walks() {
+    set_no_detour(false);
+    let mut m = mock_with(ground, vec![skeleton(3, 0)]);
+    let mut a = Arbiter::new(Spy::default());
+    let (mut streak, mut longest) = (0, 0);
+    for _ in 0..3 {
+        let _walk = WalkScope::begin();
+        for _ in 0..40 {
+            a.watch(&mut m).unwrap();
+            streak = if a.last == Duty::Avoid { streak + 1 } else { 0 };
+            longest = longest.max(streak);
+        }
+    }
+    let held = longest;
+    assert!(held <= AVOID_MAX_TICKS + 1, "held {held} ticks in a row");
+    assert!(a.inner.asked > 0, "the fight got its turn");
 }
 
 // the arbiter's choice
@@ -199,6 +244,7 @@ fn no_way_round_still_gives_a_way_and_hands_the_body_to_the_fight() {
 #[test]
 fn an_aimed_skeleton_with_a_shield_is_blocked_for_a_window_then_gone_round() {
     set_no_detour(false);
+    let _walk = WalkScope::begin();
     let mut m = mock_with(ground, vec![skeleton(3, 0)]);
     m.inv.items.insert("shield".into(), 1);
     m.threat = Threat { aimed: true, ..Threat::default() };
@@ -216,6 +262,7 @@ fn an_aimed_skeleton_with_a_shield_is_blocked_for_a_window_then_gone_round() {
 #[test]
 fn an_aimed_skeleton_without_a_shield_is_gone_round_every_tick() {
     set_no_detour(false);
+    let _walk = WalkScope::begin();
     let mut m = mock_with(ground, vec![skeleton(3, 0)]);
     m.threat = Threat { aimed: true, ..Threat::default() };
     let mut a = Arbiter::new(Spy::default());
@@ -229,6 +276,7 @@ fn an_aimed_skeleton_without_a_shield_is_gone_round_every_tick() {
 #[test]
 fn a_skeleton_ahead_is_gone_round_and_no_fight_starts() {
     set_no_detour(false);
+    let _walk = WalkScope::begin();
     let mut a = Arbiter::new(Spy::default());
     let mut m = mock_with(ground, vec![skeleton(3, 0)]);
     assert!(!a.watch(&mut m).unwrap());
@@ -239,6 +287,7 @@ fn a_skeleton_ahead_is_gone_round_and_no_fight_starts() {
 #[test]
 fn five_zombies_ahead_are_gone_round_and_four_are_fought_as_before() {
     set_no_detour(false);
+    let _walk = WalkScope::begin();
     let five: Vec<Foe> = zombies(&[(6, 0), (6, 1), (6, -1), (7, 0), (5, 0)]);
     let mut a = Arbiter::new(Spy::default());
     a.watch(&mut mock_with(ground, five)).unwrap();
