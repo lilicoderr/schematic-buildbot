@@ -86,6 +86,9 @@ impl Body for Hands {
         let r = self.pillar_with(item);
         sorted(self, r)
     }
+    fn placed_cells(&self) -> Vec<BlockPos> {
+        self.placed.iter().copied().collect()
+    }
     fn place_nearby(&mut self, item: &str) -> Res<BlockPos> {
         let r = Hands::place_nearby(self, item);
         sorted(self, r)

@@ -229,21 +229,42 @@ impl<B: Body> Run<B> {
         }
     }
 
-    /// The night has no safe work from here: say why, once per tunnel (the blocks on each side).
+    /// Why one cell of a tunnel may not be opened: the dig rule's name, or the seal's.
+    fn cell_refusal(&self, c: BlockPos, open: &HashSet<BlockPos>) -> &'static str {
+        if open.contains(&c) {
+            return "already open";
+        }
+        let rules = self.rules();
+        let body = &self.body;
+        let has_sign = |_: (i32, i32, i32)| true;
+        if let Some(why) = super::safety::dig_refusal(&|q| body.block(q), &rules, c, &has_sign) {
+            return why;
+        }
+        if !self.stays_sealed(c, open) {
+            return "the cell would open the sealed area";
+        }
+        "lava near"
+    }
+
+    /// The night has no safe work from here: say why, once per tunnel. For each side of the bot
+    /// the first cell that refused (up, level, down) and the rule that refused it.
     fn note_no_work(&mut self, t: &mut Tunnel) {
         if t.logged {
             return;
         }
         t.logged = true;
         let f = self.body.feet();
-        let sides: Vec<String> = TURNS
-            .iter()
-            .map(|&(dx, dz)| {
-                let names: Vec<&str> = [1, 0, -1].iter().map(|&dy| self.body.block(BlockPos::new(f.0 + dx, f.1 + dy, f.2 + dz)).unwrap_or("?")).collect();
-                format!("{dx},{dz}: {names:?}")
-            })
-            .collect();
-        self.say(format!("night: no safe work from {f:?} (ores {:?}, stone {}; sides up, level, down: {}); resting", t.ores, t.stone, sides.join(" ")));
+        let mut sides = Vec::new();
+        for &(dx, dz) in TURNS.iter() {
+            let cells = [1, 0, -1].map(|dy| BlockPos::new(f.0 + dx, f.1 + dy, f.2 + dz));
+            let refused = cells.iter().find(|&&c| !self.may_open(c, &t.open));
+            let why = match refused {
+                Some(&c) => format!("{:?} refused: {}", (c.x, c.y, c.z), self.cell_refusal(c, &t.open)),
+                None => "all open".to_string(),
+            };
+            sides.push(format!("({dx},{dz}) {why}"));
+        }
+        self.say(format!("night: no safe work from {f:?} (ores {:?}, stone {}); sides: {}; resting", t.ores, t.stone, sides.join("; ")));
     }
 
     /// One piece of safe work; `false` when there is none (the caller rests). A mob in the

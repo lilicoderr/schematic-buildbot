@@ -70,8 +70,8 @@ fn its_own_scaffold_and_the_protected_area() {
     assert!(!may(&blocks, &rules, (0, 64, 0)));
     assert!(!may(&[], &rules, (3, 63, -3)));
     assert!(may(&[], &rules, (4, 63, 0)));
-    // a recorded place where a chest now stands is still not dug
+    // owner's rule: a block the bot placed is its own, chests included: it is diggable
     let chest = [((9, 64, 9), "chest")];
     rules.own.insert(BlockPos::new(9, 64, 9));
-    assert!(!may(&chest, &rules, (9, 64, 9)));
+    assert!(may(&chest, &rules, (9, 64, 9)));
 }

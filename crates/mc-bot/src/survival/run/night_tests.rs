@@ -290,9 +290,10 @@ fn sealed_from_the_sky(r: &Run<Mock>) -> bool {
 #[test]
 fn a_night_in_the_hill_digs_a_staircase_and_mines_the_coal() {
     let mut r = miner(20.0, None);
+    let lines = logs_of(&mut r);
     r.mind_night().unwrap();
-    assert!(r.body.time.unwrap() >= 23_000);
-    assert!(r.body.dug >= 12, "dug {}", r.body.dug);
+    assert!(r.body.time.unwrap() >= 23_000, "{:?}", lines.borrow());
+    assert!(r.body.dug >= 12, "dug {}: {:?}", r.body.dug, lines.borrow());
     assert!(r.body.count("coal") >= 3, "coal {}", r.body.count("coal"));
     assert!(r.body.count("cobblestone") > 5, "the stone came along");
     assert!(sealed_from_the_sky(&r));
@@ -685,4 +686,56 @@ fn the_night_digs_stone_for_the_block_reserve_when_the_goal_asks_for_nothing() {
     let mut t = Tunnel::start(r.body.feet(), None);
     let worked = r.night_round(&mut t).unwrap();
     assert!(worked, "the reserve is short: the bot digs stone: feet {:?}, lines {:?}", r.body.feet(), lines.borrow());
+}
+
+/// Live R23: the bot's own hut walls (cobblestone it placed) were not in the bot's placed set, so
+/// the crafted-neighbour rule counted them as people's building and refused every tunnel cell
+/// beside the hut. A block the bot placed for its shelter is its own.
+#[test]
+fn the_shelter_walls_the_bot_places_are_its_own() {
+    let mut r = run(flat, 13_000, 30);
+    let lines = logs_of(&mut r);
+    let shelter = r.dig_in_with(false);
+    assert!(shelter.is_ok(), "a hut is built on flat ground: {:?}", lines.borrow());
+    let walls: Vec<BlockPos> = [(1, 64, 0), (1, 65, 0), (-1, 64, 0), (0, 64, 1), (0, 64, -1)].iter().map(|&(x, y, z)| BlockPos::new(x, y, z)).collect();
+    let placed_walls = walls.iter().filter(|w| r.body.get(**w) == "cobblestone").count();
+    assert!(placed_walls >= 3, "walls are down: {placed_walls}");
+    for w in walls.iter().filter(|w| r.body.get(**w) == "cobblestone") {
+        assert!(r.state.placed.contains(&(w.x, w.y, w.z)), "{w:?} is the bot's own wall; recorded {:?}; lines {:?}", r.state.placed, lines.borrow());
+    }
+}
+
+/// Owner's rule: at first light (23000) the sealed bot leaves once a peek shows no hostile in reach.
+/// Before the change the loop only stopped at the time limit with no line; now the leave is named.
+#[test]
+fn at_first_light_the_sealed_bot_leaves_when_the_peek_is_clear() {
+    let mut r = run(flat, 22_900, 30);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(lines.borrow().iter().any(|l| l.contains("first light")), "{:?}", lines.borrow());
+    assert!(r.body.time.unwrap() < 23_000 + 300, "no wait past first light: {:?}", r.body.time);
+}
+
+/// Owner's rule: a hostile within reach at first light keeps the bot sealed (the peek is not clear).
+#[test]
+fn a_hostile_in_reach_at_first_light_keeps_the_bot_sealed() {
+    let mut r = run(flat, 22_900, 30);
+    r.body.hostiles = 1;
+    let lines = logs_of(&mut r);
+    let _ = r.mind_night();
+    assert!(!lines.borrow().iter().any(|l| l.contains("first light: the peek is clear")), "{:?}", lines.borrow());
+}
+
+/// Owner's rule: never idle the whole night. With nothing to dig and the bot armed and fit, the
+/// bot leaves after a bounded wait (IDLE_ROUNDS_LEAVE rests), not at dawn.
+#[test]
+fn a_night_with_no_work_is_not_spent_idle_to_dawn() {
+    use crate::survival::run::care::IDLE_ROUNDS_LEAVE;
+    let mut r = run(flat, 13_000, 30);
+    r.body.inv.add("wooden_sword", 1, None);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(lines.borrow().iter().any(|l| l.contains("leaving early")), "{:?}", lines.borrow());
+    let waited = r.body.time.unwrap() - 13_000;
+    assert!(waited <= (IDLE_ROUNDS_LEAVE as i64 + 2) * 2000 / 50, "waited {waited} ticks, not a whole night");
 }

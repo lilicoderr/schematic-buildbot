@@ -26,19 +26,24 @@ fn hut(name: &'static str) -> impl Fn(Cell) -> Option<&'static str> {
 }
 
 #[test]
-fn dirt_and_stone_huts_are_left_alone() {
+fn dirt_and_stone_huts_are_ordinary_ground_and_planks_huts_are_left_alone() {
+    // owner's rule: dirt and stone never mark a place as somebody's (stone-like ground)
     let none = Rules::default();
     for name in ["dirt", "stone"] {
         for p in [(0, 65, 2), (4, 64, 4), (2, 67, 2), (2, 63, 2)] {
-            assert!(!may(hut(name), &none, p), "{name} {p:?}");
+            assert!(may(hut(name), &none, p), "{name} {p:?}");
         }
     }
-    assert!(may(hut("dirt"), &none, (20, 63, 20)), "open ground away from it");
+    // a hut of planks is somebody's: left alone
+    for p in [(0, 65, 2), (4, 64, 4), (2, 67, 2), (2, 63, 2)] {
+        assert!(!may(hut("oak_planks"), &none, p), "planks {p:?}");
+    }
 }
 
 #[test]
 fn a_flat_wall_alone_is_left_alone() {
-    let wall = |(x, y, z): Cell| (x == 0 && (0..3).contains(&z) && (64..67).contains(&y)).then_some("dirt");
+    // a lone wall of planks is somebody's (a dirt wall is ordinary ground: see the hut test)
+    let wall = |(x, y, z): Cell| (x == 0 && (0..3).contains(&z) && (64..67).contains(&y)).then_some("oak_planks");
     assert!(!may(wall, &Rules::default(), (0, 65, 1)));
 }
 

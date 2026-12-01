@@ -151,23 +151,6 @@ fn get_out(w: &mut dyn Wire) -> io::Result<()> {
     trouble("could not get out of the boat")
 }
 
-/// Break the boat with bare hands (it drops as an item) and pick it up.
-fn take_back(w: &mut dyn Wire) -> io::Result<()> {
-    for _ in 0..16 {
-        let Some((id, at)) = w.boat() else { break };
-        if at.horiz_dist(w.feet()) > 3.5 {
-            return trouble("the boat is out of reach");
-        }
-        w.look(Vec3::new(at.x, at.y + 0.3, at.z))?;
-        w.send(SB_INTERACT, hit(id))?;
-        ticks(w, 10, &|w| w.boat().is_none())?;
-    }
-    if let Some((_, at)) = w.boat() {
-        return trouble(&format!("the boat would not break (boat {at:?}, bot {:?})", w.feet()));
-    }
-    w.pick_up()
-}
-
 /// Get in and row toward (tx, tz). Returns where the boat is left.
 fn trip(w: &mut dyn Wire, at: Vec3, tx: f64, tz: f64) -> io::Result<Vec3> {
     board(w)?;
@@ -185,9 +168,8 @@ pub fn sail(w: &mut dyn Wire, tx: f64, tz: f64) -> io::Result<Vec3> {
         // still seated (could not get out): breaking the boat now would break the bot's own seat
         return out.and(rowed);
     }
-    let back = take_back(w);
+    // the boat stays where it landed: no walk back to take it (owner's rule, no retrieval)
     let left = rowed?;
     out?;
-    back?;
     Ok(left)
 }

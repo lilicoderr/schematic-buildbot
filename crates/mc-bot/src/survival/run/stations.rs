@@ -63,6 +63,7 @@ impl<B: Body> Run<B> {
             return soft(format!("too close to a protected area to place a {name}"));
         }
         let p = self.place_with_room(name)?;
+        self.record_placed((p.x, p.y, p.z));
         self.state.stations.insert(name.to_string(), (p.x, p.y, p.z));
         self.state.save();
         Ok(p)

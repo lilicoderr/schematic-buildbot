@@ -212,6 +212,10 @@ pub trait Body {
     fn wall_off(&mut self, _toward: Cell) -> Res<()> {
         soft("this body cannot wall itself off")
     }
+    /// The blocks this body placed itself (the bot's own, see `Run::sync_placed`); read only.
+    fn placed_cells(&self) -> Vec<BlockPos> {
+        Vec::new()
+    }
     /// Blazes in sight (fortress camp), with what the camp decision needs of each.
     fn blazes(&self) -> Vec<BlazeSeen> {
         Vec::new()

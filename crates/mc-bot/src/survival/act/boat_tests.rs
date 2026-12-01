@@ -231,7 +231,16 @@ impl Wire for Fake {
 }
 
 #[test]
-fn place_mount_steer_dismount_collect_in_order() {
+fn the_boat_stays_on_the_water_after_the_trip_and_is_not_taken_back() {
+    // owner's rule: no walk back to collect what the bot placed; the boat is left where it landed
+    let mut w = Fake::new(-0.5);
+    sail(&mut w, 0.5, 33.5).expect("trip");
+    assert!(!w.picked, "the boat was picked up");
+    assert!(w.boat.is_some(), "the boat was broken and taken back");
+}
+
+#[test]
+fn place_mount_steer_dismount_in_order() {
     let mut w = Fake::new(-0.5);
     let end = sail(&mut w, 0.5, 33.5).expect("trip");
     let ids: Vec<i32> = w.log.iter().map(|l| l.0).collect();
@@ -239,9 +248,9 @@ fn place_mount_steer_dismount_collect_in_order() {
     let last = |id: i32| ids.iter().rposition(|&i| i == id).unwrap();
     // place (57), mount (22), move_vehicle (30) and paddle (31), shift (38), then hits (22)
     assert!(first(57) < first(22) && first(22) < first(30) && first(30) < last(31));
-    assert!(last(31) < first(38) && first(38) < last(22));
+    assert!(last(31) < first(38), "the dismount comes after the rowing");
     assert!(ids.iter().filter(|&&i| i == 30).count() > 20);
-    assert!(w.picked && w.boat.is_none() && !w.mounted);
+    assert!(!w.picked && w.boat.is_some() && !w.mounted);
     assert!(end.z > 25.0 && end.z < 30.0, "left the boat at {end:?}");
 }
 

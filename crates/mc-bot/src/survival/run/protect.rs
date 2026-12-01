@@ -35,6 +35,8 @@ pub struct Rules {
     pub areas: Vec<Area>,
     /// The only areas that may be dug; `None` does not limit it.
     pub within: Option<Vec<Area>>,
+    /// `--allow-gather-anywhere`: the bot may dig others' builds (the protection heuristics are off).
+    pub anywhere: bool,
 }
 
 impl Rules {
@@ -48,8 +50,18 @@ impl Rules {
     }
 }
 
+/// Stone-like ground: natural rock and soil, and the cobblestone family (what the bot itself leaves
+/// behind and what old walls are made of). Owner's rule: these are ordinary diggable ground and
+/// never a sign of people; stone bricks and the other crafted blocks still are.
+pub fn stone_like(name: &str) -> bool {
+    name.contains("cobblestone") || name.contains("cobbled_deepslate") || (super::ground::natural(name) && !name.ends_with("_log") && !name.ends_with("_leaves"))
+}
+
 /// Blocks that only people (or generated structures) put down.
 pub fn crafted(name: &str) -> bool {
+    if stone_like(name) {
+        return false;
+    }
     const PARTS: [&str; 33] = [
         "planks", "stairs", "slab", "fence", "door", "glass", "brick", "wool", "carpet", "concrete", "torch",
         "lantern", "chest", "barrel", "furnace", "crafting_table", "_bed", "_sign", "rail", "ladder", "button",
@@ -63,30 +75,19 @@ pub fn crafted(name: &str) -> bool {
     EXACT.contains(&name) || PARTS.iter().any(|p| name.contains(p))
 }
 
-/// Plain cobblestone is what the bot itself leaves behind (scaffold, old tunnels): a few
-/// blocks of it are no sign of people, a pile of it is.
-const COBBLE_PILE: usize = 8;
-
 pub fn near_crafted(view: &View, rules: &Rules, p: BlockPos) -> bool {
     let span = || -MARGIN..=MARGIN;
-    let mut cobble = 0;
     for dx in span() {
         for dy in span() {
             for dz in span() {
                 let q = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
-                let Some(name) = view(q).filter(|n| crafted(n)) else { continue };
-                if rules.own.contains(&q) {
-                    continue;
-                }
-                if name == "cobblestone" {
-                    cobble += 1;
-                } else {
+                if view(q).is_some_and(crafted) && !rules.own.contains(&q) {
                     return true;
                 }
             }
         }
     }
-    cobble >= COBBLE_PILE
+    false
 }
 
 const SOIL: [&str; 9] = [
@@ -147,8 +148,9 @@ mod cobble_tests {
         let p = BlockPos::new(0, 10, 0);
         let few = |q: BlockPos| Some(if q.y == 10 && q.x == 1 && q.z < 3 { "cobblestone" } else { "stone" });
         assert!(!near_crafted(&few, &rules, p));
+        // owner's rule: a pile of cobblestone is not somebody's building either (ordinary ground)
         let pile = |q: BlockPos| Some(if q.y == 10 && q.x >= 1 { "cobblestone" } else { "stone" });
-        assert!(near_crafted(&pile, &rules, p));
+        assert!(!near_crafted(&pile, &rules, p));
         let planks = |q: BlockPos| Some(if q == BlockPos::new(1, 10, 0) { "oak_planks" } else { "stone" });
         assert!(near_crafted(&planks, &rules, p));
     }

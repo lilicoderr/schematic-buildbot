@@ -227,6 +227,9 @@ impl Body for Mock {
     fn blazes(&self) -> Vec<super::body::BlazeSeen> {
         self.blazes.iter().map(|b| super::body::BlazeSeen { id: b.0, distance: 2.5, sees_me: true, volley: false, eye_dist: 2.0, dy: 0.0, health: 20.0, line: true, incoming: false, at: (0, 0) }).collect()
     }
+    fn placed_cells(&self) -> Vec<BlockPos> {
+        self.changed.iter().filter(|(_, n)| **n != "air").map(|(p, _)| *p).collect()
+    }
     fn place_at(&mut self, item: &str, p: BlockPos) -> Res<()> {
         self.put_sighted(item, p)
     }

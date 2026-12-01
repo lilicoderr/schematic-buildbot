@@ -1,6 +1,5 @@
 //! Rules that keep the bot alive: what may be dug and where it may stand.
 
-use super::ctx::SCAFFOLD;
 use super::ground::{falls, liquid, natural, passable};
 use super::protect::{near_crafted, wild_tree, Rules};
 use crate::nav::Cell;
@@ -23,22 +22,48 @@ pub fn safe_to_dig(view: &View, rules: &Rules, p: BlockPos) -> bool {
 
 /// [`safe_to_dig`] with the answer of `has_sign` for blocks of space (see `built_near_with`).
 pub fn safe_to_dig_with(view: &View, rules: &Rules, p: BlockPos, has_sign: &dyn Fn((i32, i32, i32)) -> bool) -> bool {
-    let Some(name) = view(p) else { return false };
-    if passable(name) || rules.protected(p) {
-        return false;
+    dig_refusal(view, rules, p, has_sign).is_none()
+}
+
+/// Why breaking `p` is refused, by the rule's name (for the logs); `None` when it may be broken.
+/// Owner's rules: the bot's own blocks are always diggable (only a protected area or the gather
+/// area stops them); stone-like ground never protects (see `protect::stone_like`); with
+/// `--allow-gather-anywhere` (`rules.anywhere`) others' blocks are diggable too.
+pub fn dig_refusal(view: &View, rules: &Rules, p: BlockPos, has_sign: &dyn Fn((i32, i32, i32)) -> bool) -> Option<&'static str> {
+    let Some(name) = view(p) else { return Some("the block is not loaded") };
+    if passable(name) {
+        return Some("nothing to dig");
     }
-    let own_scaffold = rules.own.contains(&p) && SCAFFOLD.contains(&name);
-    if !own_scaffold && !natural(name) {
-        return false;
+    if rules.protected(p) {
+        return Some("a protected area (--protect)");
+    }
+    if !rules.may_dig_in(p) {
+        return Some("outside the gather area");
     }
     let dry = SIDES.iter().all(|&s| view(p.offset(s)).is_some_and(|n| !liquid(n)));
-    if !dry || view(p.offset(Face::Up)).is_some_and(falls) {
-        return false;
+    if !dry {
+        return Some("liquid beside the block");
     }
-    let tree = || !name.ends_with("_log") || wild_tree(view, p);
+    if view(p.offset(Face::Up)).is_some_and(falls) {
+        return Some("a falling block above");
+    }
+    if rules.own.contains(&p) {
+        return None;
+    }
+    if rules.anywhere {
+        return None;
+    }
+    if !natural(name) {
+        return Some("not natural ground (somebody's block)");
+    }
+    if name.ends_with("_log") && !wild_tree(view, p) {
+        return Some("a log of a built tree");
+    }
+    if near_crafted(view, rules, p) {
+        return Some("a crafted block of somebody's beside it");
+    }
     let own = |q: BlockPos| rules.own.contains(&q);
-    own_scaffold
-        || (rules.may_dig_in(p) && tree() && !near_crafted(view, rules, p) && super::structure::built_near_with(view, &own, p, has_sign).is_none())
+    super::structure::built_near_with(view, &own, p, has_sign)
 }
 
 /// A bed that stands alone (for the bed step only): exactly one other bed half beside it, no

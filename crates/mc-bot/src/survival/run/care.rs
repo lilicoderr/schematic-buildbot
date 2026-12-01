@@ -64,13 +64,23 @@ pub fn may_go_out(night: bool, armed: bool) -> bool {
 /// may come out again (the sky is light by then).
 pub const DUSK_MARGIN: i64 = 600;
 pub const DAWN: i64 = 23000;
+/// First light (owner's rule): the shelter may be left from here, and the bot waits sealed only
+/// while a hostile is within [`PEEK_RANGE`] (zombies and skeletons burn in the sun).
+pub const FIRST_LIGHT: i64 = 23000;
+/// Blocks around the bot in which a hostile keeps it sealed at first light (the peek).
+pub const PEEK_RANGE: f64 = 16.0;
+/// Health from which the bot may leave the shelter at first light (the peek's health bar).
+pub const PEEK_HEALTH: f32 = 12.0;
+/// Rests (of 2 game seconds each) with no safe work in the sealed area before the bot leaves early
+/// (armed, health fit, peek clear): a night is never spent idle in full (owner's rule).
+pub const IDLE_ROUNDS_LEAVE: u32 = 30;
 /// Armor points from which the bot braves the night (capacity covers a zombie or two).
 pub const NIGHT_ARMOR: u32 = 10;
 
 /// Dusk is near or the night is on, and the bot is too weakly armored for it: stay in shelter.
 pub fn shelter_wanted(time: i64, armor: u32) -> bool {
     let t = time.rem_euclid(24000);
-    armor < NIGHT_ARMOR && (12000 - DUSK_MARGIN..DAWN).contains(&t)
+    armor < NIGHT_ARMOR && (12000 - DUSK_MARGIN..FIRST_LIGHT).contains(&t)
 }
 
 /// Eat first when the bar is not fit and the way leads below [`SWORD_DEPTH`] + 10.

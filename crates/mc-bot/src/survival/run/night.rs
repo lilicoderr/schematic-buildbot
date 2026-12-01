@@ -3,11 +3,12 @@
 //! itself in, eats, and waits for dawn. Also used right after a respawn at night.
 
 use super::body::{soft, Body, Fail, Res};
-use super::care::{shelter_wanted, DAWN, DUSK_MARGIN, NIGHT_ARMOR};
+use super::care::{shelter_wanted, DAWN, DUSK_MARGIN, IDLE_ROUNDS_LEAVE, NIGHT_ARMOR, PEEK_HEALTH, PEEK_RANGE};
 use super::ctx::{Run, SCAFFOLD};
 use super::ground::{carries, falls, liquid, passable};
 use super::runner::Outcome;
 use std::collections::BTreeMap;
+use std::time::Instant;
 use super::safety::safe_to_dig;
 use super::vein;
 use crate::nav::Cell;
@@ -116,7 +117,7 @@ impl<B: Body> Run<B> {
         // the east cell on top is placed from a jump (the roof above the bot cannot be seen from
         // the floor); the roof above the bot then sits against that block's west side face
         self.body.place_jump_at(item, BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
-        self.body.place_at(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
+        self.place_own(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
         Ok(Shelter { door: [BlockPos::new(f.0 + 1, f.1, f.2), BlockPos::new(f.0 + 1, f.1 + 1, f.2)], dir: None, stairs: None })
     }
 
@@ -146,16 +147,23 @@ impl<B: Body> Run<B> {
         self.clear_leaves(BlockPos::new(e.0 + 1, f.1 + 2, f.2))?;
         self.body.place_jump_at(item, BlockPos::new(e.0 + 1, f.1 + 2, f.2))?;
         self.clear_leaves(BlockPos::new(e.0, f.1 + 2, f.2))?;
-        self.body.place_at(item, BlockPos::new(e.0, f.1 + 2, f.2))?;
+        self.place_own(item, BlockPos::new(e.0, f.1 + 2, f.2))?;
         self.body.step(f)?;
         self.clear_leaves(BlockPos::new(f.0, f.1 + 2, f.2))?;
-        self.body.place_at(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
+        self.place_own(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
         Ok(Shelter { door: [BlockPos::new(e.0 + 1, f.1, f.2), BlockPos::new(e.0 + 1, f.1 + 1, f.2)], dir: Some((1, 0)), stairs: None })
     }
 
     /// [`Run::dig_in`] with or without the staircase down (the endermen cover builds a hut on
     /// the spot rather than walking down a stair).
     pub(super) fn dig_in_with(&mut self, stairs: bool) -> Res<Shelter> {
+        let shelter = self.dig_in_inner(stairs);
+        // the walls and the roof of the shelter are the bot's own blocks, whatever way they went in
+        self.sync_placed();
+        shelter
+    }
+
+    fn dig_in_inner(&mut self, stairs: bool) -> Res<Shelter> {
         let f = self.body.feet();
         let depths: &[i32] = if self.body.count("torch") > 0 { &[2, 1] } else { &[1] };
         for &depth in depths {
@@ -227,8 +235,12 @@ impl<B: Body> Run<B> {
         if self.block_count() < 3 {
             return soft(format!("not enough blocks to stand sealed: {} of 3", self.block_count()));
         }
-        self.body.pillar(item)?;
-        self.body.pillar(item)?;
+        // the two pillar blocks are the bot's own (recorded where each one stood)
+        for _ in 0..2 {
+            let under = self.body.feet();
+            self.body.pillar(item)?;
+            self.record_placed((under.0, under.1, under.2));
+        }
         let top = self.body.feet();
         // the walls first: the cap is then placed from a jump beside the column, against the top
         // face of the wall there, and the cap over the head from the column against its side
@@ -246,7 +258,7 @@ impl<B: Body> Run<B> {
         self.clear_leaves(beside)?;
         self.body.place_jump_at(item, beside)?;
         self.clear_leaves(cap)?;
-        self.body.place_at(item, cap)?;
+        self.place_own(item, cap)?;
         self.say(format!("standing sealed on a column at {top:?}"));
         Ok(Shelter { door: [cap, BlockPos::new(top.0, top.1 + 1, top.2)], dir: None, stairs: None })
     }
@@ -418,7 +430,7 @@ impl<B: Body> Run<B> {
                     // from here, so that the walls of the hut have a face to be placed against
                     let plug = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0);
                     if let (Some(item), Some(&first)) = (plug, steps.first()) {
-                        if let Err(pe) = self.body.place_at(item, BlockPos::new(first.0, first.1, first.2)) {
+                        if let Err(pe) = self.place_own(item, BlockPos::new(first.0, first.1, first.2)) {
                             self.say(format!("the stair's first cell not plugged: {pe}"));
                         }
                     }
@@ -443,7 +455,7 @@ impl<B: Body> Run<B> {
             // bot's cells is natural ground, so the bot is sealed in, cap included.
             let up = trail[trail.len() - 2];
             let seal = BlockPos::new(up.0, up.1, up.2);
-            if let Err(e) = self.body.place_at(item, seal) {
+            if let Err(e) = self.place_own(item, seal) {
                 // no face to click from here: back up the stair, so the hut can be tried instead
                 for &c in trail.iter().rev().skip(1) {
                     self.body.step(c)?;
@@ -468,7 +480,7 @@ impl<B: Body> Run<B> {
             if let (Some(&last), Some(cap_item)) = (steps.last(), SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0)) {
                 let cap = BlockPos::new(last.0, last.1 + 2, last.2);
                 if self.body.block(cap).is_some_and(passable) {
-                    if let Err(e) = self.body.place_at(cap_item, cap) {
+                    if let Err(e) = self.place_own(cap_item, cap) {
                         self.say(format!("the cap over the stair's end is not placed: {e}"));
                         let _ = self.body.dig(over);
                         let _ = self.body.dig(seal);
@@ -490,6 +502,11 @@ impl<B: Body> Run<B> {
         let view = |p: BlockPos| self.body.block(p);
         let overhead_ok = (1..=2).all(|k| view(BlockPos::new(to.0, to.1 + k, to.2)).is_some_and(|n| !falls(n) && !liquid(n)));
         overhead_ok && super::safety::no_lava_near(&view, to)
+    }
+
+    /// The peek: no hostile within [`PEEK_RANGE`] and the health fit (the shelter may be left).
+    pub(super) fn peek_clear(&self) -> bool {
+        self.body.health() >= PEEK_HEALTH && self.body.hostiles_near(self.body.feet(), PEEK_RANGE) == 0
     }
 
     /// Once per night: why the night's shelter step was not taken (a diagnostic line).
@@ -567,10 +584,13 @@ impl<B: Body> Run<B> {
         if let Some(trail) = shelter.stairs.clone() {
             tunnel.set_trail(trail);
         }
-        let (mut rests, mut turns) = (0, 0);
+        let (mut rests, mut turns, mut idle) = (0, 0, 0);
         while rests < WAIT_ROUNDS && turns < MAX_TURNS {
             turns += 1;
-            if !self.body.day_time().is_some_and(|t| shelter_wanted(t, self.body.armor_points())) {
+            // first light: the shelter is left once a peek shows no hostile in reach
+            let dark = self.body.day_time().is_some_and(|t| shelter_wanted(t, self.body.armor_points()));
+            if !dark && self.peek_clear() {
+                self.say("first light: the peek is clear, leaving the shelter");
                 break;
             }
             self.upkeep()?;
@@ -578,10 +598,22 @@ impl<B: Body> Run<B> {
                 let _ = self.eat_up();
             }
             // safe work inside the sealed area first; resting only when there is none
+            let t0 = Instant::now();
             if self.night_round(&mut tunnel)? {
+                self.sealed_work_secs += crate::tick::game_secs(t0.elapsed());
+                idle = 0;
                 continue;
             }
+            // no work: a bounded wait, then the bot leaves early if it may (never idle the whole night)
+            idle += 1;
+            let armed = super::gear_pick::best_sword(&self.body.carried()).is_some();
+            if idle >= IDLE_ROUNDS_LEAVE && self.peek_clear() && super::care::may_go_out(true, armed) {
+                self.say("night: no safe work for a while and the peek is clear: leaving early");
+                break;
+            }
+            let t1 = Instant::now();
             self.body.rest(2000)?;
+            self.sealed_idle_secs += crate::tick::game_secs(t1.elapsed());
             rests += 1;
         }
         // a staircase's door is opened before the climb (the way up goes through it)

@@ -34,7 +34,7 @@ fn shifted(p: BlockPos, x: i32, y: i32, z: i32) -> BlockPos {
 /// Whether `p` is part of a flat wall one block thick: a 3x3 patch of one block, open on
 /// both sides.
 fn thin_wall(view: &View, p: BlockPos) -> bool {
-    let Some(name) = view(p).filter(|n| !passable(n) && !n.ends_with("_leaves")) else { return false };
+    let Some(name) = view(p).filter(|n| !passable(n) && !n.ends_with("_leaves") && !super::protect::stone_like(n)) else { return false };
     [(1, 0), (0, 1)].into_iter().any(|(ax, az)| {
         let sheet = |c: BlockPos| {
             view(c) == Some(name) && empty(view, shifted(c, az, 0, ax)) && empty(view, shifted(c, -az, 0, -ax))
@@ -60,7 +60,7 @@ fn run_to_wall(view: &View, c: BlockPos, d: (i32, i32, i32)) -> Option<i32> {
 }
 
 /// Whether the empty cell `c` lies in a box shaped room: all air, closed but for a few holes.
-fn room(view: &View, c: BlockPos) -> bool {
+fn room(view: &View, c: BlockPos, own: &dyn Fn(BlockPos) -> bool) -> bool {
     if !empty(view, c) {
         return false;
     }
@@ -75,19 +75,29 @@ fn room(view: &View, c: BlockPos) -> bool {
         return false;
     }
     let mut holes = 0;
+    // a shell of stone-like ground alone is not a room (owner's rule: it is ordinary ground)
+    let mut shell_built = false;
     for dx in x.0 - 1..=x.1 + 1 {
         for dy in y.0 - 1..=y.1 + 1 {
             for dz in z.0 - 1..=z.1 + 1 {
                 let out = [(dx, x), (dy, y), (dz, z)].iter().filter(|(d, s)| *d < s.0 || *d > s.1).count();
-                let open = empty(view, shifted(c, dx, dy, dz));
+                let at = shifted(c, dx, dy, dz);
+                let open = empty(view, at);
                 if out == 0 && !open {
                     return false;
+                }
+                // a shell the bot built itself is its own shelter, not somebody's room
+                if out > 0 && !open && own(at) {
+                    return false;
+                }
+                if out > 0 && !open && view(at).is_some_and(|n| !super::protect::stone_like(n)) {
+                    shell_built = true;
                 }
                 holes += u32::from(out == 1 && open);
             }
         }
     }
-    holes <= HOLES
+    shell_built && holes <= HOLES
 }
 
 /// Why the ground at `p` looks like somebody's place; `None` if nothing says so.
@@ -134,7 +144,7 @@ pub fn built_near_with(
             return Some("a flat wall");
         }
         // a line from one cell may leave through the doorway; its neighbours' lines do not
-        if empty(view, q) && (room(view, q) || Face::HORIZONTAL.iter().any(|&s| room(view, q.offset(s)))) {
+        if empty(view, q) && (room(view, q, own) || Face::HORIZONTAL.iter().any(|&s| room(view, q.offset(s), own))) {
             return Some("a room");
         }
     }

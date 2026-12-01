@@ -13,6 +13,8 @@ mod night_mine;
 #[cfg(test)]
 mod night_tests;
 #[cfg(test)]
+mod protect_tests;
+#[cfg(test)]
 mod early_order_tests;
 pub mod creeper;
 pub mod endermen;

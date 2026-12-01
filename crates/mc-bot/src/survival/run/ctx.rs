@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 pub const BEAT: Duration = Duration::from_secs(20);
 
 /// Blocks the bot places under itself, cheapest first.
+/// Placed blocks the state file keeps (each is a line of about 20 bytes).
+pub const MAX_PLACED: usize = 8192;
+
 pub const SCAFFOLD: [&str; 8] =
     ["dirt", "netherrack", "andesite", "diorite", "granite", "tuff", "cobbled_deepslate", "cobblestone"];
 
@@ -52,6 +55,8 @@ pub struct Run<B: Body> {
     /// Raw food items whose hunt found no animal after its bounded tries: left out of the goal
     /// (and logged) so the run goes on with the rest. Cleared when a hunt for them succeeds.
     pub(super) no_prey: std::collections::BTreeSet<String>,
+    /// The bound of the placed records was reported (once).
+    pub(super) placed_full_noted: bool,
     /// How long a gathering may go with no item gained and no step taken before it gives up
     /// and says why (the runner then moves on to the next task).
     pub(super) no_progress_limit: std::time::Duration,
@@ -108,6 +113,11 @@ pub struct Run<B: Body> {
     pub(super) wanted: std::collections::BTreeMap<String, u32>,
     /// The whole goal's wanted list (the night's digging is planned from it, not from the stage).
     pub goal_wanted: std::collections::BTreeMap<String, u32>,
+    /// `--allow-gather-anywhere`: others' builds may be dug (see `Rules::anywhere`).
+    pub anywhere: bool,
+    /// Game seconds spent sealed in a shelter with nothing to do, and sealed but working.
+    pub sealed_idle_secs: f64,
+    pub sealed_work_secs: f64,
     /// The early order is running: the spare shelter blocks are kept from late afternoon on.
     pub prepare: bool,
     /// Food and readiness gates (off in `new`, on in `survive_until`).
@@ -147,6 +157,7 @@ impl<B: Body> Run<B> {
             fake_ores: 0,
             night_noted: None,
             no_prey: std::collections::BTreeSet::new(),
+            placed_full_noted: false,
             // game time: at a higher tick rate the same game seconds take less wall time
             no_progress_limit: crate::tick::game_wait(NO_PROGRESS_LIMIT),
             in_night: false,
@@ -174,6 +185,9 @@ impl<B: Body> Run<B> {
             bed_tried: None,
             wanted: Default::default(),
             goal_wanted: Default::default(),
+            anywhere: false,
+            sealed_idle_secs: 0.0,
+            sealed_work_secs: 0.0,
             prepare: false,
             gates: Default::default(),
             dig_ok: std::collections::HashMap::new(),
@@ -224,18 +238,45 @@ impl<B: Body> Run<B> {
         let still = |c: &(i32, i32, i32), name: &str| self.body.block(at(*c)).is_none_or(|b| b == name);
         let stations = self.state.stations.iter().filter(|s| still(s.1, s.0)).map(|s| s.1);
         let chests = self.state.chests.iter().map(|c| &c.0).filter(|c| still(c, "chest"));
-        let placed = self.state.placed.iter().filter(|&&c| self.may_be_scaffold(c));
+        // every block the bot placed is its own (diggable, see `safety::dig_refusal`)
+        let placed = self.state.placed.iter().filter(|&&c| self.still_placed(c));
         let own = placed.chain(stations).chain(chests).map(|&c| at(c)).collect();
-        Rules { own, areas: self.protected.clone(), within: self.within.clone() }
+        Rules { own, areas: self.protected.clone(), within: self.within.clone(), anywhere: self.anywhere }
     }
 
-    fn may_be_scaffold(&self, c: (i32, i32, i32)) -> bool {
-        self.body.block(at(c)).is_none_or(|b| SCAFFOLD.contains(&b) || b.ends_with("torch"))
+    /// Whether the block the bot placed at `c` is still there (or not loaded: the record stays).
+    fn still_placed(&self, c: (i32, i32, i32)) -> bool {
+        // a torch or a flower is passable too: only air means the bot's block is gone
+        self.body.block(at(c)).is_none_or(|b| !matches!(b, "air" | "cave_air" | "void_air"))
     }
 
-    /// Forget scaffold that is gone, so that what is put there later is not taken for it.
+    /// Place `item` at `p` as the bot's own block: the placement is recorded (see `record_placed`).
+    pub(super) fn place_own(&mut self, item: &str, p: BlockPos) -> Res<()> {
+        self.body.place_at(item, p)?;
+        self.record_placed((p.x, p.y, p.z));
+        Ok(())
+    }
+
+    /// Copy the blocks the body placed itself into the bot's record (each one is its own).
+    pub(super) fn sync_placed(&mut self) {
+        for p in self.body.placed_cells() {
+            self.record_placed((p.x, p.y, p.z));
+        }
+    }
+
+    /// Record a block the bot placed (bounded: at most [`MAX_PLACED`] records in the state file).
+    pub(super) fn record_placed(&mut self, c: (i32, i32, i32)) {
+        if self.state.placed.len() < MAX_PLACED || self.state.placed.contains(&c) {
+            self.state.placed.insert(c);
+        } else if !self.placed_full_noted {
+            self.placed_full_noted = true;
+            self.say(format!("placed records full ({MAX_PLACED}): newer placements are not recorded"));
+        }
+    }
+
+    /// Forget placed records whose block is gone, so that what is put there later is not taken for it.
     fn expire_placed(&mut self) {
-        let gone: Vec<_> = self.state.placed.iter().copied().filter(|&c| !self.may_be_scaffold(c)).collect();
+        let gone: Vec<_> = self.state.placed.iter().copied().filter(|&c| !self.still_placed(c)).collect();
         for c in gone {
             self.state.placed.remove(&c);
         }
@@ -282,14 +323,16 @@ impl<B: Body> Run<B> {
         let tools: Vec<&str> = inv.tools.iter().map(|t| t.0.as_str()).collect();
         let (x, y, z) = self.body.feet();
         let line = format!(
-            "status: at {x} {y} {z}, health {:.0}, food {}, task {}, items [{}], tools [{}]",
-            self.body.health(), self.body.food(), self.task_label, items.join(" "), tools.join(" ")
+            "status: at {x} {y} {z}, health {:.0}, food {}, task {}, items [{}], tools [{}], sealed idle {:.0} s work {:.0} s",
+            self.body.health(), self.body.food(), self.task_label, items.join(" "), tools.join(" "),
+            self.sealed_idle_secs, self.sealed_work_secs
         );
         self.say(line);
     }
 
     /// Between moves: stop in time, let the guard act, eat. `true`: re-plan the way.
     pub fn upkeep(&mut self) -> Res<bool> {
+        self.sync_placed();
         if self.deadline.is_some_and(|d| Instant::now() >= d) {
             return Err(Fail::Lost("time limit reached".into()));
         }
