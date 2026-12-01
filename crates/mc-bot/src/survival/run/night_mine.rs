@@ -39,6 +39,8 @@ pub(super) struct Tunnel {
     age: u32,
     tried: HashSet<String>,
     nook: bool,
+    /// The reason line was written (once per tunnel).
+    logged: bool,
     pub dug: u32,
 }
 
@@ -59,7 +61,7 @@ impl Tunnel {
             }
         }
         // no direction (a hut or a column): the work digs on from inside, on whichever side is closed in
-        Tunnel { dir, trail: vec![feet], open, done: false, ores: Vec::new(), stone: false, age: REPLAN, tried: HashSet::new(), nook: false, dug: 0 }
+        Tunnel { dir, trail: vec![feet], open, done: false, ores: Vec::new(), stone: false, age: REPLAN, tried: HashSet::new(), nook: false, logged: false, dug: 0 }
     }
 }
 
@@ -260,6 +262,16 @@ impl<B: Body> Run<B> {
             Err(e) => return Err(e),
         };
         t.done = !worked;
+        if !worked && !t.logged {
+            // the night has no safe work from here: say why once (the blocks on each side of the bot)
+            t.logged = true;
+            let f = self.body.feet();
+            let sides: Vec<String> = TURNS.iter().map(|&(dx, dz)| {
+                let names: Vec<&str> = [1, 0, -1].iter().map(|&dy| self.body.block(BlockPos::new(f.0 + dx, f.1 + dy, f.2 + dz)).unwrap_or("?")).collect();
+                format!("{dx},{dz}: {names:?}")
+            }).collect();
+            self.say(format!("night: no safe work from {f:?} (sides up, level, down: {}); resting", sides.join(" ")));
+        }
         Ok(worked)
     }
 
