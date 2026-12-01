@@ -53,6 +53,8 @@ pub struct Mock {
     pub worn: Vec<&'static str>,
     /// Offset from the death cell at which what was carried lies after `respawn` (`None`: it just vanishes).
     pub spill: Option<(i32, i32, i32)>,
+    /// Cells the bot is refused a step onto (a live step that does not arrive, for the tests).
+    pub refuse_steps: Vec<Cell>,
     /// How many times the loop looked at a block (a cost measure for the tests).
     pub looks: std::cell::Cell<u64>,
     /// Blazes of the camp tests: (id, health); the camp log of what the bot did.
@@ -98,7 +100,7 @@ impl Mock {
             terrain, changed: HashMap::new(), inv: Inventory::default(), feet: (0, 64, 0),
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
-            health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, foes: Vec::new(), worn: Vec::new(), spill: None,
+            health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, foes: Vec::new(), worn: Vec::new(), spill: None, refuse_steps: Vec::new(),
             looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, silent_craft: false, hostiles: 0, spiders: Vec::new(), spawn_spiders: false, spider_clock: 0, spider_seq: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None, beds_placed: 0, slept: 0, woke: 0, refuse_sleep: false, mob_in_bed: false, woke_at: None,
         }
     }

@@ -463,3 +463,19 @@ fn a_hit_in_the_bed_gets_the_bot_up_at_once_and_it_shelters() {
     assert_eq!(r.body.count("white_bed"), 1, "bed taken back");
     assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "sheltered");
 }
+
+/// Live R11: the second step of the stair did not arrive, and the hut was then built from the
+/// stair (not from the surface cell the night began on) and never completed. The refused step
+/// backs up to the surface, and the hut goes up from there.
+#[test]
+fn a_stair_step_that_does_not_arrive_backs_up_to_the_surface_and_the_hut_is_built() {
+    let mut r = run(flat, 12_100, 20);
+    r.body.refuse_steps.push((2, 62, 0));
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(lines.borrow().iter().any(|l| l.contains("a hut instead")), "{:?}", lines.borrow());
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "the hut is roofed over the surface cell: {:?}", lines.borrow());
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn: {:?}", lines.borrow());
+    assert_eq!(r.body.feet, (0, 64, 0), "back on the surface: {:?}", lines.borrow());
+    assert_eq!(r.body.deaths, 0);
+}

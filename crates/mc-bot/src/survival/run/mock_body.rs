@@ -36,6 +36,9 @@ impl Body for Mock {
         if !self.standable(to) {
             return soft(format!("cannot stand at {to:?}"));
         }
+        if self.refuse_steps.contains(&to) {
+            return soft(format!("the step to {to:?} did not arrive (test refusal)"));
+        }
         self.feet = to;
         self.breathe(if self.get(at(to)) == "water" { 10 } else { 4 });
         self.spider_tick();

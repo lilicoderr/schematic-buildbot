@@ -395,7 +395,24 @@ impl<B: Body> Run<B> {
                     }
                     self.body.dig(p)?;
                 }
-                self.body.step(to)?;
+                if let Err(e) = self.body.step(to) {
+                    // the step did not arrive: say what the blocks are, back up to the surface, so the
+                    // hut is built from the cell the night began on
+                    let blocks: Vec<&str> = [to.1 + 1, to.1, to.1 - 1].iter().map(|&y| self.body.block(BlockPos::new(to.0, y, to.2)).unwrap_or("unknown")).collect();
+                    self.say(format!("stair step to {to:?} did not arrive ({e}); head, foot, floor: {}", blocks.join(" ")));
+                    for &c in trail.iter().rev().skip(1) {
+                        self.body.step(c)?;
+                    }
+                    // the first step's cells are open beside the surface: its foot cell is plugged
+                    // from here, so that the walls of the hut have a face to be placed against
+                    let plug = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0);
+                    if let (Some(item), Some(&first)) = (plug, steps.first()) {
+                        if let Err(pe) = self.body.place_at(item, BlockPos::new(first.0, first.1, first.2)) {
+                            self.say(format!("the stair's first cell not plugged: {pe}"));
+                        }
+                    }
+                    return Err(e);
+                }
                 trail.push(to);
                 self.pick_up_drops()?;
             }
@@ -491,7 +508,11 @@ impl<B: Body> Run<B> {
                     self.shelter_spot = Some((self.body.feet(), self.block_count()));
                     return Ok(());
                 }
-                other => return Err(other),
+                other => {
+                    // not a failed attempt: the night's shelter is over for now, and the reason is said
+                    self.say(format!("night shelter stopped: {other}"));
+                    return Err(other);
+                }
             },
         };
         if self.body.count("torch") > 0 {
