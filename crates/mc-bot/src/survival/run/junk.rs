@@ -41,7 +41,7 @@ pub enum Food {
     Forage,
 }
 
-const RAW: [&str; 7] = ["beef", "porkchop", "mutton", "chicken", "rabbit", "cod", "salmon"];
+pub const RAW: [&str; 7] =["beef", "porkchop", "mutton", "chicken", "rabbit", "cod", "salmon"];
 pub const READY: [&str; 12] = [
     "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_rabbit", "cooked_cod",
     "cooked_salmon", "bread", "baked_potato", "carrot", "apple", "golden_carrot",

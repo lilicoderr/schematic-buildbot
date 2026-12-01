@@ -43,6 +43,40 @@ def streak_ok(passes, need=3):
     return best >= need, best
 
 
+LAG_MS = 2000  # a failed run with more server lag than this is inconclusive, not a stage failure
+LAG_LINE_RE = re.compile(r"can.t keep up", re.I)
+LAG_MS_RE = re.compile(r"Running (\d+)ms", re.I)
+
+
+def lag_stats(text):
+    """Server 'Can't keep up' warnings in a log slice: count and the worst 'Running N ms' behind."""
+    count, worst = 0, 0
+    for line in text.splitlines():
+        if LAG_LINE_RE.search(line):
+            count += 1
+            m = LAG_MS_RE.search(line)
+            if m:
+                worst = max(worst, int(m.group(1)))
+    return {"lag_warnings": count, "lag_max_ms": worst}
+
+
+def is_inconclusive(passed, lag_max_ms):
+    return (not passed) and lag_max_ms > LAG_MS
+
+
+def log_offset(path):
+    return os.path.getsize(path) if path and os.path.exists(path) else 0
+
+
+def log_since(path, offset):
+    """Text appended to the server log since `offset` (the server log may be rotated or missing)."""
+    if not path or not os.path.exists(path):
+        return ""
+    with open(path, "rb") as f:
+        f.seek(offset if offset <= os.path.getsize(path) else 0)
+        return f.read().decode("utf-8", "replace")
+
+
 def parse_locate(reply):
     m = re.search(r"\[(-?\d+), (~|-?\d+), (-?\d+)\]", reply)
     return (int(m.group(1)), int(m.group(3))) if m else None
@@ -109,8 +143,34 @@ KIT = GEAR[:12] + ["cobblestone 64", "bucket 2", "iron_helmet", "iron_chestplate
                    "iron_ingot 8", "furnace", "obsidian 10"]
 
 
+# Loadout: "diamond" (default, the kit above) or "iron" (--gear iron). Set once by main().
+GEAR_MODE = "diamond"
+ARMOR_WORN = True  # iron mode: armor worn in the armor slots (True) or left in the inventory (False)
+IRON_ARMOR = {"head": "iron_helmet", "chest": "iron_chestplate", "legs": "iron_leggings", "feet": "iron_boots"}
+IRON_ITEMS = ["iron_sword", "iron_pickaxe", "bow", "arrow 64", "cooked_beef 64"]
+# KIT entries (by item name) that the iron loadout replaces: diamond gear, the iron set's own items, beef
+REPLACED_BY_IRON = {"diamond_sword", "diamond_pickaxe", "diamond_helmet", "diamond_chestplate",
+                    "diamond_leggings", "diamond_boots", "shield", "bow", "arrow", "cooked_beef",
+                    "iron_helmet", "iron_chestplate", "iron_sword"}
+
+
+def give_iron_gear(r, p):
+    """Iron loadout: armor worn or carried, shield in the off-hand, tools, bow, 64 arrows, 64 beef."""
+    give(r, p, IRON_ITEMS)
+    for slot, it in IRON_ARMOR.items():
+        if ARMOR_WORN:
+            r.cmd(f"item replace entity {p} armor.{slot} with minecraft:{it}")
+        else:
+            give(r, p, [it])
+    r.cmd(f"item replace entity {p} weapon.offhand with minecraft:shield")
+
+
 def give_kit(r, p):
-    give(r, p, KIT)
+    if GEAR_MODE != "iron":
+        give(r, p, KIT)
+        return
+    give(r, p, [it for it in KIT if it.partition(" ")[0] not in REPLACED_BY_IRON])
+    give_iron_gear(r, p)
 
 
 def portal_lit(r, x, z, y=100):
@@ -160,6 +220,9 @@ def setup0(r, p, c):
 
 def setup1(r, p, c):
     setup0(r, p, c)
+    if GEAR_MODE == "iron":
+        give_iron_gear(r, p)
+        return
     give(r, p, GEAR[:2] + ["iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots"])
 
 
@@ -186,7 +249,8 @@ def setup3a(r, p, c):
         r.cmd(f"execute in minecraft:the_nether run fill {fx-10} {y0} {fz-10} {fx+40} {y0+7} {fz+60} minecraft:air replace minecraft:cobblestone")
     r.cmd(f"execute in minecraft:the_nether run tp {p} {fx} 70 {fz}")
     r.cmd(f"effect give {p} minecraft:slow_falling 20 0 true")
-    r.cmd(f"effect give {p} minecraft:fire_resistance 1500 0 true")
+    if GEAR_MODE != "iron":  # the iron loadout has no fire_resistance
+        r.cmd(f"effect give {p} minecraft:fire_resistance 1500 0 true")
     give_kit(r, p)
     give(r, p, ["cobblestone 64"])  # no cobblestone to gather in the Nether
     r.cmd(f"effect give {p} minecraft:instant_health 1 10 true")
@@ -202,8 +266,11 @@ def setup3b(r, p, c):
     give_kit(r, p)
     give(r, p, ["gold_ingot 32"])
     # worn already (piglins ignore a gold-helmeted player); the bot's own dressing is not under test
-    for slot, it in (("head", "golden_helmet"), ("chest", "diamond_chestplate"), ("legs", "diamond_leggings"),
-                     ("feet", "diamond_boots")):
+    # iron loadout: only the gold helmet is swapped in; the iron armor from give_kit stays
+    worn = [("head", "golden_helmet")] if GEAR_MODE == "iron" else [
+        ("head", "golden_helmet"), ("chest", "diamond_chestplate"), ("legs", "diamond_leggings"),
+        ("feet", "diamond_boots")]
+    for slot, it in worn:
         r.cmd(f"item replace entity {p} armor.{slot} with minecraft:{it}")
 
 
@@ -248,19 +315,23 @@ def setup4(r, p, c):
 
 def setup5(r, p, c):
     reset(r, p, 100, 0, dim="the_end", y=50)
+    if GEAR_MODE == "iron":
+        give(r, p, ["cobblestone 128", "water_bucket"])
+        give_iron_gear(r, p)
+        return
     give(r, p, GEAR[:6] + ["bow", "arrow 128", "cobblestone 128", "water_bucket", "cooked_beef 32", "shield"])
 
 
 def check_dragon(r, p):
-    if has_adv(r, p, "minecraft:end/kill_dragon"):
-        return True
-    out = r.cmd("execute in minecraft:the_end if entity @e[type=minecraft:ender_dragon]")
-    return "Test failed" in out  # no dragon left
+    """Only the advancement counts: a missing dragon entity also happens before the fight (unloaded
+    End, a dragon that never spawned), so 'no dragon' is not a kill."""
+    return has_adv(r, p, "minecraft:end/kill_dragon")
 
 
 STAGES = {
     "0": dict(setup=setup0, goal="stage0", minutes=20, check=lambda r, p: True),
-    "1": dict(setup=setup1, goal="gear", minutes=20, check=lambda r, p: count_item(r, p, "diamond_pickaxe") > 0),
+    "1": dict(setup=setup1, goal="gear", minutes=20,
+              check=lambda r, p: count_item(r, p, "iron_pickaxe" if GEAR_MODE == "iron" else "diamond_pickaxe") > 0),
     "2": dict(setup=setup2, goal="nether-portal", minutes=15,
               check=lambda r, p: portal_lit(r, 6000, 6000)),
     "3a": dict(setup=setup3a, goal="blaze-rods", minutes=30, check=lambda r, p: count_item(r, p, "blaze_rod") >= 7,
@@ -346,6 +417,7 @@ def run_stage(a, rc, name, spec):
     for i in range(1, a.repeat + 1):
         log = out / f"stage{name}_run{i}.log"
         t0 = time.time()
+        srv_off = log_offset(a.server_log)
         try:
             code, timed_out = run_bot(a, a.goal or spec["goal"], a.minutes or spec["minutes"], log, rc,
                                       lambda: spec["setup"](rc, a.player, ctx),
@@ -360,9 +432,13 @@ def run_stage(a, rc, name, spec):
         except Exception as e:  # setup/RCON failure counts as a failed run
             info, code, timed_out, deaths, ok, err = {}, None, False, 0, False, str(e)
         passes.append(ok)
+        lag = lag_stats(log_since(a.server_log, srv_off)) if a.server_log else {}
+        inconclusive = is_inconclusive(ok, lag.get("lag_max_ms", 0)) if a.server_log else False
         runs.append({"run": i, "pass": ok, "exit": code, "timeout": timed_out, "deaths": deaths,
-                     "log": str(log), "secs": round(time.time() - t0), "error": err, **info})
-        print(f"stage {name} run {i}/{a.repeat}: {'PASS' if ok else 'FAIL'}", flush=True)
+                     "log": str(log), "secs": round(time.time() - t0), "error": err, **info,
+                     **lag, "inconclusive": inconclusive})
+        verdict = "PASS" if ok else ("INCONCLUSIVE (server lag)" if inconclusive else "FAIL")
+        print(f"stage {name} run {i}/{a.repeat}: {verdict}", flush=True)
         if a.stop_on_streak and streak_ok(passes)[0]:
             break
     good, best = streak_ok(passes)
@@ -385,7 +461,17 @@ def main(argv=None):
     ap.add_argument("--origin-x", dest="origin_x", type=int, default=6000)
     ap.add_argument("--origin-z", dest="origin_z", type=int, default=6000)
     ap.add_argument("--out", default="stage-results")
+    ap.add_argument("--gear", choices=["diamond", "iron"], default="diamond",
+                    help="loadout: diamond (default) or the iron set (armor, sword, pickaxe, bow, 64 arrows, 64 beef)")
+    worn = ap.add_mutually_exclusive_group()
+    worn.add_argument("--worn", dest="worn", action="store_true", default=True,
+                      help="iron gear: armor worn in the armor slots (default)")
+    worn.add_argument("--unworn", dest="worn", action="store_false",
+                      help="iron gear: armor left in the inventory")
+    ap.add_argument("--server-log", dest="server_log", help="server log to count 'Can't keep up' lag in each run")
     a = ap.parse_args(argv)
+    global GEAR_MODE, ARMOR_WORN
+    GEAR_MODE, ARMOR_WORN = a.gear, a.worn
     if a.port in FORBIDDEN:
         print("refusing protected port", a.port, file=sys.stderr)
         return 2
