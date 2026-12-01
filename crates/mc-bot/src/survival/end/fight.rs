@@ -4,8 +4,17 @@
 use super::cage::CageJob;
 use super::crystals::{shoot_open, Spike};
 use super::dragon::{self, Phase};
-use super::{breath, endermen, void, EndAct, Obs};
+use super::{breath, endermen, void, Crystal, EndAct, Obs};
 use crate::world::Vec3;
+
+/// Why the fight stops when no arrow can be shot at the crystals (see [`no_ammo`]).
+pub const NO_ARROWS: &str = "the End crystals fall only to arrows, and no bow with arrows is carried: the dragon run needs a bow and arrows before the fight";
+
+/// The crystals stand and nothing can be shot at them: no bow, or no arrow left. The fight then
+/// stops with [`NO_ARROWS`] rather than idling until the time runs out.
+pub fn no_ammo(crystals: &[Crystal], has_bow: bool, arrows: i32) -> bool {
+    !crystals.is_empty() && !(has_bow && arrows > 0)
+}
 
 /// What to do once the dragon is dead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

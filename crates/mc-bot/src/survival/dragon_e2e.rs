@@ -137,8 +137,12 @@ pub fn overworld(p: BlockPos) -> &'static str {
 pub fn overworld_mock() -> Mock {
     let mut m = Mock::new(overworld);
     m.meals = 20;
-    // a big herd on the meadow: 120 animals scattered over 100 by 100 blocks
-    let kinds = ["cow", "cow", "cow", "pig", "sheep", "chicken"];
+    // the bow's string: the mock has no spider drops (a spider hunt is live-only), so the
+    // fixture carries the three strings a bow takes
+    m.inv.add("string", 3, None);
+    // a big herd on the meadow: 120 animals scattered over 100 by 100 blocks; a third are
+    // chickens, since the 64 arrows take 16 feathers and the mock herd never breeds
+    let kinds = ["cow", "cow", "pig", "sheep", "chicken", "chicken"];
     for i in 0..120i32 {
         let (x, z) = ((i * 37 + 11) % 100 - 50, (i * 53 + 7) % 100 - 50);
         m.animals.push(MockAnimal::new(i + 1, kinds[i as usize % kinds.len()], (x, 64, z)));
@@ -202,11 +206,12 @@ fn kill_dragon_from_nothing() {
     let mut run = new_run();
     let out = survive_until(&mut run, &Goal::KillDragon);
     assert_full_run(&run, &out);
-    // the diamond kit was made first, and the portal kit (buckets, flint and steel) on top of it
-    for item in ["diamond_helmet", "diamond_sword", "flint_and_steel"] {
+    // the iron set, the bow and the portal kit (flint and steel) were made; diamond is an upgrade
+    // and no diamond was mined for the run
+    for item in ["iron_sword", "bow", "flint_and_steel"] {
         assert!(Body::count(&run.body, item) >= 1, "{item}");
     }
-    assert!(run.body.m.inv.tools.iter().any(|t| t.0 == "diamond_pickaxe"));
+    assert!(!run.body.m.inv.tools.iter().any(|t| t.0.starts_with("diamond")));
 }
 
 /// The per-stage live tests start a stage in its dimension and do not want the chain: a body that

@@ -120,7 +120,11 @@ impl Body for E2e {
         if self.dim != Dim::Overworld {
             self.switch(Dim::Overworld, (0, 64, 0));
         }
-        self.m.respawn()
+        self.m.respawn()?;
+        // the death took the bow: the mock has no spiders, so the string a spider would drop for
+        // the next bow is granted here (the live spider hunt is the part not covered by the mock)
+        self.m.inv.add("string", 3, None);
+        Ok(())
     }
     fn wear_best(&mut self) -> Res<()> { Ok(()) }
     fn look_at_point(&mut self, p: (f64, f64, f64)) -> Res<()> {

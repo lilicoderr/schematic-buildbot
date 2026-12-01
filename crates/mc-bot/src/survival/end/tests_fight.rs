@@ -32,6 +32,20 @@ fn every_open_crystal_falls_to_the_bow() {
 }
 
 #[test]
+fn without_a_bow_the_fight_stops_at_once_with_a_message() {
+    use crate::survival::run::Outcome;
+    let mut sim = Sim::new();
+    sim.bow = false;
+    let out = super::driver::drive_with(&mut sim, Exit::Stay, 2000, false);
+    assert_eq!(out, Outcome::Stuck(super::fight::NO_ARROWS.into()));
+    assert_eq!(sim.tick, 0, "nothing was done before the stop");
+    // no arrow left is the same stop, and a bow with arrows is not
+    assert!(super::fight::no_ammo(&sim.crystals, true, 0));
+    assert!(!super::fight::no_ammo(&sim.crystals, true, 1));
+    assert!(!super::fight::no_ammo(&[], false, 0));
+}
+
+#[test]
 fn the_caged_crystals_fall_to_towers_and_a_hole_without_the_void() {
     let mut sim = Sim::new();
     let mut fight = Fight::new(Exit::Stay);

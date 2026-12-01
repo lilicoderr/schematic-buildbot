@@ -147,7 +147,8 @@ impl Body for Mock {
         for item in job.rows.iter().flatten().filter(|i| !i.is_empty()) {
             self.take(item, job.times)?;
         }
-        let per = if job.output.ends_with("_planks") || job.output == "stick" { 4 } else { 1 };
+        // the yield of one craft: four planks, sticks and arrows, one of the rest
+        let per = if job.output.ends_with("_planks") || job.output == "stick" || job.output == "arrow" { 4 } else { 1 };
         self.inv.add(&job.output, per * job.times, None);
         Ok(())
     }

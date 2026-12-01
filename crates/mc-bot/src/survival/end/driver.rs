@@ -75,6 +75,9 @@ pub fn drive_with(body: &mut dyn EndBody, exit: Exit, max_ticks: u32, bed_strike
         if s.health <= 0.0 {
             return Outcome::Stuck(DIED_IN_END.into());
         }
+        if super::fight::no_ammo(&s.crystals, s.has_bow, s.arrows) {
+            return Outcome::Stuck(super::fight::NO_ARROWS.into());
+        }
         let act = {
             let grid = body.grid();
             let o = Obs {

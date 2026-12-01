@@ -65,7 +65,8 @@ impl Goal {
         };
         let list: Vec<(String, u32)> = match self {
             Goal::IronGear => kit("iron").into_iter().chain([("shield".to_string(), 1)]).collect(),
-            Goal::DiamondGear | Goal::KillDragon => kit("diamond"),
+            Goal::DiamondGear => kit("diamond"),
+            Goal::KillDragon => return with_bow(IRON_SET.iter().map(|i| (i.to_string(), 1)).collect()),
             Goal::NetherVisit | Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal => ["iron_helmet", "iron_chestplate", "iron_sword", "diamond_pickaxe", "flint_and_steel", "bucket"]
                 .iter().map(|n| (n.to_string(), 1)).chain([("obsidian".to_string(), 10), ("golden_helmet".to_string(), 1)]).collect(),
             Goal::Speedrun => return crate::survival::speedrun::kit::wanted(),
@@ -84,6 +85,36 @@ pub const RESERVE: Reserve = Reserve { food: 12, blocks: 64, torches: 16, arrows
 /// shield. Torches, blocks and food come with the reserve.
 pub const READY_KIT: [&str; 6] = ["iron_pickaxe", "iron_sword", "iron_helmet", "iron_chestplate", "iron_leggings", "shield"];
 
+/// Arrows the dragon run carries with its bow: 16 crafts of four (a flint, a stick and a feather
+/// each). The End crystals fall only to arrows, so the fight cannot start without them.
+pub const BOW_ARROWS: u32 = 64;
+
+/// The iron set the dragon run is ready with: every iron tool and armour piece, and the shield.
+/// Diamond gear is an upgrade on top of it, never a requirement.
+pub const IRON_SET: [&str; 7] = ["iron_pickaxe", "iron_sword", "iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "shield"];
+
+/// `kit` plus the bow and its arrows. The bow needs no iron: its string comes from spiders, its
+/// arrows from flint (gravel), sticks and feathers (chickens), all of it planned by `plan`.
+fn with_bow(mut kit: BTreeMap<String, u32>) -> BTreeMap<String, u32> {
+    kit.insert("bow".to_string(), 1);
+    kit.insert("arrow".to_string(), BOW_ARROWS);
+    kit
+}
+
+/// The dragon run's gear in order: the iron set (the gate), then the bow with its arrows, both
+/// before the Nether. Diamond gear is optional: only diamonds already carried are made into it
+/// (nothing is mined for it), each upgrade a stage that holds the ones before.
+fn kill_dragon_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
+    let iron: BTreeMap<String, u32> = IRON_SET.iter().map(|i| (i.to_string(), 1)).collect();
+    let mut at = with_bow(iron.clone());
+    let mut out = vec![iron, at.clone()];
+    for item in diamond_upgrades(have.items.get("diamond").copied().unwrap_or(0), have) {
+        at.insert(item.to_string(), 1);
+        out.push(at.clone());
+    }
+    out
+}
+
 impl Goal {
     /// The wanted lists to run one after another, each holding the earlier ones. Diamond gear
     /// goes pickaxe first, then sword, then armor, so a short supply of diamonds is spent in
@@ -91,7 +122,7 @@ impl Goal {
     pub fn stages(&self, have: &Inventory, reserve: Option<Reserve>) -> Vec<BTreeMap<String, u32>> {
         let wanted = self.wanted();
         let mut stages: Vec<BTreeMap<String, u32>> = match self {
-            Goal::DiamondGear | Goal::KillDragon => {
+            Goal::DiamondGear => {
                 // the readiness gate comes first and is held by every later stage
                 let mut at: BTreeMap<String, u32> = READY_KIT.iter().map(|i| (i.to_string(), 1)).collect();
                 let mut out = vec![at.clone()];
@@ -101,7 +132,10 @@ impl Goal {
                 }
                 out
             }
+            Goal::KillDragon => kill_dragon_stages(have),
             Goal::Speedrun => crate::survival::speedrun::kit::stages(),
+            // the nether kit, then the bow (blazes are fought with it), then the hook
+            _ if self.has_hook() => vec![wanted.clone(), with_bow(wanted)],
             _ => vec![wanted],
         };
         if let Some(r) = reserve {
@@ -166,8 +200,10 @@ mod tests {
     #[test]
     fn dragon_stage_goals_gather_their_kit_first() {
         assert!(Goal::NetherReady.wanted().contains_key("flint_and_steel"));
-        assert_eq!(Goal::KillDragon.stages(&Inventory::default(), None).len(), 7);
-        assert_eq!(Goal::BlazeRods(7).stages(&Inventory::default(), None).len(), 1);
+        // the iron gate, then the bow stage (no diamond stages without diamonds in hand)
+        assert_eq!(Goal::KillDragon.stages(&Inventory::default(), None).len(), 2);
+        // the nether kit, then the bow
+        assert_eq!(Goal::BlazeRods(7).stages(&Inventory::default(), None).len(), 2);
     }
 
     #[test]
@@ -303,5 +339,55 @@ mod tests {
         assert!(held.tools.iter().any(|t| t.0 == "stone_pickaxe"));
         assert!(held.items.get("torch").copied().unwrap_or(0) >= 4, "{:?}", held.items);
         assert!(held.items.get("cobblestone").copied().unwrap_or(0) >= 20, "{:?}", held.items);
+    }
+
+    #[test]
+    fn the_dragon_run_is_ready_with_the_iron_set_and_no_diamond() {
+        // every iron piece, the shield, a bow and 64 arrows in the bag: nothing is left to plan
+        let mut kit = Inventory::default();
+        for item in ["iron_pickaxe", "iron_sword", "iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "shield"] {
+            kit.add(item, 1, None);
+        }
+        kit.add("bow", 1, None);
+        kit.add("arrow", 64, None);
+        for (i, stage) in Goal::KillDragon.stages(&kit, None).iter().enumerate() {
+            let p = plan(stage, &kit);
+            assert!(p.tasks.is_empty(), "stage {i} still plans {:?}", p.tasks.iter().map(|t| t.action.output()).collect::<Vec<_>>());
+        }
+        assert!(!Goal::KillDragon.wanted().keys().any(|k| k.starts_with("diamond")));
+    }
+
+    #[test]
+    fn an_empty_bag_plans_the_bow_from_spiders_chickens_and_gravel() {
+        use crate::survival::plan::Action;
+        let p = plan(Goal::KillDragon.stages(&Inventory::default(), None).last().unwrap(), &Inventory::default());
+        assert!(p.unobtainable.is_empty(), "{:?}", p.unobtainable);
+        let hunted = |item: &str| {
+            p.tasks.iter().find_map(|t| match &t.action {
+                Action::Hunt { item: i, mobs, .. } if i == item => Some(mobs.clone()),
+                _ => None,
+            })
+        };
+        assert!(hunted("string").is_some_and(|m| m.iter().any(|x| x == "spider")), "string comes from spiders");
+        assert!(hunted("feather").is_some_and(|m| m.iter().any(|x| x == "chicken")), "feathers come from chickens");
+        assert!(p.tasks.iter().any(|t| matches!(&t.action, Action::Gather { item, blocks, .. } if item == "flint" && blocks.iter().any(|b| b == "gravel"))), "flint is dug from gravel");
+        assert!(p.tasks.iter().any(|t| matches!(&t.action, Action::Craft { item, .. } if item == "bow")), "the bow is crafted");
+        // skeletons are never hunted for arrows (the owner's rule): the arrows are crafted
+        assert!(!p.tasks.iter().any(|t| matches!(&t.action, Action::Hunt { mobs, .. } if mobs.iter().any(|m| m == "skeleton"))));
+        let arrows: u32 = p.tasks.iter().filter(|t| t.action.output().0 == "arrow").map(|t| t.action.output().1).sum();
+        assert_eq!(arrows, BOW_ARROWS, "{}", crate::survival::plan::report::render(&p));
+        // the reserve does not add to the arrows a wanted 64 already holds
+        let with = Goal::KillDragon.stages(&Inventory::default(), Some(RESERVE));
+        assert_eq!(with.last().unwrap()["arrow"], BOW_ARROWS);
+    }
+
+    #[test]
+    fn the_bow_comes_before_the_nether_for_every_dragon_hook() {
+        for goal in [Goal::NetherReady, Goal::BlazeRods(7), Goal::EnderPearls(12), Goal::KillDragon] {
+            let stages = goal.stages(&Inventory::default(), None);
+            assert!(stages.len() >= 2 && stages.last().unwrap()["bow"] == 1, "{goal:?}");
+        }
+        // speedrun keeps its own minimal kit
+        assert!(!Goal::Speedrun.wanted().contains_key("bow"));
     }
 }
