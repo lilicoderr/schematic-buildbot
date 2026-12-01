@@ -168,6 +168,10 @@ pub fn sail(w: &mut dyn Wire, tx: f64, tz: f64) -> io::Result<Vec3> {
     let rowed = trip(w, at, tx, tz);
     let out = if w.mounted() { get_out(w) } else { Ok(()) };
     w.alive()?;
+    if w.mounted() {
+        // still seated (could not get out): breaking the boat now would break the bot's own seat
+        return out.and(rowed);
+    }
     let back = take_back(w);
     let left = rowed?;
     out?;

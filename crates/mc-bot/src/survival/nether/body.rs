@@ -240,7 +240,8 @@ impl NetherBody for Hands {
         if Hands::row_across(self, goal.0, goal.2).is_err() {
             return boat_failed(self.alive(), Hands::cell(self) != here);
         }
-        // the trip ends on the shore; a head still under water is brought up first (never more than 40 blocks)
+        // the trip ends on the shore; a head still under water is brought up first (never more than 40
+        // blocks). If it stays under, the legs replan from here: `moved` is true, so travel goes on.
         let at = Hands::cell(self);
         if self.block_name(BlockPos::new(at.0, at.1 + 1, at.2)) == Some("water") {
             Hands::come_up(self)?;
