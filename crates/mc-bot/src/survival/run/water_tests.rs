@@ -1,7 +1,7 @@
 //! Crossing water in the synthetic world: lakes, an ocean, a pond, and breath.
 
 use super::mock::Mock;
-use super::water::{choose, why_stuck, Crossing, Water};
+use super::water::{choose, why_stuck, Crossing, Water, MAX_SWIM};
 use super::{Run, State};
 use crate::world::BlockPos;
 use std::cell::RefCell;
@@ -73,7 +73,11 @@ fn a_wide_ocean_is_bridged_with_plenty_of_blocks() {
 
 #[test]
 fn a_wide_ocean_is_rowed_when_there_is_wood() {
-    let (r, out, log) = go_to(ocean, |m| m.inv.add("oak_planks", 5, None), 200);
+    // launched from the water itself: from the shore the boat fails (see the boat give-up test)
+    let (r, out, log) = go_to(ocean, |m| {
+        m.inv.add("oak_planks", 5, None);
+        m.feet = (1, 62, 0);
+    }, 200);
     assert_eq!(r.body.rowed, 1, "{log:?} {out:?}");
     assert_eq!(r.body.drowned, 0);
     assert!(r.body.feet.0 > 100, "{:?}", r.body.feet);
@@ -150,4 +154,79 @@ fn the_words_tell_water_from_unloaded_ground() {
         why_stuck(&|_| Some("stone"), (0, 63, 0), 40, 0),
         "no safe way found"
     );
+}
+
+#[test]
+fn water_wider_than_the_swim_limit_is_never_swum() {
+    // the 46 wide lake of the live run: 66 blocks in the bag, 3 planks: bridge, not swim
+    let w = |width, around, blocks, planks| Water { width, around, direct: width + 6, blocks, planks };
+    assert_eq!(choose(&w(46, None, 66, 3)), Crossing::Bridge);
+    assert_eq!(choose(&w(46, None, 0, 3)), Crossing::Around, "no way across: go round, never swim");
+    assert_eq!(choose(&w(46, None, 0, 5)), Crossing::Boat);
+    assert_ne!(choose(&w(MAX_SWIM + 1, None, 0, 0)), Crossing::Swim);
+}
+
+#[test]
+fn wide_water_is_never_swum_when_the_boat_fails() {
+    // the bot stands on the shore with 5 planks: the boat cannot be launched from the land, and
+    // with no blocks to bridge the 200 wide ocean must not be swum either
+    let (r, out, log) = go_to(ocean, |m| m.inv.add("oak_planks", 5, None), 200);
+    assert!(log.iter().any(|l| l.contains("no boat")), "{log:?}");
+    assert!(r.body.feet.0 <= 0, "swum into the ocean: {:?} {log:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+    assert!(out.is_err(), "{log:?}");
+}
+
+/// Water of `wet` on a floor at 51, dry land at top 62 on either side.
+fn column(p: BlockPos, wet: bool) -> &'static str {
+    match p.y {
+        63.. => "air",
+        52..=62 if wet => "water",
+        _ => "stone",
+    }
+}
+
+/// A 46 wide lake, x 1..=46.
+fn lake46(p: BlockPos) -> &'static str {
+    column(p, (1..=46).contains(&p.x))
+}
+
+#[test]
+fn a_lake_wider_than_the_swim_limit_is_seen_on_a_long_line() {
+    // the 46 wide lake lies past the first 48 blocks of a 100 block line: it must still be measured
+    let (r, _out, log) = go_to(lake46, |_| {}, 100);
+    assert!(log.iter().any(|l| l.contains("46 wide")), "{log:?}");
+    assert!(!log.iter().any(|l| l.ends_with("Swim")), "{log:?}");
+    assert!(r.body.feet.0 <= 0, "swum into the lake: {:?} {log:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}
+
+#[test]
+fn a_walk_across_wide_water_is_never_planned_as_a_swim() {
+    // a walk from dry ground (hunt, collect, stations) through go(): the planner keeps out
+    let mut mock = Mock::new(lake46);
+    mock.feet = (0, 63, 0);
+    let mut r = Run::new(mock, State::default());
+    let out = r.go(&|_, c| c.0 >= 47, &|c| c.0.unsigned_abs() * 10);
+    assert!(out.is_err(), "{:?}", r.body.feet);
+    assert!(r.body.feet.0 <= 0, "{:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}
+
+#[test]
+fn a_boat_that_keeps_failing_from_the_shore_is_given_up() {
+    // no water under the boat from the shore: after the tries the crossing is dropped with a line
+    let lines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let mut mock = Mock::new(ocean);
+    mock.feet = (0, 63, 0);
+    mock.inv.add("oak_planks", 5, None);
+    let mut r = Run::new(mock, State::default());
+    let sink = lines.clone();
+    r.log = Box::new(move |l| sink.borrow_mut().push(l.to_string()));
+    for _ in 0..3 {
+        r.cross_water(200, 0, 1).unwrap();
+    }
+    let log = lines.borrow().clone();
+    assert!(log.iter().any(|l| l.contains("giving up this crossing")), "{log:?}");
+    assert_eq!(r.body.rowed, 0);
 }

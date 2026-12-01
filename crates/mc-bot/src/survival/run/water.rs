@@ -16,6 +16,8 @@ pub const BOAT_PLANKS: u32 = 5;
 const BOAT_SETUP: f64 = 250.0;
 /// A swim this wide is slow and open to drowned and hunger: it counts double beyond it.
 const LONG_SWIM: f64 = 60.0;
+/// The widest water the bot swims at all (blocks). Wider water is bridged, rowed or walked round.
+pub const MAX_SWIM: u32 = 32;
 /// Blocks kept in the inventory after a bridge.
 const BRIDGE_RESERVE: u32 = 16;
 
@@ -68,8 +70,9 @@ pub fn choose(w: &Water) -> Crossing {
     estimates(w)
         .into_iter()
         .filter(|(c, t)| *c != Crossing::Around && t.is_some())
+        .filter(|(c, _)| *c != Crossing::Swim || w.width <= MAX_SWIM)
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-        .map_or(Crossing::Swim, |(c, _)| c)
+        .map_or(Crossing::Around, |(c, _)| c)
 }
 
 /// Whether the cell is under water to the head (no air to breathe).

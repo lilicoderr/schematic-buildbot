@@ -5,12 +5,14 @@ use super::ctx::Run;
 use super::moves::WaterMode;
 use super::path::NEAR;
 use super::safety::{at, View};
-use super::water::{choose, submerged, Crossing, Water};
+use super::water::{choose, submerged, Crossing, Water, MAX_SWIM};
 use crate::nav::Cell;
 use std::collections::HashSet;
 
-/// How far ahead the line to the goal is looked at.
-const SCAN: i32 = 48;
+/// How far along the line to the goal the water is measured, block by block.
+const LINE: i32 = 256;
+/// Failed boat launches from one shore before the crossing is given up (go round instead).
+const BOAT_TRIES: u32 = 3;
 
 impl<B: Body> Run<B> {
     /// Count the breath after a move that took `ticks`.
@@ -70,10 +72,12 @@ impl<B: Body> Run<B> {
         soft("could not come up for air")
     }
 
-    /// Water on the straight line to (x, z): (cells of it, whether it runs to the unloaded edge).
+    /// Width of the widest unbroken stretch of water on the straight line to (x, z), block by
+    /// block, and whether that stretch runs to the end of the line or into unloaded ground.
+    /// Unloaded ground that follows water counts as water (the conservative reading).
     fn water_ahead(&self, x: i32, z: i32) -> (u32, bool) {
         let (fx, fy, fz) = self.body.feet();
-        let n = (x - fx).abs().max((z - fz).abs()).clamp(1, SCAN);
+        let n = (x - fx).abs().max((z - fz).abs()).clamp(1, LINE);
         let top = |cx: i32, cz: i32| {
             (fy - 3..=fy + 2).rev().find_map(|y| {
                 self.body
@@ -82,19 +86,25 @@ impl<B: Body> Run<B> {
                     .map(|b| (y, b))
             })
         };
-        let (mut wet, mut edge) = (0, false);
+        let (mut run, mut best, mut best_edge) = (0u32, 0u32, false);
         for k in 1..=n {
             let (cx, cz) = (fx + (x - fx) * k / n, fz + (z - fz) * k / n);
-            match top(cx, cz) {
-                Some((_, "water")) => {
-                    wet += 1;
-                    edge = k == n;
-                }
-                None if self.body.block(at((cx, fy, cz))).is_none() => edge = wet > 0,
-                _ => edge = false,
+            let (wet_here, unloaded) = match top(cx, cz) {
+                Some((_, "water")) => (true, false),
+                None if self.body.block(at((cx, fy, cz))).is_none() && run > 0 => (true, true),
+                _ => (false, false),
+            };
+            if !wet_here {
+                run = 0;
+                continue;
+            }
+            run += 1;
+            if run > best {
+                best = run;
+                best_edge = unloaded || k == n;
             }
         }
-        (wet, edge)
+        (best, best_edge)
     }
 
     /// Decide how to get over the water between here and (x, z) and set the planner for it.
@@ -108,7 +118,7 @@ impl<B: Body> Run<B> {
         let feet = self.body.feet();
         let dist = (x - feet.0).abs() + (z - feet.2).abs();
         if ocean {
-            width = width.max((dist.min(SCAN * 4)) as u32);
+            width = width.max((dist.min(LINE * 4)) as u32);
         }
         let inv = self.body.carried();
         let planks: u32 = inv
@@ -141,11 +151,24 @@ impl<B: Body> Run<B> {
             Crossing::Swim => {}
             Crossing::Bridge => self.water = WaterMode::Bridge,
             Crossing::Boat => match self.body.boat_across(x, z) {
-                Ok(at) => self.say(format!("rowed to {at:?}")),
+                Ok(at) => {
+                    self.boat_fails = 0;
+                    self.say(format!("rowed to {at:?}"));
+                }
                 Err(super::body::Fail::Soft(why)) => {
-                    self.say(format!("no boat ({why})"));
+                    self.boat_fails += 1;
+                    self.say(format!("no boat ({why}), try {}", self.boat_fails));
+                    if self.boat_fails >= BOAT_TRIES {
+                        self.say(format!("boat failed {BOAT_TRIES} times: giving up this crossing, going round"));
+                        self.boat_fails = 0;
+                        self.water = WaterMode::Never;
+                        return Ok(());
+                    }
                     self.water = if w.blocks >= w.width + 16 {
                         WaterMode::Bridge
+                    } else if w.width > MAX_SWIM {
+                        // too wide to swim: no boat and no blocks means going round, never through
+                        WaterMode::Never
                     } else {
                         WaterMode::Free
                     };

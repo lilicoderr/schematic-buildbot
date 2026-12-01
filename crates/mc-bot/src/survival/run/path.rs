@@ -1,7 +1,8 @@
 //! Cheapest way (digging and building included) to any cell satisfying a goal.
 
 use super::moves::{moves, Gear, Move};
-use super::safety::View;
+use super::safety::{at, View};
+use super::water::MAX_SWIM;
 use crate::nav::Cell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -42,6 +43,11 @@ pub fn find(
     limits: Limits,
 ) -> Option<Vec<Move>> {
     let mut best: HashMap<Cell, u32> = HashMap::from([(start, 0)]);
+    // blocks swum in a row on the best way to each cell (dry ground resets it)
+    let mut swim: HashMap<Cell, u32> = HashMap::from([(start, 0)]);
+    // a way that starts on dry ground swims at most MAX_SWIM blocks in a row, whoever asks; a bot
+    // already in water is not capped here (its way out is as before)
+    let capped = view(at(start)) != Some("water");
     let mut came: HashMap<Cell, (Cell, Move)> = HashMap::new();
     let mut open = BinaryHeap::from([Reverse((estimate(start), 0u32, start))]);
     let mut expanded = 0;
@@ -69,9 +75,14 @@ pub fn find(
             if (to.0 - start.0).abs() > limits.radius || (to.2 - start.2).abs() > limits.radius || costs.banned.contains(&to) {
                 continue;
             }
+            let run_to = if view(at(to)) == Some("water") { swim.get(&cell).copied().unwrap_or(0) + 1 } else { 0 };
+            if capped && run_to > MAX_SWIM {
+                continue;
+            }
             let total = cost + step.cost + (costs.extra)(to);
             if best.get(&to).is_none_or(|&b| total < b) {
                 best.insert(to, total);
+                swim.insert(to, run_to);
                 came.insert(to, (cell, step));
                 open.push(Reverse((total + estimate(to), total, to)));
             }
