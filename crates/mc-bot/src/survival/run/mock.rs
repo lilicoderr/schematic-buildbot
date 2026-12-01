@@ -57,6 +57,8 @@ pub struct Mock {
     pub camp_log: Vec<CampMove>,
     /// Time of day in ticks (`None`: unknown, never night); `rest` advances it.
     pub time: Option<i64>,
+    /// A craft that says it worked but puts nothing in the bag (the silent loop of a live run).
+    pub silent_craft: bool,
     /// Hostile mobs in sight (`Body::hostiles_near`); one shows up once `mob_at_dig` blocks were
     /// dug, and a `wall_off` shuts them out.
     pub hostiles: u32,
@@ -87,7 +89,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, foes: Vec::new(), worn: Vec::new(), spill: None,
-            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None, beds_placed: 0, slept: 0, woke: 0, refuse_sleep: false, mob_in_bed: false, woke_at: None,
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, silent_craft: false, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None, beds_placed: 0, slept: 0, woke: 0, refuse_sleep: false, mob_in_bed: false, woke_at: None,
         }
     }
 

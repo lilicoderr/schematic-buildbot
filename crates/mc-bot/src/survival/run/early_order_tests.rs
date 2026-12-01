@@ -195,6 +195,24 @@ fn the_sword_is_made_from_the_logs_left_after_the_pickaxe() {
 }
 
 #[test]
+fn a_craft_that_puts_nothing_in_the_bag_is_reported_and_not_counted_done() {
+    // the live sword loop: the craft said it worked, the bag never grew, and nothing was printed
+    let _bound = watchdog(120);
+    let mut m = Mock::new(world);
+    m.inv.add("oak_log", 17, None);
+    m.inv.add("oak_planks", 1, None);
+    m.inv.add("wooden_pickaxe", 1, None);
+    m.silent_craft = true;
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(100));
+    let lines = logged(&mut run);
+    let stage = BTreeMap::from([("wooden_sword".to_string(), 1)]);
+    let out = run.run(&stage);
+    assert_ne!(out, Outcome::Done, "{:?}", lines.borrow());
+    assert!(lines.borrow().iter().any(|l| l.contains("crafted no")), "{:?}", lines.borrow());
+}
+
+#[test]
 fn any_sword_held_counts_for_the_early_sword() {
     use super::early_order::sword_held;
     assert!(sword_held(&Inventory::parse("wooden_sword 1").unwrap()));

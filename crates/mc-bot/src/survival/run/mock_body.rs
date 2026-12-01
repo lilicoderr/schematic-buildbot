@@ -154,6 +154,9 @@ impl Body for Mock {
             Some(p) => assert!(self.get(p) == "crafting_table" && self.can_reach(p), "no table in reach"),
             None => assert!(!wide, "{} needs a table", job.output),
         }
+        if self.silent_craft {
+            return Ok(());
+        }
         for item in job.rows.iter().flatten().filter(|i| !i.is_empty()) {
             self.take(item, job.times)?;
         }

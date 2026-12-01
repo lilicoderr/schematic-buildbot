@@ -178,6 +178,33 @@ fn the_spare_blocks_are_gathered_from_late_afternoon_on_and_not_by_day() {
 }
 
 #[test]
+fn no_room_for_a_hut_the_bot_stands_sealed_on_a_column() {
+    // bedrock: no stair, no hut; three blocks make a two-block column with a cap above the head
+    let mut r = run(bedrock_floor, 12_100, 3);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn: {:?}", lines.borrow());
+    assert_eq!(r.body.feet.1, 66, "stood on the column: {:?}", lines.borrow());
+    assert_eq!(r.shelter_failed, None, "a shelter was made: {:?}", lines.borrow());
+    assert_eq!(r.body.deaths, 0);
+}
+
+#[test]
+fn a_failed_shelter_is_tried_again_when_more_blocks_come() {
+    let mut r = run(bedrock_floor, 12_100, 2);
+    r.mind_night().unwrap();
+    assert_eq!(r.shelter_failed, Some(0), "two blocks: no shelter");
+    assert_eq!(r.body.time, Some(12_100));
+    // the same spot with the same blocks is not tried again ...
+    r.mind_night().unwrap();
+    assert_eq!(r.body.time, Some(12_100), "no second try without a change");
+    // ... but with more blocks it is
+    r.body.inv.add("cobblestone", 8, None);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000, "the second try sheltered");
+}
+
+#[test]
 fn without_blocks_it_goes_on_and_does_not_retry_all_night() {
     let mut r = run(bedrock_floor, 13_000, 0);
     r.mind_night().unwrap();

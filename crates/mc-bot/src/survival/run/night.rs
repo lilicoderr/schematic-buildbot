@@ -42,6 +42,8 @@ pub const PREP_FROM: i64 = 9_000;
 const SOFT_DIG: [&str; 3] = ["dirt", "grass_block", "stone"];
 /// Passes over the cells around the bot when gathering soft blocks (each pass may open new ones).
 const GATHER_PASSES: u32 = 4;
+/// Skeletons this close (in blocks, per axis) are walled off when the bot is out at night.
+const SKELETON_REACH: i32 = 16;
 
 impl<B: Body> Run<B> {
     fn block_count(&self) -> u32 {
@@ -142,7 +144,68 @@ impl<B: Body> Run<B> {
             let got = self.gather_soft(HUT_BLOCKS)?;
             self.say(format!("dug {got} soft blocks for a hut"));
         }
-        self.build_hut()
+        match self.build_hut() {
+            Ok(shelter) => Ok(shelter),
+            Err(Fail::Soft(why)) => {
+                self.say(format!("no hut here ({why}): standing sealed on a column instead"));
+                self.stand_in_place()
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether a failed shelter is tried again: the bot stands somewhere else, or a hut's worth of
+    /// blocks (`HUT_BLOCKS`) is carried, or more blocks than when it failed.
+    pub(super) fn shelter_retry_due(&self) -> bool {
+        match self.shelter_spot {
+            None => true,
+            Some((at, blocks)) => at != self.body.feet() || self.block_count() >= HUT_BLOCKS || self.block_count() > blocks,
+        }
+    }
+
+    /// Outside at night with no shelter: a skeleton in sight gets a block put between it and the bot
+    /// (its arrows need a clear line), and the bot does not stand in the open with it aimed.
+    fn shield_from_skeleton(&mut self) -> Res<()> {
+        let feet = self.body.feet();
+        let near = self.body.foes().into_iter().filter(|f| f.skeleton).min_by_key(|f| (f.at.0 - feet.0).pow(2) + (f.at.2 - feet.2).pow(2));
+        let Some(foe) = near else { return Ok(()) };
+        if (foe.at.0 - feet.0).abs().max((foe.at.2 - feet.2).abs()) > SKELETON_REACH {
+            return Ok(());
+        }
+        match self.body.wall_off(foe.at) {
+            Ok(()) => {
+                self.say("a skeleton in sight: a block put between it and me");
+                Ok(())
+            }
+            Err(Fail::Soft(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// No hut or stair fits: stand on a column of two blocks, capped above the head, and wall the
+    /// sides with whatever blocks are left. Needs three blocks (two under, one on top). Also what
+    /// keeps the bot off the open surface at night when it carries too few for anything else.
+    fn stand_in_place(&mut self) -> Res<Shelter> {
+        let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block to stand in".into()))?;
+        if self.block_count() < 3 {
+            return soft(format!("not enough blocks to stand sealed: {} of 3", self.block_count()));
+        }
+        self.body.pillar(item)?;
+        self.body.pillar(item)?;
+        let top = self.body.feet();
+        let cap = BlockPos::new(top.0, top.1 + 2, top.2);
+        self.body.place_at(item, cap)?;
+        for (dx, dz) in SIDES {
+            if self.block_count() == 0 {
+                break;
+            }
+            match self.body.wall_off((top.0 + dx, top.1, top.2 + dz)) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        self.say(format!("standing sealed on a column at {top:?}"));
+        Ok(Shelter { door: [cap, BlockPos::new(top.0, top.1 + 1, top.2)], dir: None, stairs: None })
     }
 
     /// Soft blocks (dirt, grass, stone) dug from the cells within two of the bot, on the sides at
@@ -317,8 +380,8 @@ impl<B: Body> Run<B> {
             return Ok(());
         }
         let night = time.div_euclid(24000);
-        if self.shelter_failed == Some(night) {
-            return Ok(());
+        if self.shelter_failed == Some(night) && !self.shelter_retry_due() {
+            return self.shield_from_skeleton();
         }
         // a bed carried at dusk, before it can be slept in: wait for it rather than dig in, so the
         // bed is still tried this night (the bot works on until then)
@@ -340,6 +403,7 @@ impl<B: Body> Run<B> {
                 Fail::Soft(why) => {
                     self.say(format!("no shelter possible: {why}"));
                     self.shelter_failed = Some(night);
+                    self.shelter_spot = Some((self.body.feet(), self.block_count()));
                     return Ok(());
                 }
                 other => return Err(other),
