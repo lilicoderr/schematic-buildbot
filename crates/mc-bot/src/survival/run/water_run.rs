@@ -5,7 +5,7 @@ use super::ctx::Run;
 use super::moves::WaterMode;
 use super::path::NEAR;
 use super::safety::{at, View};
-use super::water::{choose, submerged, Crossing, Water};
+use super::water::{choose, submerged, Crossing, Water, MAX_SWIM};
 use crate::nav::Cell;
 use std::collections::HashSet;
 
@@ -146,6 +146,9 @@ impl<B: Body> Run<B> {
                     self.say(format!("no boat ({why})"));
                     self.water = if w.blocks >= w.width + 16 {
                         WaterMode::Bridge
+                    } else if w.width > MAX_SWIM {
+                        // too wide to swim: no boat and no blocks means going round, never through
+                        WaterMode::Never
                     } else {
                         WaterMode::Free
                     };

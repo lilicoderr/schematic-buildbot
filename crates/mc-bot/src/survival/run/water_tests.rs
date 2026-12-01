@@ -73,7 +73,11 @@ fn a_wide_ocean_is_bridged_with_plenty_of_blocks() {
 
 #[test]
 fn a_wide_ocean_is_rowed_when_there_is_wood() {
-    let (r, out, log) = go_to(ocean, |m| m.inv.add("oak_planks", 5, None), 200);
+    // launched from the water itself: from the shore the boat fails (see the test below)
+    let (r, out, log) = go_to(ocean, |m| {
+        m.inv.add("oak_planks", 5, None);
+        m.feet = (1, 62, 0);
+    }, 200);
     assert_eq!(r.body.rowed, 1, "{log:?} {out:?}");
     assert_eq!(r.body.drowned, 0);
     assert!(r.body.feet.0 > 100, "{:?}", r.body.feet);
@@ -160,4 +164,15 @@ fn water_wider_than_the_swim_limit_is_never_swum() {
     assert_eq!(choose(&w(46, None, 0, 3)), Crossing::Around, "no way across: go round, never swim");
     assert_eq!(choose(&w(46, None, 0, 5)), Crossing::Boat);
     assert_ne!(choose(&w(MAX_SWIM + 1, None, 0, 0)), Crossing::Swim);
+}
+
+#[test]
+fn wide_water_is_never_swum_when_the_boat_fails() {
+    // the bot stands on the shore with 5 planks: the boat cannot be launched from the land, and
+    // with no blocks to bridge the 200 wide ocean must not be swum either
+    let (r, out, log) = go_to(ocean, |m| m.inv.add("oak_planks", 5, None), 200);
+    assert!(log.iter().any(|l| l.contains("no boat")), "{log:?}");
+    assert!(r.body.feet.0 <= 0, "swum into the ocean: {:?} {log:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+    assert!(out.is_err(), "{log:?}");
 }
