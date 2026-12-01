@@ -527,3 +527,43 @@ fn a_stair_step_that_does_not_arrive_backs_up_to_the_surface_and_the_hut_is_buil
     assert_eq!(r.body.feet, (0, 64, 0), "back on the surface: {:?}", lines.borrow());
     assert_eq!(r.body.deaths, 0);
 }
+
+/// Open ground with one block overhead (two above the feet): not a cave, the night is still on.
+fn one_block_overhead(p: BlockPos) -> &'static str {
+    if p.x == 0 && p.z == 0 && p.y == 66 {
+        "stone"
+    } else {
+        flat(p)
+    }
+}
+
+/// A real pocket: the bot's cell walled on all four sides at feet and head height, roofed over.
+fn sealed_pit(p: BlockPos) -> &'static str {
+    let inside = p.x == 0 && p.z == 0 && (p.y == 64 || p.y == 65);
+    let around = p.x.abs() <= 1 && p.z.abs() <= 1 && (64..=66).contains(&p.y);
+    if around && !inside {
+        "stone"
+    } else {
+        flat(p)
+    }
+}
+
+#[test]
+fn one_block_overhead_on_open_ground_still_takes_the_shelter() {
+    // live (shelter-base hut-on-grass_5): one block over the bot ended the night policy as
+    // "underground" while the bot stood on open grass; no shelter was built
+    let mut r = run(one_block_overhead, 13_000, 12);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(format!("{:?}", lines.borrow()).contains("sheltering"), "{:?}", lines.borrow());
+}
+
+#[test]
+fn a_real_sealed_pit_is_not_given_a_new_shelter() {
+    // walls on all four sides at feet and head height and a roof: the bot is already sealed in
+    let mut r = run(sealed_pit, 13_000, 12);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(!format!("{:?}", lines.borrow()).contains("sheltering"), "{:?}", lines.borrow());
+    assert_eq!(r.body.count("cobblestone"), 12, "no block placed for a new shelter");
+}

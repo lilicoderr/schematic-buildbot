@@ -23,6 +23,8 @@ const MAX_TURNS: u32 = 4000;
 const HUT_BLOCKS: u32 = 10;
 /// A hut of two cells: 6 sides at two heights, three on top, and the door.
 const WIDE_HUT_BLOCKS: u32 = 15;
+/// Overhead reach of the night's pocket check (the same reach as the torch check's `underground`).
+const SKY: i32 = 10;
 
 /// A made shelter: the cells of its door and the way the ground rises (where a tunnel may go on).
 pub(super) struct Shelter {
@@ -57,6 +59,15 @@ impl<B: Body> Run<B> {
 
     fn solid_cell(&self, c: Cell) -> bool {
         self.body.block(BlockPos::new(c.0, c.1, c.2)).is_some_and(|n| !passable(n) && !liquid(n) && !falls(n))
+    }
+
+    /// A real pocket for the night policy: solid on all four sides at feet and head height and
+    /// solid cover overhead. One block overhead on open ground is not one (the bot still needs its
+    /// shelter); `underground()` is only the torch check and is not used here.
+    pub(super) fn enclosed(&self) -> bool {
+        let f = self.body.feet();
+        let sides = SIDES.iter().all(|&(dx, dz)| (0..2).all(|dy| self.solid_cell((f.0 + dx, f.1 + dy, f.2 + dz))));
+        sides && (2..=SKY).any(|d| self.solid_cell((f.0, f.1 + d, f.2)))
     }
 
     /// A side where the ground rises: `depth` cells to dig (two high), solid roof, end and sides
@@ -490,8 +501,8 @@ impl<B: Body> Run<B> {
             }
             return Ok(());
         }
-        if self.underground() {
-            self.note_night_skip("underground: solid cover within reach", Some(time));
+        if self.enclosed() {
+            self.note_night_skip("enclosed: solid walls and cover within reach", Some(time));
             return Ok(());
         }
         let night = time.div_euclid(24000);
