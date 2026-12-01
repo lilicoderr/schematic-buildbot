@@ -127,6 +127,8 @@ struct Fake {
     hp: i32,
     picked: bool,
     ticks: u32,
+    /// The bot cannot get out of the boat (sneaking does not dismount it).
+    stuck: bool,
 }
 
 impl Fake {
@@ -140,6 +142,7 @@ impl Fake {
             hp: 0,
             picked: false,
             ticks: 0,
+            stuck: false,
         }
     }
 }
@@ -199,7 +202,7 @@ impl Wire for Fake {
         self.mounted
     }
     fn sneak(&mut self, on: bool) -> io::Result<()> {
-        if on {
+        if on && !self.stuck {
             self.mounted = false;
             self.feet = Vec3::new(self.feet.x, 64.0, 30.5);
         }
@@ -231,4 +234,14 @@ fn no_water_means_no_launch() {
     let mut w = Fake::new(100.5);
     let e = sail(&mut w, 0.5, 133.5).unwrap_err();
     assert!(e.to_string().contains("no water"));
+}
+
+#[test]
+fn a_bot_still_seated_after_the_row_keeps_its_boat() {
+    let mut w = Fake::new(-0.5);
+    w.stuck = true;
+    let e = sail(&mut w, 0.5, 33.5).unwrap_err();
+    assert!(e.to_string().contains("could not get out"), "{e}");
+    assert!(!w.picked, "take_back ran while the bot was still in the boat");
+    assert!(w.boat.is_some(), "the boat was broken while the bot sat in it");
 }

@@ -201,6 +201,31 @@ impl NetherBody for Hands {
         near.iter().filter_map(|e| self.drops.items.get(e).map(|d| d.pos)).collect()
     }
 
+    fn cross_gap(&mut self, goal: Cell) -> Result<bool> {
+        let here = Hands::cell(self);
+        let Some(route) = wet_line(&*self, here, goal) else { return Ok(false) };
+        // dry stretches on foot, each wet pair by swimming (the far shore ends the route)
+        let mut from = 0;
+        for i in 0..route.len() - 1 {
+            if !(wet_cell(&*self, route[i]) || wet_cell(&*self, route[i + 1])) {
+                continue;
+            }
+            if from < i {
+                self.client.walk_cells(&route[from..=i])?;
+            }
+            self.client.swim_to(cell_feet(route[i + 1]))?;
+            self.apply();
+            self.alive()?;
+            from = i + 1;
+        }
+        if from < route.len() - 1 {
+            self.client.walk_cells(&route[from..])?;
+        }
+        self.apply();
+        self.alive()?;
+        Ok(Hands::cell(self) != here)
+    }
+
     fn row_over(&mut self, goal: Cell) -> Result<bool> {
         let here = Hands::cell(self);
         // no boat at night (mobs on the shore and the water), none for water a bridge could do
@@ -212,13 +237,11 @@ impl NetherBody for Hands {
         if !near_water {
             return Ok(false);
         }
-        match Hands::row_across(self, goal.0, goal.2) {
-            Ok(()) => {}
-            // no boat to be had (planks, a table): the journey reports its dead end as before
-            Err(e) if ["no planks", "no crafting table"].iter().any(|w| e.to_string().contains(w)) => return Ok(false),
-            Err(e) => return Err(e),
+        if Hands::row_across(self, goal.0, goal.2).is_err() {
+            return boat_failed(self.alive(), Hands::cell(self) != here);
         }
-        // the trip ends on the shore; a head still under water is brought up first (never more than 40 blocks)
+        // the trip ends on the shore; a head still under water is brought up first (never more than 40
+        // blocks). If it stays under, the legs replan from here: `moved` is true, so travel goes on.
         let at = Hands::cell(self);
         if self.block_name(BlockPos::new(at.0, at.1 + 1, at.2)) == Some("water") {
             Hands::come_up(self)?;
@@ -227,8 +250,18 @@ impl NetherBody for Hands {
     }
 }
 
-/// Boats row over water at least this wide; narrower water is walked round or bridged.
-pub const ROW_WIDTH: u32 = 30;
+/// The widest water (in blocks) that [`wet_line`] swims across; the boat takes everything wider.
+pub const SWIM_WIDTH: u32 = 16;
+
+/// Boats row over water at least this wide; narrower water is swum (see [`SWIM_WIDTH`]).
+pub const ROW_WIDTH: u32 = SWIM_WIDTH + 1;
+
+/// What a failed boat trip means for the journey. A dead or disconnected bot is an error; any
+/// other failure (no planks, no water to launch from, knocked out of the boat) leaves the dead
+/// end to be reported as before. `moved`: the bot may have got part way, so the legs go on.
+fn boat_failed(alive: Result<()>, moved: bool) -> Result<bool> {
+    alive.map(|()| moved)
+}
 
 /// Water on the straight line from `here` toward `goal`, counted up to the first dry cell past
 /// it (`None` where the line runs into blocks not loaded yet). Looks 256 blocks along at most.
@@ -255,4 +288,115 @@ pub fn lake_ahead(v: &dyn View, here: Cell, goal: Cell) -> Option<u32> {
         }
     }
     Some(wet)
+}
+
+fn wet_cell(v: &dyn View, c: Cell) -> bool {
+    v.block(BlockPos::new(c.0, c.1, c.2)) == Some("water")
+}
+
+/// A walk straight toward `goal` through water: one feet cell per block along the longer axis,
+/// the floor followed up or down by a step. Ends on the first dry cell past the water. `None`
+/// when the line has no water, no dry ground past it, or more than [`SWIM_WIDTH`] water blocks.
+pub fn wet_line(v: &dyn View, here: Cell, goal: Cell) -> Option<Vec<Cell>> {
+    let (dx, dz) = (f64::from(goal.0 - here.0), f64::from(goal.2 - here.2));
+    let n = dx.abs().max(dz.abs());
+    if n < 1.0 {
+        return None;
+    }
+    let stand = |(x, y, z): Cell| {
+        let at = |yy: i32| v.block(BlockPos::new(x, yy, z));
+        let passable = |n: Option<&str>| n.is_some_and(crate::survival::act::terrain::is_passable);
+        let solid = |n: Option<&str>| n.is_some_and(|n| n != "water" && n != "lava" && !crate::survival::act::terrain::is_passable(n));
+        let head_open = |n: Option<&str>| n == Some("water") || passable(n);
+        match at(y) {
+            Some("water") => head_open(at(y + 1)) && (at(y - 1) == Some("water") || solid(at(y - 1))),
+            feet => passable(feet) && head_open(at(y + 1)) && solid(at(y - 1)),
+        }
+    };
+    let mut route = vec![here];
+    let mut wet = 0;
+    for k in 1..=(n.min(48.0) as i32) {
+        let (x, z) = (here.0 + (dx * f64::from(k) / n).round() as i32, here.2 + (dz * f64::from(k) / n).round() as i32);
+        let y0 = route.last()?.1;
+        let c = [0, 1, -1, 2, -2].iter().map(|d| (x, y0 + d, z)).find(|&c| stand(c))?;
+        if c == *route.last()? {
+            continue;
+        }
+        if wet_cell(v, c) {
+            wet += 1;
+            if wet > SWIM_WIDTH as i32 {
+                return None;
+            }
+        } else if wet > 0 {
+            route.push(c);
+            return Some(route);
+        }
+        route.push(c);
+    }
+    None
+}
+
+#[cfg(test)]
+mod wet_tests {
+    use super::*;
+
+    /// Stone below everything; sand at y 63 except water on x 3..=7 (a 5-wide gap); air above.
+    struct Beach;
+
+    impl View for Beach {
+        fn block(&self, p: BlockPos) -> Option<&'static str> {
+            Some(match (p.y, p.x) {
+                (y, _) if y <= 62 => "stone",
+                (63, 3..=7) => "water",
+                (63, _) => "sand",
+                _ => "air",
+            })
+        }
+
+        fn fluid_level(&self, _: BlockPos) -> Option<u8> {
+            None
+        }
+    }
+
+    #[test]
+    fn wet_line_swims_the_five_block_gap_to_the_far_shore() {
+        let route = wet_line(&Beach, (0, 64, 0), (20, 64, 0)).expect("a way across the water");
+        assert!(route.iter().any(|c| c.1 == 63 && (3..=7).contains(&c.0)), "{route:?}");
+        assert_eq!(route.last().copied(), Some((8, 64, 0)), "{route:?}");
+    }
+
+    /// Stone below, sand at y 63 with `.0` water blocks from x 3 on, air above.
+    struct Strip(i32);
+
+    impl View for Strip {
+        fn block(&self, p: BlockPos) -> Option<&'static str> {
+            Some(match (p.y, p.x) {
+                (y, _) if y <= 62 => "stone",
+                (63, x) if (3..3 + self.0).contains(&x) => "water",
+                (63, _) => "sand",
+                _ => "air",
+            })
+        }
+
+        fn fluid_level(&self, _: BlockPos) -> Option<u8> {
+            None
+        }
+    }
+
+    #[test]
+    fn every_water_width_is_swum_or_rowed_and_never_both() {
+        for width in 1..=40 {
+            let view = Strip(width);
+            let swim = wet_line(&view, (0, 64, 0), (60, 64, 0)).is_some();
+            let row = lake_ahead(&view, (0, 64, 0), (60, 64, 0)).is_some_and(|w| w >= ROW_WIDTH);
+            assert!(swim != row, "width {width}: swim {swim}, row {row}");
+        }
+    }
+
+    #[test]
+    fn a_failed_boat_trip_is_a_dead_end_unless_the_bot_is_gone() {
+        assert!(matches!(boat_failed(Ok(()), false), Ok(false)));
+        assert!(matches!(boat_failed(Ok(()), true), Ok(true)));
+        assert!(boat_failed(fail::<()>("disconnected: kicked"), false).is_err());
+    }
 }

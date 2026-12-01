@@ -24,6 +24,10 @@ pub trait Wire {
     fn sneak(&mut self, on: bool) -> io::Result<()>;
     /// Walk to the boat item on the ground and pick it up.
     fn pick_up(&mut self) -> io::Result<()>;
+    /// Err once the bot is dead or disconnected: then the boat is left where it is.
+    fn alive(&self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 fn trouble<T>(why: &str) -> io::Result<T> {
@@ -151,15 +155,26 @@ fn take_back(w: &mut dyn Wire) -> io::Result<()> {
     w.pick_up()
 }
 
-/// The whole trip; the bot ends ashore with the boat back in its bag, or with a reason.
+/// Get in and row toward (tx, tz). Returns where the boat is left.
+fn trip(w: &mut dyn Wire, at: Vec3, tx: f64, tz: f64) -> io::Result<Vec3> {
+    board(w)?;
+    row(w, at, tx, tz)
+}
+
+/// The whole trip; the bot ends ashore with the boat back in its bag, or with a reason. Once the
+/// boat is on the water it is taken back whatever the row did, unless the bot is dead or gone.
 pub fn sail(w: &mut dyn Wire, tx: f64, tz: f64) -> io::Result<Vec3> {
     let (_, at) = place(w, (tx, tz))?;
-    board(w)?;
-    let rowed = row(w, at, tx, tz);
+    let rowed = trip(w, at, tx, tz);
+    let out = if w.mounted() { get_out(w) } else { Ok(()) };
+    w.alive()?;
     if w.mounted() {
-        get_out(w)?;
+        // still seated (could not get out): breaking the boat now would break the bot's own seat
+        return out.and(rowed);
     }
+    let back = take_back(w);
     let left = rowed?;
-    take_back(w)?;
+    out?;
+    back?;
     Ok(left)
 }
