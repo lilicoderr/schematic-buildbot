@@ -2,6 +2,7 @@
 //! it must carry before going underground, and when it eats or runs instead. Pure; thresholds
 //! are starting values to tune in soaks.
 
+use super::junk::RAW;
 use crate::survival::plan::Inventory;
 use std::collections::BTreeMap;
 
@@ -45,6 +46,17 @@ pub fn points(item: &str) -> u32 {
 /// All hunger points carried.
 pub fn food_units(inv: &Inventory) -> u32 {
     inv.items.iter().map(|(n, c)| points(n) * c).sum()
+}
+
+/// Hunger points carried in food that is ready to eat: raw meat (counted as cooked by
+/// [`points`]) is left out. The Nether gate counts this, after the raw meat is cooked.
+pub fn cooked_units(inv: &Inventory) -> u32 {
+    inv.items.iter().filter(|(n, _)| !RAW.contains(&n.as_str())).map(|(n, c)| points(n) * c).sum()
+}
+
+/// The raw meat carried, as the cooked item each becomes, with the count held (to cook first).
+pub fn raw_meat_held(inv: &Inventory) -> Vec<(String, u32)> {
+    RAW.iter().filter_map(|raw| inv.items.get(*raw).filter(|c| **c > 0).map(|c| (format!("cooked_{raw}"), *c))).collect()
 }
 
 /// `(min, want)` hunger points for a stage.
@@ -121,6 +133,13 @@ mod tests {
     fn units_count_raw_as_cooked_and_ignore_the_rest() {
         assert_eq!(food_units(&inv(&[("cooked_beef", 3), ("beef", 1), ("bread", 2), ("cobblestone", 64), ("rotten_flesh", 4)])), 24 + 8 + 10);
         assert_eq!(food_units(&inv(&[])), 0);
+    }
+
+    #[test]
+    fn cooked_units_leave_the_raw_meat_out() {
+        assert_eq!(cooked_units(&inv(&[("beef", 4), ("porkchop", 2), ("chicken", 3)])), 0);
+        assert_eq!(cooked_units(&inv(&[("cooked_beef", 2), ("beef", 4), ("bread", 1)])), 16 + 5);
+        assert_eq!(food_units(&inv(&[("beef", 4)])), 32, "the other counts keep raw meat at cooked values");
     }
 
     #[test]
