@@ -2,8 +2,9 @@
 
 use super::body::{soft, Body, Fail, Res};
 use super::ctx::Run;
-use super::find::{targets_with, work_cells};
+use super::find::{targets_with, work_cells, XRAY_FAKE_LIMIT};
 use super::gather::{Quarry, DROPS};
+use super::ground::is_ore;
 use super::path::Limits;
 
 /// A search for the way to one block is short: the targets are the nearest ones.
@@ -19,14 +20,21 @@ impl<B: Body> Run<B> {
         gear.beds = quarry.blocks.iter().any(|b| b.ends_with("_bed"));
         gear.checked.replace(std::mem::take(&mut self.dig_ok));
         gear.signs.replace(std::mem::take(&mut self.sign_ok));
+        let xray = self.xray;
         let found = {
             let body = &self.body;
             let view = |p| body.block(p);
-            targets_with(&view, &|p| gear.diggable(&view, p), body.feet(), &blocks, banned)
+            targets_with(&view, &|p| gear.diggable(&view, p), body.feet(), &blocks, banned, xray)
         };
         #[cfg(test)]
         self.say(format!("LOOK targets done {}", super::mock::LOOKS.with(std::cell::Cell::get)));
         let found = self.prefer_vein(found);
+        // with x-ray, the ores picked now are checked again when the bot gets to them
+        let ore_picks: HashSet<crate::world::BlockPos> = if xray {
+            found.iter().copied().filter(|t| self.body.block(*t).is_some_and(is_ore)).collect()
+        } else {
+            HashSet::new()
+        };
         if found.is_empty() {
             self.dig_ok = gear.checked.take();
             self.sign_ok = gear.signs.take();
@@ -87,7 +95,18 @@ impl<B: Body> Run<B> {
             target
         };
         // the way itself may have taken the target
-        if !self.body.block(target).is_some_and(|n| quarry.blocks.contains(&n)) {
+        let now = self.body.block(target);
+        if !now.is_some_and(|n| quarry.blocks.contains(&n)) {
+            if ore_picks.contains(&target) {
+                // an ore in sight that is not one now: an anti-xray fake
+                self.fake_ores += 1;
+                banned.insert(target);
+                self.say(format!("xray: {target:?} was no ore ({now:?}): fake {} of {XRAY_FAKE_LIMIT}", self.fake_ores));
+                if self.fake_ores >= XRAY_FAKE_LIMIT {
+                    self.xray = false;
+                    self.say("xray: off for this run after fake ores");
+                }
+            }
             return Ok(true);
         }
         self.follow_vein(target);

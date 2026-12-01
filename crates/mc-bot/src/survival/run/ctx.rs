@@ -41,6 +41,12 @@ pub struct Run<B: Body> {
     pub strongholds: Vec<(i32, i32)>,
     /// The bed strike on the perched dragon: `None` is the default (on for a speedrun with 5 beds).
     pub bed_strike: Option<bool>,
+    /// `--xray` (default off): ores may be targets without an open face, still reached only by
+    /// safe digging. Switched off for the run after [`super::find::XRAY_FAKE_LIMIT`] ores that were
+    /// not there.
+    pub xray: bool,
+    /// Ore targets that turned out not to be ore when the bot got to them (fake ores).
+    pub fake_ores: u32,
     /// Where the portal stands in each dimension the bot has used one in (the way back).
     pub portal_in: std::collections::HashMap<crate::survival::nether::dimension::Dim, crate::nav::Cell>,
     /// The stronghold's End portal block the bot entered through (to come back after a death).
@@ -123,6 +129,8 @@ impl<B: Body> Run<B> {
             fortresses: Vec::new(),
             strongholds: Vec::new(),
             bed_strike: None,
+            xray: false,
+            fake_ores: 0,
             portal_in,
             end_portal,
             stronghold_dive: None,

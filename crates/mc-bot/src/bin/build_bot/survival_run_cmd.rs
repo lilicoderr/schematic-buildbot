@@ -31,6 +31,8 @@ struct Args {
     protected: Vec<Area>,
     gather_areas: Vec<Area>,
     anywhere: bool,
+    /// `--xray`: ores count as targets without an open face (default off; see `Run::xray`).
+    xray: bool,
     bed_strike: Option<bool>,
     /// What the state file is tied to.
     identity: String,
@@ -51,7 +53,7 @@ fn parse(args: &[String]) -> Args {
     let mut out = Args {
         source: None, server: String::new(), name: "SurvivalBot".into(),
         wanted: BTreeMap::new(), goal: None, state: None, minutes: None, seed: None, protected: Vec::new(),
-        gather_areas: Vec::new(), anywhere: false, bed_strike: None, identity: String::new(),
+        gather_areas: Vec::new(), anywhere: false, xray: false, bed_strike: None, identity: String::new(),
         then_build: false, build: Options { site: None, scaffold: None, build_state: None },
     };
     let mut positional = Vec::new();
@@ -70,6 +72,7 @@ fn parse(args: &[String]) -> Args {
             "--protect" => out.protected.push(area(&value()).unwrap_or_else(|| fail(usage()))),
             "--gather-area" => out.gather_areas.push(area(&value()).unwrap_or_else(|| fail(usage()))),
             "--allow-gather-anywhere" => out.anywhere = true,
+            "--xray" => out.xray = true,
             "--bed-strike" => out.bed_strike = Some(true),
             "--no-bed-strike" => out.bed_strike = Some(false),
             "--lang" => drop(value()),
@@ -151,6 +154,7 @@ fn connect(a: &mut Args, state_file: &str, within: Option<Vec<Area>>) -> Run<Fig
     run.wood_hint = a.seed.and_then(forest_hint);
     run.fortresses = a.seed.map(|s| mc_bot::survival::nether::fortress::from_seed("1.21.1", s, (0, 0), 4000, 6)).unwrap_or_default().into_iter().map(|t| (t.x, t.z)).collect();
     run.bed_strike = a.bed_strike;
+    run.xray = a.xray;
     run.strongholds = a.seed.map(stronghold_positions).unwrap_or_default();
     let started = Instant::now();
     run.log = Box::new(move |line| {

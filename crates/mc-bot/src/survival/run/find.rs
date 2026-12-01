@@ -25,18 +25,24 @@ fn exposed(view: &View, p: BlockPos) -> bool {
     SIDES.iter().any(|&s| view(p.offset(s)).is_some_and(passable))
 }
 
+/// Ores the bot has walked to that were not there (anti-xray fakes): after this many the run
+/// stops looking through walls (`--xray` is switched off for the run).
+pub const XRAY_FAKE_LIMIT: u32 = 3;
+
 /// Minable blocks of `names` around `from`: the nearest ones overall and the nearest open ones;
-/// `safe` is the dig rules, as a question that may be cached.
+/// `safe` is the dig rules, as a question that may be cached. With `xray` ores count without an
+/// open face too (they are still reached only through `safe` digging).
 pub fn targets_with(
     view: &View,
     safe: &dyn Fn(BlockPos) -> bool,
     from: Cell,
     names: &[&str],
     banned: &HashSet<BlockPos>,
+    xray: bool,
 ) -> Vec<BlockPos> {
     let mut out = Vec::new();
     for ring in RINGS {
-        out = scan(view, safe, from, names, banned, ring);
+        out = scan(view, safe, from, names, banned, ring, xray);
         if out.len() >= ENOUGH {
             break;
         }
@@ -44,7 +50,7 @@ pub fn targets_with(
     out
 }
 
-fn scan(view: &View, safe: &dyn Fn(BlockPos) -> bool, from: Cell, names: &[&str], banned: &HashSet<BlockPos>, radius: i32) -> Vec<BlockPos> {
+fn scan(view: &View, safe: &dyn Fn(BlockPos) -> bool, from: Cell, names: &[&str], banned: &HashSet<BlockPos>, radius: i32, xray: bool) -> Vec<BlockPos> {
     let mut found: Vec<(i32, bool, BlockPos)> = Vec::new();
     for x in from.0 - radius..=from.0 + radius {
         for z in from.2 - radius..=from.2 + radius {
@@ -52,7 +58,7 @@ fn scan(view: &View, safe: &dyn Fn(BlockPos) -> bool, from: Cell, names: &[&str]
                 let p = BlockPos::new(x, y, z);
                 let Some(n) = view(p).filter(|n| names.contains(n)) else { continue };
                 let open = exposed(view, p);
-                if banned.contains(&p) || (is_ore(n) && !open) {
+                if banned.contains(&p) || (is_ore(n) && !open && !xray) {
                     continue;
                 }
                 let d = (x - from.0).abs() + (z - from.2).abs() + 2 * (y - from.1).abs();
@@ -129,7 +135,7 @@ mod tests {
             looks.set(looks.get() + 1);
             flat(p)
         };
-        let found = targets_with(&view, &|_| true, (0, 64, 0), &["stone"], &HashSet::new());
+        let found = targets_with(&view, &|_| true, (0, 64, 0), &["stone"], &HashSet::new(), false);
         assert!(!found.is_empty());
         // the whole radius is 81 x 81 x 33 = 216k cells; the near ring is 21 x 21 x 33 = 14.5k (plus 6 lookups per stone for the open check)
         assert!(looks.get() < 80_000, "{} looks", looks.get());
@@ -144,8 +150,19 @@ mod tests {
             }
             flat(p)
         };
-        let found = targets_with(&world, &|_| true, (0, 64, 0), &["stone"], &HashSet::new());
+        let found = targets_with(&world, &|_| true, (0, 64, 0), &["stone"], &HashSet::new(), false);
         assert!(!found.is_empty());
         assert!(found.iter().all(|p| p.y >= 64), "{found:?}");
+    }
+
+    #[test]
+    fn a_buried_ore_is_a_target_only_with_xray() {
+        // iron ore two blocks down inside the stone, no face open to it
+        let ore = BlockPos::new(2, 60, 2);
+        let world = |p: BlockPos| if p == ore { Some("iron_ore") } else { flat(p) };
+        let off = targets_with(&world, &|_| true, (0, 64, 0), &["iron_ore"], &HashSet::new(), false);
+        assert!(!off.contains(&ore), "no x-ray: a buried ore is not a target");
+        let on = targets_with(&world, &|_| true, (0, 64, 0), &["iron_ore"], &HashSet::new(), true);
+        assert!(on.contains(&ore), "x-ray: the buried ore is a target: {on:?}");
     }
 }
