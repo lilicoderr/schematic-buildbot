@@ -48,6 +48,10 @@ pub const PLAYER: i32 = 128;
 /// Entity: flags byte; bit 0 = on fire.
 pub const DATA_FLAGS: u8 = 0;
 pub const FLAG_ON_FIRE: u8 = 0x01;
+/// Entity: air supply in ticks (VarInt; 300 is full, it falls while the head is under water).
+/// Entity.DATA_AIR_SUPPLY_ID is the second field Entity defines (1.21.1 server bytecode: static init
+/// order ap = 0 shared flags, aP = 1 air supply, with the Integer serializer).
+pub const DATA_AIR_SUPPLY: u8 = 1;
 /// ItemEntity / thrown item stack.
 pub const DATA_ITEM: u8 = 8;
 /// LivingEntity: hand states (bit 0 = using item, e.g. a drawn bow).

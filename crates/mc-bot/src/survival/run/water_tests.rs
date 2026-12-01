@@ -1,7 +1,7 @@
 //! Crossing water in the synthetic world: lakes, an ocean, a pond, and breath.
 
 use super::mock::Mock;
-use super::water::{choose, why_stuck, Crossing, Water};
+use super::water::{choose, why_stuck, Crossing, Water, MAX_SWIM};
 use super::{Run, State};
 use crate::world::BlockPos;
 use std::cell::RefCell;
@@ -73,7 +73,15 @@ fn a_wide_ocean_is_bridged_with_plenty_of_blocks() {
 
 #[test]
 fn a_wide_ocean_is_rowed_when_there_is_wood() {
-    let (r, out, log) = go_to(ocean, |m| m.inv.add("oak_planks", 5, None), 200);
+    // planks make the boat on a crafting table carried in the bag
+    let (r, out, log) = go_to(
+        ocean,
+        |m| {
+            m.inv.add("oak_planks", 5, None);
+            m.inv.add("crafting_table", 1, None);
+        },
+        200,
+    );
     assert_eq!(r.body.rowed, 1, "{log:?} {out:?}");
     assert_eq!(r.body.drowned, 0);
     assert!(r.body.feet.0 > 100, "{:?}", r.body.feet);
@@ -89,19 +97,35 @@ fn a_small_pond_is_walked_around() {
 
 #[test]
 fn the_choice_follows_the_time_estimate() {
-    let w = |width, around, blocks, planks| Water {
+    let w = |width, around, blocks, boat| Water {
         width,
         around,
         direct: width + 6,
         blocks,
-        planks,
+        boat,
     };
-    assert_eq!(choose(&w(3, Some(10), 0, 0)), Crossing::Around);
-    assert_eq!(choose(&w(30, None, 0, 0)), Crossing::Swim);
-    assert_eq!(choose(&w(200, None, 300, 0)), Crossing::Bridge);
-    assert_eq!(choose(&w(200, None, 300, 5)), Crossing::Boat);
+    assert_eq!(choose(&w(3, Some(10), 0, false)), Crossing::Around);
+    assert_eq!(choose(&w(30, None, 0, false)), Crossing::Swim);
+    assert_eq!(choose(&w(200, None, 300, false)), Crossing::Bridge);
+    assert_eq!(choose(&w(200, None, 300, true)), Crossing::Boat);
     // a detour of more than twice the distance is no detour
-    assert_eq!(choose(&w(20, Some(80), 0, 0)), Crossing::Swim);
+    assert_eq!(choose(&w(20, Some(80), 0, false)), Crossing::Swim);
+}
+
+#[test]
+fn water_wider_than_a_short_swim_is_not_swum_while_a_boat_or_a_way_round_exists() {
+    let w = |width, around, boat| Water {
+        width,
+        around,
+        direct: width + 6,
+        blocks: 0,
+        boat,
+    };
+    assert_eq!(choose(&w(46, None, true)), Crossing::Boat);
+    assert_eq!(choose(&w(46, Some(200), false)), Crossing::Around);
+    // nothing else at all: the swim is taken
+    assert_eq!(choose(&w(46, None, false)), Crossing::Swim);
+    assert_eq!(choose(&w(MAX_SWIM, None, false)), Crossing::Swim);
 }
 
 #[test]
@@ -150,4 +174,46 @@ fn the_words_tell_water_from_unloaded_ground() {
         why_stuck(&|_| Some("stone"), (0, 63, 0), 40, 0),
         "no safe way found"
     );
+}
+
+/// Land for x <= 0 and x >= 61; a 60 wide pool between (water y 52..=62), no way round.
+fn pool(p: BlockPos) -> &'static str {
+    let wet = (1..=60).contains(&p.x);
+    match p.y {
+        63.. => "air",
+        52..=62 if wet => "water",
+        _ => "stone",
+    }
+}
+
+#[test]
+fn a_sixty_wide_pool_is_rowed_from_the_bank_not_swum() {
+    // ten blocks back from the water: the boat is launched from the bank, not from where it stands
+    let mut mock = Mock::new(pool);
+    mock.feet = (-10, 63, 0);
+    mock.inv.add("oak_planks", 5, None);
+    mock.inv.add("crafting_table", 1, None);
+    let lines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let mut r = Run::new(mock, State::default());
+    let sink = lines.clone();
+    r.log = Box::new(move |l| sink.borrow_mut().push(l.to_string()));
+    let out = r.travel_to(70, 0, 1);
+    let log = lines.borrow().clone();
+    assert_eq!(out.map_err(|e| e.to_string()), Ok(()), "{log:?}");
+    assert_eq!(r.body.rowed, 1, "{log:?}");
+    assert_eq!(r.body.drowned, 0, "{log:?}");
+    assert!(r.body.feet.0 >= 69, "{:?}", r.body.feet);
+}
+
+#[test]
+fn a_bot_already_in_the_water_is_not_frozen_by_the_crossing_choice() {
+    let mut mock = Mock::new(pool);
+    mock.feet = (30, 61, 0);
+    mock.inv.add("oak_planks", 5, None);
+    mock.inv.add("crafting_table", 1, None);
+    let mut r = Run::new(mock, State::default());
+    let out = r.travel_to(70, 0, 1);
+    assert_eq!(out.map_err(|e| e.to_string()), Ok(()));
+    assert!(r.body.feet.0 >= 69, "{:?}", r.body.feet);
+    assert_eq!(r.body.rowed, 0, "a swimmer does not stop to launch a boat");
 }

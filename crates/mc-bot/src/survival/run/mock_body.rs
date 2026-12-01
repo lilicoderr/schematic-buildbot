@@ -53,6 +53,10 @@ impl Body for Mock {
         Some(self.air)
     }
     fn boat_across(&mut self, x: i32, z: i32) -> Res<Cell> {
+        // as the live launch: water must be in reach of the standing cell
+        if !super::water_run::can_launch(&*self, self.feet) {
+            return soft("no water within reach to launch from");
+        }
         let planks = self
             .inv
             .items
@@ -62,14 +66,22 @@ impl Body for Mock {
         let Some(planks) = planks else {
             return soft("no planks for a boat");
         };
+        // the boat floats on the surface: the water is one block below the feet on the bank
         let (fx, fy, fz) = self.feet;
+        let level = fy - 1;
         let n = (x - fx).abs().max((z - fz).abs()).max(1);
+        // the boat is put on the first water within reach (2 blocks), then rows on through water
         let mut last = self.feet;
+        let mut afloat = false;
         for k in 1..=n {
-            let c = (fx + (x - fx) * k / n, fy, fz + (z - fz) * k / n);
+            let c = (fx + (x - fx) * k / n, level, fz + (z - fz) * k / n);
             if self.get(at(c)) != "water" {
-                break;
+                if afloat || k > 2 {
+                    break;
+                }
+                continue;
             }
+            afloat = true;
             last = c;
         }
         if last == self.feet {
