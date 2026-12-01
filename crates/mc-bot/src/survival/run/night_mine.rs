@@ -129,6 +129,9 @@ impl<B: Body> Run<B> {
             self.lit_tunnel();
         }
         self.body.step((f.0 + dx, f.1 - 1, f.2 + dz))?;
+        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+            self.say(format!("DIAG tunnel down to {:?} from {:?}", (f.0 + dx, f.1 - 1, f.2 + dz), f));
+        }
         t.trail.push((f.0 + dx, f.1 - 1, f.2 + dz));
         match self.body.collect(&[], 5.0) {
             Ok(()) | Err(Fail::Soft(_)) => Ok(true),

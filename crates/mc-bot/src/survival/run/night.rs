@@ -178,7 +178,15 @@ impl<B: Body> Run<B> {
         }
         // a hut needs its blocks in the bag: a few more soft ones are dug from the ground first
         if self.block_count() < HUT_BLOCKS {
-            let got = self.gather_soft(HUT_BLOCKS)?;
+            let got = match self.gather_soft(HUT_BLOCKS) {
+                Ok(got) => got,
+                Err(e) => {
+                    if std::env::var_os("SURVIVAL_DIAG").is_some() {
+                        self.say(format!("DIAG soft blocks for a hut stopped at {:?}: {e}", self.body.feet()));
+                    }
+                    return Err(e);
+                }
+            };
             self.say(format!("dug {got} soft blocks for a hut"));
         }
         match self.build_hut() {
@@ -558,6 +566,9 @@ impl<B: Body> Run<B> {
                 }
             },
         };
+        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+            self.say(format!("DIAG shelter door {:?} stairs {} dir {:?} at {:?}", shelter.door, shelter.stairs.is_some(), shelter.dir, self.body.feet()));
+        }
         if self.body.count("torch") > 0 {
             if let Ok(p) = self.body.place_nearby("torch") {
                 self.state.placed.insert((p.x, p.y, p.z));
@@ -583,6 +594,9 @@ impl<B: Body> Run<B> {
             }
             self.body.rest(2000)?;
             rests += 1;
+        }
+        if std::env::var_os("SURVIVAL_DIAG").is_some() {
+            self.say(format!("DIAG night loop over: rests {rests} turns {turns} time {:?} at {:?}", self.body.day_time(), self.body.feet()));
         }
         // a staircase's door is opened before the climb (the way up goes through it)
         let stairs = shelter.stairs.is_some();
