@@ -223,6 +223,8 @@ fn run_stages<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) 
     // with the early order only the wooden tools come before the bed step; stone tools follow it
     let first = if early { crate::survival::plan::early::wooden_stages(&have) } else { crate::survival::plan::early::early_stages(&have) };
     let up_front = if early { Vec::new() } else { goal.stages_with(&have, reserve, portal_lit) };
+    // set when the iron gate dropped the food top-up from the stages (see the early order)
+    let mut gated = false;
     run.prepare = early;
     if early {
         // twenty logs first, before any tool is crafted (fewer when no more trees are reachable)
@@ -259,7 +261,13 @@ fn run_stages<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) 
                 other => return other,
             }
         }
-        goal.stages_with(&run.body.carried(), reserve, portal_lit)
+        // the iron gate: once the meat phase is over, the food top-up does not block the stages
+        let gate = crate::survival::run::early_order::iron_gate_reserve(reserve, &run.body.carried(), run.body.food());
+        gated = gate != reserve;
+        if gated {
+            run.say("iron gate: the meat top-up waits until after the iron stage");
+        }
+        goal.stages_with(&run.body.carried(), gate, portal_lit)
     } else {
         up_front
     };
@@ -268,6 +276,12 @@ fn run_stages<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) 
         match run.run(&stage) {
             Outcome::Done => {}
             other => return other,
+        }
+    }
+    if gated {
+        let stack = crate::survival::run::early_order::COOKED_MEAT_STACK;
+        if let Err(stop) = crate::survival::run::early_order::top_up_after_iron(run, stack) {
+            return stop;
         }
     }
     Outcome::Done

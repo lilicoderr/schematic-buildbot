@@ -15,6 +15,7 @@ use super::gather::Quarry;
 use super::{Outcome, Run};
 use crate::survival::goal::Goal;
 use crate::survival::nether::dimension::Dim;
+use crate::survival::plan::reserve::Reserve;
 use crate::survival::plan::Inventory;
 use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
@@ -34,6 +35,19 @@ pub const STEP_LIMIT: Duration = Duration::from_secs(900);
 pub const MEAT_PHASE: Duration = Duration::from_secs(600);
 /// One try at the first cooked piece (per kind of meat in turn).
 pub const FIRST_TRY: Duration = Duration::from_secs(120);
+/// Food (of 20) at which hunger counts as safe for the iron stage without a cooked piece.
+pub const SAFE_FOOD: i32 = 14;
+/// Time the meat top-up may take after the iron stage (opportunistic; the iron rung is already in).
+pub const TOP_UP_LIMIT: Duration = Duration::from_secs(300);
+
+/// The reserve the goal's stages hold once the meat phase is over (the iron gate). While a cooked
+/// piece is carried, or hunger is safe, the reserve's food top-up is dropped from the stages, so
+/// the meat stack cannot block the iron stage; [`top_up_after_iron`] tops it up later. Otherwise
+/// the reserve is kept as it was.
+pub fn iron_gate_reserve(reserve: Option<Reserve>, have: &Inventory, food: i32) -> Option<Reserve> {
+    let open = cooked_total(have) >= 1 || food >= SAFE_FOOD;
+    reserve.map(|r| if open { Reserve { food: 0, ..r } } else { r })
+}
 
 /// Beds (the early bed step and sleeping through the night in one) are OFF: the bot plays on a
 /// multiplayer server, so no bed and no wool hunt for one. The code stays, behind this switch.
@@ -275,6 +289,41 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit:
         }
     }
     // the stack is reached once: remembered, so eating later does not start it again
+    if cooked_total(&run.body.carried()) >= stack {
+        run.state.meat_done = true;
+    }
+    Ok(())
+}
+
+/// The meat top-up after the iron stage: the stack is hunted again, bounded by [`TOP_UP_LIMIT`]. A
+/// stop of the run ends it; a step that is not reachable is logged and the next kind is tried.
+pub fn top_up_after_iron<B: Body>(run: &mut Run<B>, stack: u32) -> Result<(), Outcome> {
+    let steps = meat_steps(&run.body.carried(), stack);
+    if steps.is_empty() || run.state.meat_done {
+        return Ok(());
+    }
+    let phase = Instant::now() + TOP_UP_LIMIT;
+    for (name, wanted) in steps {
+        if Instant::now() >= phase {
+            run.say("meat top-up after iron: time is up, the stack is topped up later");
+            break;
+        }
+        run.say(format!("meat top-up after iron: {name} {wanted:?}"));
+        let outer = run.deadline;
+        run.deadline = Some(outer.map_or(phase, |d| d.min(phase)));
+        let outcome = run.run(&wanted);
+        run.deadline = outer;
+        let outer_passed = outer.is_some_and(|d| Instant::now() >= d);
+        match outcome {
+            Outcome::Done => {}
+            Outcome::Interrupted(why) if Instant::now() >= phase && !outer_passed => {
+                run.say(format!("meat top-up after iron took too long ({why}): stopped here"));
+                break;
+            }
+            Outcome::Interrupted(why) => return Err(Outcome::Interrupted(why)),
+            other => run.say(format!("meat top-up after iron not reachable ({other:?})")),
+        }
+    }
     if cooked_total(&run.body.carried()) >= stack {
         run.state.meat_done = true;
     }

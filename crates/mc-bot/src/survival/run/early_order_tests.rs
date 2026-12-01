@@ -333,3 +333,33 @@ fn a_reached_meat_stack_is_remembered_and_not_farmed_again() {
     assert_eq!(State::parse(&State::default().to_text()).map(|s| s.meat_done), Some(false));
     let _ = Outcome::Done;
 }
+
+#[test]
+fn the_iron_gate_drops_the_meat_top_up_once_a_piece_is_carried_or_hunger_is_safe() {
+    use super::early_order::iron_gate_reserve;
+    use crate::survival::goal::RESERVE;
+    // no cooked piece and hungry: the old reserve (the top-up stays in the stage)
+    let hungry = Inventory::parse("cobblestone 64").unwrap();
+    assert_eq!(iron_gate_reserve(Some(RESERVE), &hungry, 8).map(|r| r.food), Some(12));
+    // one cooked piece carried: the stage asks for no beef
+    let one = Inventory::parse("cooked_mutton 1").unwrap();
+    assert_eq!(iron_gate_reserve(Some(RESERVE), &one, 8).map(|r| r.food), Some(0));
+    // no piece, but hunger is safe: the same
+    assert_eq!(iron_gate_reserve(Some(RESERVE), &hungry, 19).map(|r| r.food), Some(0));
+    // the other reserve parts are kept
+    let gate = iron_gate_reserve(Some(RESERVE), &one, 8).unwrap();
+    assert_eq!((gate.blocks, gate.torches, gate.arrows), (RESERVE.blocks, RESERVE.torches, RESERVE.arrows));
+    assert_eq!(iron_gate_reserve(None, &one, 8), None);
+}
+
+#[test]
+fn the_gated_iron_stage_asks_for_no_beef_and_the_ungated_one_does() {
+    use crate::survival::goal::RESERVE;
+    let have = Inventory::parse("cooked_mutton 1\ncobblestone 64").unwrap();
+    let gate = super::early_order::iron_gate_reserve(Some(RESERVE), &have, 8);
+    let gated = Goal::IronGear.stages_with(&have, gate, false);
+    assert!(!gated[0].contains_key("cooked_beef"), "{:?}", gated[0]);
+    let open = Goal::IronGear.stages_with(&have, Some(RESERVE), false);
+    assert_eq!(open[0].get("cooked_beef"), Some(&11), "{:?}", open[0]);
+    assert!(gated[0].contains_key("iron_pickaxe") && gated[0].contains_key("shield"));
+}
