@@ -1,6 +1,6 @@
 //! Following a way move by move, re-planning when the world disagrees.
 
-use super::arbiter::{drifted, in_zone, keep_away, set_no_detour, AVOID_REPLANS, ZONE_STEP};
+use super::arbiter::{drifted, in_zone, keep_away, set_no_detour, WalkScope, AVOID_REPLANS, ZONE_STEP};
 use super::body::{soft, Body, Fail, Res};
 use super::ctx::Run;
 use super::ground::passable;
@@ -104,6 +104,8 @@ impl<B: Body> Run<B> {
 
     /// Go to a cell satisfying `goal`.
     pub fn go(&mut self, goal: &dyn Fn(&B, Cell) -> bool, estimate: &dyn Fn(Cell) -> u32) -> Res<()> {
+        // keep-away applies while this walk runs; the no-detour flag is cleared on every exit
+        let _walk = WalkScope::begin();
         let mut banned = HashSet::new();
         let mut failures: HashMap<Cell, u32> = HashMap::new();
         let mut last = String::from("no safe way found");

@@ -57,6 +57,14 @@ impl<B: Body> Run<B> {
     /// that is hopeless or too dangerous; the plan is made again from what is carried either way.
     pub fn recover_drops(&mut self) -> Res<()> {
         let Some(at) = self.state.death else { return Ok(()) };
+        // a record without a time is from before the timer: treat it as fresh
+        let age = self.state.death_at.map_or(0, |t| now().saturating_sub(t));
+        // the drops are gone after five minutes: no walk back (through the portal either) for them
+        if age >= DESPAWN_SECS {
+            self.say(format!("the drops at {at:?} have despawned ({age} s old): not going back"));
+            self.forget_death();
+            return Ok(());
+        }
         // the drops lie in the dimension of the death: not in another one (the respawn is in the
         // Overworld), so go back through the portal or let them go and carry on with the re-gear
         if let (Some(died_in), Some(here)) = (self.state.death_dim, self.body.dimension()) {
@@ -70,8 +78,6 @@ impl<B: Body> Run<B> {
                 return Ok(());
             }
         }
-        // a record without a time is from before the timer: treat it as fresh
-        let age = self.state.death_at.map_or(0, |t| now().saturating_sub(t));
         let lost = drops_lost(&|p| self.body.block(p), at);
         let feet = self.body.feet();
         let d = |a: i32, b: i32| f64::from(a - b);
@@ -133,5 +139,34 @@ impl<B: Body> Run<B> {
             self.say("came back from the death place empty-handed");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::survival::run::mock::Mock;
+    use crate::survival::run::{Run, State};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn flat(p: crate::world::BlockPos) -> &'static str {
+        if p.y >= 64 { "air" } else { "stone" }
+    }
+
+    #[test]
+    fn drops_older_than_five_minutes_are_not_walked_back_for_through_the_portal() {
+        let mut mock = Mock::new(flat);
+        mock.dim = Some(Dim::Overworld);
+        let state = State { death: Some((0, 64, 0)), death_dim: Some(Dim::Nether), death_at: Some(now() - 400), ..Default::default() };
+        let mut run = Run::new(mock, state);
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let sink = lines.clone();
+        run.log = Box::new(move |l| sink.borrow_mut().push(l.to_string()));
+        run.recover_drops().unwrap();
+        let lines = lines.borrow();
+        assert!(lines.iter().any(|l| l.contains("despawned")), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains("no way back")), "no portal walk was tried: {lines:?}");
+        assert!(run.state.death.is_none());
     }
 }

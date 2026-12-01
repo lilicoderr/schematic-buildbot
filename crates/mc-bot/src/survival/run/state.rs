@@ -79,7 +79,9 @@ impl State {
         let mut s = State::default();
         for line in lines {
             let w: Vec<&str> = line.split_whitespace().collect();
-            match *w.first()? {
+            // blank lines and keys from a newer version are skipped, not a reason to reject the file
+            let Some(&key) = w.first() else { continue };
+            match key {
                 "world" => s.world = Some(w.get(1)?.to_string()),
                 "elapsed" => s.elapsed = w.get(1)?.parse().ok()?,
                 "home" => s.home = Some(cell(&w[1..])?),
@@ -106,7 +108,7 @@ impl State {
                     });
                     s.chests.push((cell(&w[1..])?, items.collect::<Option<_>>()?));
                 }
-                _ => return None,
+                _ => {}
             }
         }
         Some(s)
@@ -210,5 +212,12 @@ mod tests {
         assert_eq!(s.death_dim, None, "unknown: the death is taken as the body's own dimension");
         assert!(s.portal_in.is_empty() && s.end_portal.is_none());
         assert_eq!(s.stations.get("furnace"), Some(&(3, 64, 3)));
+    }
+
+    #[test]
+    fn unknown_keys_and_blank_lines_are_skipped_not_fatal() {
+        let text = "survival-state 1\nfuture_key 1 2 3\n\nhome 1 64 -2\n";
+        let s = State::parse(text).expect("a newer file still loads");
+        assert_eq!(s.home, Some((1, 64, -2)));
     }
 }

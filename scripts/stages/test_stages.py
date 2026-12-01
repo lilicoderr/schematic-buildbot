@@ -34,6 +34,102 @@ class LogParsing(unittest.TestCase):
         self.assertIsNone(stages.parse_locate("Could not find"))
 
 
+class FakeRcon:
+    """Records commands; replies by substring match."""
+    def __init__(self, replies=None):
+        self.sent, self.replies = [], replies or {}
+
+    def cmd(self, c):
+        self.sent.append(c)
+        return next((v for k, v in self.replies.items() if k in c), "")
+
+
+class DragonCheck(unittest.TestCase):
+    def test_no_dragon_entity_is_not_a_kill(self):
+        r = FakeRcon({"advancement test": "StageBot does not have the advancement [End Kill]",
+                      "entity": "Test failed"})
+        self.assertFalse(stages.check_dragon(r, "StageBot"))
+        self.assertFalse(any("entity" in c for c in r.sent))
+
+    def test_advancement_is_the_kill(self):
+        r = FakeRcon({"advancement test": "StageBot has the advancement [Free the End]"})
+        self.assertTrue(stages.check_dragon(r, "StageBot"))
+        self.assertEqual(r.sent, ["advancement test StageBot minecraft:end/kill_dragon"])
+
+
+class IronLoadout(unittest.TestCase):
+    def setUp(self):
+        self.saved = (stages.GEAR_MODE, stages.ARMOR_WORN)
+
+    def tearDown(self):
+        stages.GEAR_MODE, stages.ARMOR_WORN = self.saved
+
+    def kit(self, mode, worn=True):
+        stages.GEAR_MODE, stages.ARMOR_WORN = mode, worn
+        r = FakeRcon()
+        stages.give_kit(r, "StageBot")
+        return r.sent
+
+    def test_default_is_the_diamond_kit(self):
+        sent = self.kit("diamond")
+        self.assertIn("give StageBot minecraft:diamond_sword 1", sent)
+        self.assertFalse(any("iron_" in c and "replace" in c for c in sent))
+
+    def test_iron_worn(self):
+        sent = self.kit("iron", worn=True)
+        for slot, it in (("head", "iron_helmet"), ("chest", "iron_chestplate"),
+                         ("legs", "iron_leggings"), ("feet", "iron_boots")):
+            self.assertIn(f"item replace entity StageBot armor.{slot} with minecraft:{it}", sent)
+        self.assertIn("item replace entity StageBot weapon.offhand with minecraft:shield", sent)
+        for want in ("give StageBot minecraft:iron_sword 1", "give StageBot minecraft:iron_pickaxe 1",
+                     "give StageBot minecraft:bow 1", "give StageBot minecraft:arrow 64",
+                     "give StageBot minecraft:cooked_beef 64"):
+            self.assertIn(want, sent)
+        self.assertFalse(any("diamond" in c for c in sent))
+        self.assertFalse(any("fire_resistance" in c for c in sent))
+
+    def test_iron_unworn_keeps_armor_in_inventory(self):
+        sent = self.kit("iron", worn=False)
+        self.assertIn("give StageBot minecraft:iron_helmet 1", sent)
+        self.assertFalse(any("armor.head" in c for c in sent))
+        self.assertIn("item replace entity StageBot weapon.offhand with minecraft:shield", sent)
+
+    def test_cli_flags(self):
+        saved = (stages.GEAR_MODE, stages.ARMOR_WORN)
+        try:
+            # port refusal returns before any RCON connection, and still records the parsed loadout
+            self.assertEqual(stages.main(["--stage", "0", "--props", "x", "--port", "25575", "--bot", "b",
+                                          "--gear", "iron", "--unworn"]), 2)
+            self.assertEqual((stages.GEAR_MODE, stages.ARMOR_WORN), ("iron", False))
+        finally:
+            stages.GEAR_MODE, stages.ARMOR_WORN = saved
+
+
+class Lag(unittest.TestCase):
+    LINE = "[12:00:00] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 2534ms or 50 ticks behind"
+
+    def test_counts_and_worst(self):
+        text = self.LINE + "\n[12:00:10] [Server thread/INFO]: ok\n" + self.LINE.replace("2534", "900") + "\n"
+        self.assertEqual(stages.lag_stats(text), {"lag_warnings": 2, "lag_max_ms": 2534})
+        self.assertEqual(stages.lag_stats("nothing here"), {"lag_warnings": 0, "lag_max_ms": 0})
+
+    def test_inconclusive_only_for_failed_runs_over_2000ms(self):
+        self.assertTrue(stages.is_inconclusive(False, 2534))
+        self.assertFalse(stages.is_inconclusive(False, 2000))
+        self.assertFalse(stages.is_inconclusive(False, 1500))
+        self.assertFalse(stages.is_inconclusive(True, 2534))
+
+    def test_log_since_reads_only_new_lines(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t, "server.log")
+            p.write_text("old line\n", encoding="utf-8")
+            off = stages.log_offset(str(p))
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(self.LINE + "\n")
+            self.assertEqual(stages.lag_stats(stages.log_since(str(p), off))["lag_max_ms"], 2534)
+            self.assertEqual(stages.log_since(str(pathlib.Path(t, "missing.log")), 0), "")
+
+
 class PortRefusal(unittest.TestCase):
     def test_refuses(self):
         for a, b in ((25565, 25570), (25570, 25575), (25565, 25575)):

@@ -15,13 +15,24 @@ Without it, only the folder is prepared. (Gamerules/commands used by the harness
 Stages: 0 empty/overworld, 1 gear check, 2 diamond gear+buckets near lava -> lit portal,
 3a fortress via `/locate` -> 7 blaze rods, 3b gold near piglins -> 12 pearls,
 4 portal room with 14 eyes, frames filled -> enter End, 5 End with gear/bow -> dragon dead
-(advancement `end/kill_dragon` or no dragon entity), 6 full run. `--stage all` or a comma list works.
+(advancement `end/kill_dragon` only; a missing dragon entity is not a kill), 6 full run.
+`--stage all` or a comma list works.
+
+Loadout: `--gear diamond` (default, today's kit) or `--gear iron`: iron helmet/chestplate/leggings/boots
+worn in the armor slots (`--worn`, default) or left in the inventory (`--unworn`), shield in the off-hand,
+iron sword and pickaxe, bow, 64 arrows, 64 cooked beef, no fire_resistance. Stage 1 checks `iron_pickaxe`
+in that mode.
 
 Each run: RCON setup (clear, revoke advancements, tp, give, build), then
 `build-bot survival --goal <goal> 127.0.0.1:<port> --name StageBot --minutes N`, with a timeout.
 A run passes only if the bot log reports done, exit code 0, no death line, scoreboard `deaths` = 0
 and the in-world check holds. A stage passes with 3 consecutive passes (`--stop-on-streak` stops early).
 Output: `stage-results/results.json` plus one log per run.
+
+Lag guard: `--server-log path\to\logs\latest.log` counts `Can't keep up` warnings written during each run
+(setup included) and records `lag_warnings` and `lag_max_ms` (the worst `Running N ms`) per run. A run that
+fails with `lag_max_ms` over 2000 is marked `"inconclusive": true` in `results.json` and printed as
+INCONCLUSIVE (server lag). It still counts as a failed run for the streak; re-run it on a quieter machine.
 
 Note: `--goal` is passed as-is; the goal names (`nether-portal`, `blaze-rods`, ...) are placeholders
 until the bot CLI defines them. Override with `--goal`, add flags with `--bot-arg`.
