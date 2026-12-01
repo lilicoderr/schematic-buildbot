@@ -5,7 +5,9 @@
 
 use crate::survival::goal::Goal;
 use crate::survival::nether::dimension::Dim;
+use crate::survival::run::foodplan::{self, food_units, points, Stage};
 use crate::survival::run::{Body, Outcome, Run};
+use std::collections::BTreeMap;
 
 fn pending(stage: &str, module: &str) -> Outcome {
     Outcome::NotImplemented(format!("{stage} (module {module} has not landed)"))
@@ -56,10 +58,16 @@ pub fn ensure_dimension<B: Body>(run: &mut Run<B>, want: Dim) -> Result<(), Outc
         },
     };
     let Some(at) = found else {
-        eprintln!("DBG feet {:?} portal_in {:?}", run.body.feet(), run.portal_in); return Err(Outcome::Stuck(format!("no {block} within {PORTAL_SCAN} blocks to go to the {}", want.name()))) };
-    run.portal_in.insert(now, at);
+        let remembered = run.portal_in.get(&now).map_or(String::new(), |c| format!(" (remembered at {c:?})"));
+        return Err(Outcome::Stuck(format!("no {block} within {PORTAL_SCAN} blocks to go to the {}{remembered}", want.name())));
+    };
+    // the first step into the Nether is taken with the food stocked (see `nether_food_gate`)
+    if (now, want) == (Dim::Overworld, Dim::Nether) {
+        nether_food_gate(run)?;
+    }
+    run.note_portal(now, at);
     if want == Dim::End {
-        run.end_portal = Some(at);
+        run.note_end_portal(at);
     }
     let _ = run.travel_to(at.0, at.2, 1);
     if let Err(e) = run.body.use_portal() {
@@ -68,11 +76,46 @@ pub fn ensure_dimension<B: Body>(run: &mut Run<B>, want: Dim) -> Result<(), Outc
     run.dimension_changed();
     match run.body.dimension() {
         Some(d) if d == want => {
-            run.portal_in.insert(want, run.body.feet());
+            run.note_portal(want, run.body.feet());
             Ok(())
         }
         other => Err(Outcome::Stuck(format!("stepped through the portal but stand in {other:?}, not the {}", want.name()))),
     }
+}
+
+/// Cooked beef (8 hunger points each) carried before the first step into the Nether: the
+/// foodplan want for that stage is the floor, and this is the owner's "plenty of food".
+pub const NETHER_COOKED_MEAT: u32 = 32;
+/// Rounds of cooking and hunting for that food before the bot stays in the Overworld.
+const NETHER_FOOD_ROUNDS: u32 = 2;
+
+/// Before the bot steps from the Overworld into the Nether it carries the foodplan want for that
+/// stage and [`NETHER_COOKED_MEAT`] cooked meat. Short of it, the food is gathered with the normal
+/// planner for a bounded number of rounds; if it is still short the bot does not go in.
+fn nether_food_gate<B: Body>(run: &mut Run<B>) -> Result<(), Outcome> {
+    let meal = points("cooked_beef");
+    let target = foodplan::need(Stage::Nether).1.max(NETHER_COOKED_MEAT * meal);
+    let mut have = food_units(&run.body.carried());
+    for round in 1..=NETHER_FOOD_ROUNDS {
+        if have >= target {
+            break;
+        }
+        let meals = (target - have).div_ceil(meal);
+        run.say(format!("food for the Nether short: {have} of {target} hunger points; cooking {meals} more meals (round {round}/{NETHER_FOOD_ROUNDS})"));
+        let wanted = BTreeMap::from([("cooked_beef".to_string(), run.body.count("cooked_beef") + meals)]);
+        let out = run.run(&wanted);
+        if out != Outcome::Done {
+            run.say(format!("food for the Nether: the gathering stopped with {out:?}"));
+            break;
+        }
+        have = food_units(&run.body.carried());
+    }
+    if have >= target {
+        run.say(format!("food for the Nether: {have} of {target} hunger points carried, going in"));
+        return Ok(());
+    }
+    run.say(format!("not going into the Nether: {have} of {target} hunger points of food after {NETHER_FOOD_ROUNDS} rounds"));
+    Err(Outcome::Stuck(format!("food for the Nether: {have} of {target} hunger points carried")))
 }
 
 /// The nearest lit portal block of this kind within [`PORTAL_SCAN`] blocks.
@@ -192,7 +235,7 @@ fn reenter<B: Body>(run: &mut Run<B>, had_bow: bool) -> Result<(), Outcome> {
     }
     run.dimension_changed();
     if let Some(c) = run.end_portal {
-        run.portal_in.insert(Dim::Overworld, c);
+        run.note_portal(Dim::Overworld, c);
     }
     let mut need = std::collections::BTreeMap::new();
     if had_bow && run.body.count("bow") == 0 {
@@ -253,5 +296,50 @@ mod tests {
         // no spawner anywhere: it stops Stuck, having walked to the nearest point
         assert!(matches!(blaze_rods(&mut run, 3), Outcome::Stuck(_)));
         assert!(run.body.feet.0 >= 10, "it went toward the fortress: {:?}", run.body.feet);
+    }
+
+    fn flat(p: crate::world::BlockPos) -> &'static str {
+        if p.y >= 64 { "air" } else { "stone" }
+    }
+
+    #[test]
+    fn the_first_step_into_the_nether_waits_for_the_food() {
+        let mut mock = Mock::new(flat);
+        mock.dim = Some(Dim::Overworld);
+        mock.changed.insert(crate::world::BlockPos::new(3, 64, 0), "nether_portal");
+        let mut run = Run::new(mock, State::default());
+        let out = ensure_dimension(&mut run, Dim::Nether);
+        let Err(Outcome::Stuck(why)) = out else { panic!("expected a stop before the portal, got {out:?}") };
+        assert!(why.starts_with("food for the Nether"), "{why}");
+        assert_eq!(run.body.dimension(), Some(Dim::Overworld), "it did not step through");
+    }
+
+    #[test]
+    fn with_plenty_of_food_the_bot_goes_on_to_the_portal_and_remembers_it() {
+        let mut mock = Mock::new(flat);
+        mock.dim = Some(Dim::Overworld);
+        mock.changed.insert(crate::world::BlockPos::new(3, 64, 0), "nether_portal");
+        // 32 cooked beef: 256 hunger points, above the foodplan want for the Nether
+        mock.inv.add("cooked_beef", NETHER_COOKED_MEAT, None);
+        let mut run = Run::new(mock, State::default());
+        let out = ensure_dimension(&mut run, Dim::Nether);
+        let Err(Outcome::Stuck(why)) = out else { panic!("the mock has no way through a portal: {out:?}") };
+        assert!(why.starts_with("portal to the nether"), "the gate let it through: {why}");
+        assert_eq!(run.state.portal_in.get("overworld"), Some(&(3, 64, 0)), "the portal is in the state file");
+    }
+
+    #[test]
+    fn after_a_restart_the_remembered_portal_is_walked_back_to() {
+        // a state file from the earlier session: the Overworld portal stands at (40, 64, 0)
+        let state = State::parse("survival-state 1\nportal overworld 40 64 0\n").expect("a state file");
+        let mut mock = Mock::new(flat);
+        mock.dim = Some(Dim::Overworld);
+        mock.changed.insert(crate::world::BlockPos::new(40, 64, 0), "nether_portal");
+        mock.inv.add("cooked_beef", NETHER_COOKED_MEAT, None);
+        let mut run = Run::new(mock, state);
+        let out = ensure_dimension(&mut run, Dim::Nether);
+        let Err(Outcome::Stuck(why)) = out else { panic!("the mock has no way through a portal: {out:?}") };
+        assert!(why.starts_with("portal to the nether"), "found the remembered portal: {why}");
+        assert!(run.body.feet.0 >= 37, "it walked back to the remembered portal: {:?}", run.body.feet);
     }
 }
