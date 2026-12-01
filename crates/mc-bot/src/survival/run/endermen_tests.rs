@@ -203,6 +203,66 @@ fn take_cover_never_digs_out_of_a_walled_pit() {
 }
 
 #[test]
+fn a_pit_with_one_open_side_is_walked_out_of_not_dug_out_of() {
+    use super::endermen_live::RunEnder;
+    use super::explore::Explorer;
+    use super::mock::Mock as Body;
+    use crate::survival::run::ctx::Run;
+    use crate::survival::run::state::State;
+    use crate::world::BlockPos;
+    // a pit at (0,64,0) with walls on three sides and no roof; its open side leads west into a
+    // corridor with stone walls and roof, where the cells are cover
+    fn world(p: BlockPos) -> &'static str {
+        let (x, y, z) = (p.x, p.y, p.z);
+        if x == 0 && z == 0 && (64..=66).contains(&y) {
+            "air"
+        } else if y <= 63 || y == 66 {
+            "stone"
+        } else if (64..=65).contains(&y) && ((x == 1 && z == 0) || (z.abs() == 1 && (-6..=0).contains(&x))) {
+            // the pit's east and side walls, and the corridor's side walls
+            "stone"
+        } else if (64..=65).contains(&y) && z == 0 && (-6..=-1).contains(&x) {
+            "air"
+        } else if (64..=65).contains(&y) && z == 0 && x == -7 {
+            "stone"
+        } else {
+            "air"
+        }
+    }
+    let mut body = Body::new(world);
+    body.feet = (0, 64, 0);
+    body.inv.items.insert("iron_pickaxe".into(), 1);
+    let mut run = Run::new(body, State::default());
+    let found = RunEnder { run: &mut run, explorer: Explorer::default(), clue: None }.take_cover();
+    assert_eq!(found.ok(), Some(true), "cover lies out through the open side");
+    assert_eq!(run.body.feet, (-1, 64, 0));
+    assert_eq!(run.body.dug, 0, "walking out needs no digging");
+}
+
+#[test]
+fn a_rest_stops_for_a_hostile_and_a_quiet_rest_runs_its_whole_length() {
+    use super::endermen_live::RunEnder;
+    use super::explore::Explorer;
+    use super::mock::Mock as Body;
+    use crate::survival::run::ctx::Run;
+    use crate::survival::run::state::State;
+    use crate::world::BlockPos;
+    fn flat(p: BlockPos) -> &'static str {
+        if p.y <= 63 { "stone" } else { "air" }
+    }
+    let mut body = Body::new(flat);
+    body.time = Some(0);
+    body.hostiles = 1;
+    let mut run = Run::new(body, State::default());
+    RunEnder { run: &mut run, explorer: Explorer::default(), clue: None }.rest(15_000).unwrap();
+    assert_eq!(run.body.time, Some(20), "one slice, then back to the hunt");
+    run.body.hostiles = 0;
+    run.body.time = Some(0);
+    RunEnder { run: &mut run, explorer: Explorer::default(), clue: None }.rest(15_000).unwrap();
+    assert_eq!(run.body.time, Some(300), "fifteen slices when nothing is near");
+}
+
+#[test]
 fn a_tunnel_into_a_hillside_ends_in_cover() {
     // solid hill: everything at x >= 1, floor everywhere at y 63, roof of rock above
     let solid = |c: (i32, i32, i32)| c.1 <= 63 || c.0 >= 1;
