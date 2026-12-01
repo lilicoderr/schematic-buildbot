@@ -276,3 +276,32 @@ fn a_bot_in_the_middle_of_a_wide_lake_reaches_a_shore() {
     assert!(r.body.feet.0 <= 0 || r.body.feet.0 >= 61, "{:?}", r.body.feet);
     assert_eq!(r.body.drowned, 0);
 }
+
+/// A 200 wide lake, x 1..=200: the nearest shore of a bot at x = 100 is 100 blocks away.
+fn lake200(p: BlockPos) -> &'static str {
+    column(p, (1..=200).contains(&p.x))
+}
+
+#[test]
+fn a_bot_far_out_in_water_still_moves_to_the_nearest_known_shore() {
+    // 100 blocks from either shore: the planner must find the dry ground, not stand still
+    let mut mock = Mock::new(lake200);
+    mock.feet = (100, 62, 0);
+    let mut r = Run::new(mock, State::default());
+    let out = r.go(&|_, c| c.0 <= 0 || c.0 >= 201, &|c| c.0.unsigned_abs().min((c.0 - 200).unsigned_abs()) * 10);
+    assert_eq!(out, Ok(()), "{:?}", r.body.feet);
+    assert!(r.body.feet.0 <= 0 || r.body.feet.0 >= 201, "{:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}
+
+#[test]
+fn a_bot_70_blocks_from_a_far_goal_takes_the_nearer_shore_and_does_not_freeze() {
+    // in the 80 wide lake at x = 70: the west goal is 70 swum blocks away (over the cap), the east
+    // shore is 11 away; the bot must end on the east shore, not stay in the water
+    let mut mock = Mock::new(lake80);
+    mock.feet = (70, 62, 0);
+    let mut r = Run::new(mock, State::default());
+    let _ = r.go(&|_, c| c.0 <= 0, &|c| c.0.unsigned_abs() * 10);
+    assert!(r.body.feet.0 >= 81, "{:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}

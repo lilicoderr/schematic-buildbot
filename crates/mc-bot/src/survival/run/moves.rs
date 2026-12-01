@@ -56,6 +56,8 @@ pub struct Gear {
     /// Whether the way may be dug at all.
     pub may_dig: bool,
     pub water: WaterMode,
+    /// Blocks already swum in a row before this search (the cap counts them when the bot is wet).
+    pub swim_run: u32,
     pub rules: Rules,
     /// Answers of the dig rules; a `Gear` lives for one search over an unchanging view.
     pub checked: RefCell<HashMap<BlockPos, bool>>,

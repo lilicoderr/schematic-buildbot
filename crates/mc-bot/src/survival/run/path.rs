@@ -16,6 +16,10 @@ pub struct Limits {
 }
 
 pub const NEAR: Limits = Limits { nodes: 30_000, radius: 48 };
+/// The search for the nearest dry ground when the bot is in water: it may have to go far.
+pub const WIDE: Limits = Limits { nodes: 250_000, radius: 160 };
+/// Blocks of the straight-line swim taken when no dry ground is known at all.
+const STRAIGHT: usize = 32;
 
 thread_local! {
     static EXPANDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -53,11 +57,36 @@ pub fn find(
     if view(at(start)) != Some("water") {
         return None;
     }
+    // in water and no goal under the cap: the nearest dry ground, however far, then straight on
     let dry = |c: Cell| {
         view(at(c)).is_some_and(|n| n != "water" && passable(n))
             && view(at((c.0, c.1 - 1, c.2))).is_some_and(carries)
     };
-    search(view, gear, start, &dry, &|_| 0, costs, limits, false)
+    if let Some(way) = search(view, gear, start, &dry, &|_| 0, costs, WIDE, false) {
+        return Some(way);
+    }
+    straight(view, gear, start, estimate)
+}
+
+/// A way of up to [`STRAIGHT`] swum steps, each the one that brings the estimate down most, for a
+/// bot in water when no dry ground is known. Never empty when a step can be taken.
+fn straight(view: &View, gear: &Gear, start: Cell, estimate: &dyn Fn(Cell) -> u32) -> Option<Vec<Move>> {
+    let mut way = Vec::new();
+    let mut seen = HashSet::from([start]);
+    let mut cur = start;
+    for _ in 0..STRAIGHT {
+        let Some(next) = moves(view, gear, cur)
+            .into_iter()
+            .filter(|m| m.digs.is_empty() && !seen.contains(&m.to))
+            .min_by_key(|m| estimate(m.to))
+        else {
+            break;
+        };
+        seen.insert(next.to);
+        cur = next.to;
+        way.push(next);
+    }
+    (!way.is_empty()).then_some(way)
 }
 
 /// The search itself; with `capped`, a swim may not run on past [`MAX_SWIM`] blocks.
@@ -73,8 +102,10 @@ fn search(
     capped: bool,
 ) -> Option<Vec<Move>> {
     let mut best: HashMap<Cell, u32> = HashMap::from([(start, 0)]);
-    // blocks swum in a row on the best way to each cell (dry ground resets it)
-    let mut swim: HashMap<Cell, u32> = HashMap::from([(start, 0)]);
+    // blocks swum in a row on the best way to each cell (dry ground resets it); a bot already in
+    // water carries on the count of its current swim, so a replan does not reset the cap
+    let carried = if view(at(start)) == Some("water") { gear.swim_run } else { 0 };
+    let mut swim: HashMap<Cell, u32> = HashMap::from([(start, carried)]);
     let mut came: HashMap<Cell, (Cell, Move)> = HashMap::new();
     let mut open = BinaryHeap::from([Reverse((estimate(start), 0u32, start))]);
     let mut expanded = 0;

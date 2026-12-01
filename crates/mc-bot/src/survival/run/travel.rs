@@ -83,6 +83,9 @@ impl<B: Body> Run<B> {
             }
         }
         self.count_breath(if step.kind == Kind::Swim { 8 } else { 10 });
+        // the swim budget carries over replans: only dry ground starts a new one
+        let wet = self.body.block(at(step.to)) == Some("water");
+        self.swim_run = if wet { self.swim_run + 1 } else { 0 };
         if self.body.feet() != step.to {
             return soft(format!("ended at {:?} instead of {:?}", self.body.feet(), step.to));
         }

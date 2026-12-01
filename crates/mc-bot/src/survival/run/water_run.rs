@@ -3,7 +3,7 @@
 use super::body::{soft, Body, Res};
 use super::ctx::Run;
 use super::moves::WaterMode;
-use super::path::NEAR;
+use super::path::{NEAR, WIDE};
 use super::safety::{at, View};
 use super::water::{choose, submerged, Crossing, Water, MAX_SWIM};
 use crate::nav::Cell;
@@ -52,7 +52,7 @@ impl<B: Body> Run<B> {
                 return Ok(());
             }
             // the shortest way to a cell with air at the head (never a deeper one)
-            let way = self.plan_way(&|c| !submerged(view, c), &|_| 0, &HashSet::new(), NEAR);
+            let way = self.plan_way(&|c| !submerged(view, c), &|_| 0, &HashSet::new(), WIDE);
             match way {
                 Some(way) => {
                     for step in way {
