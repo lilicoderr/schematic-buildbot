@@ -29,6 +29,10 @@ pub const COOKED_MEAT_STACK: u32 = 64;
 pub const LOGS_FIRST: u32 = 20;
 /// Time one step may take before the order falls through (sheep may be far off).
 pub const STEP_LIMIT: Duration = Duration::from_secs(900);
+
+/// Beds (the early bed step and sleeping through the night in one) are OFF: the bot plays on a
+/// multiplayer server, so no bed and no wool hunt for one. The code stays, behind this switch.
+pub const BED_SLEEP: bool = false;
 /// Armor points of a full iron set (helmet, chestplate, leggings: 13 and more is the kit).
 pub const IRON_SET_ARMOR: u32 = 13;
 
@@ -222,7 +226,9 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit:
         run.say("early order: the iron set is on or carried: skipped");
         return Ok(());
     }
-    bed_step(run, limit)?;
+    if BED_SLEEP {
+        bed_step(run, limit)?;
+    }
     for (name, wanted) in meat_steps(&run.body.carried(), stack) {
         if run.state.meat_done {
             break;

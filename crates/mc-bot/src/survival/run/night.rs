@@ -393,13 +393,14 @@ impl<B: Body> Run<B> {
         }
         // a bed carried at dusk, before it can be slept in: wait for it rather than dig in, so the
         // bed is still tried this night (the bot works on until then)
-        if self.body.dimension() == Some(Dim::Overworld)
+        if super::early_order::BED_SLEEP
+            && self.body.dimension() == Some(Dim::Overworld)
             && time.rem_euclid(24000) < super::night_bed::SLEEPABLE.start
             && self.carried_bed().is_some()
         {
             return Ok(());
         }
-        if self.bed_tried != Some(night) && self.sleep_through()? {
+        if super::early_order::BED_SLEEP && self.bed_tried != Some(night) && self.sleep_through()? {
             self.say("dawn: slept through the night in a bed");
             return Ok(());
         }

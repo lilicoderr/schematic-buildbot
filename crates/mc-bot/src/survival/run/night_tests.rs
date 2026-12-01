@@ -319,6 +319,7 @@ fn bed_run(terrain: fn(BlockPos) -> &'static str, time: i64, dim: Option<crate::
 }
 
 #[test]
+#[ignore = "beds are off on the multiplayer server (early_order::BED_SLEEP)"]
 fn a_bed_skips_the_night_and_no_hut_is_built() {
     use crate::survival::nether::dimension::Dim;
     let mut r = bed_run(flat, 13_000, Some(Dim::Overworld));
@@ -348,6 +349,7 @@ fn a_bed_is_never_laid_in_the_nether_or_the_end() {
 }
 
 #[test]
+#[ignore = "beds are off on the multiplayer server (early_order::BED_SLEEP)"]
 fn a_refused_sleep_gets_up_takes_the_bed_back_and_shelters() {
     use crate::survival::nether::dimension::Dim;
     let mut r = bed_run(lava_below, 13_000, Some(Dim::Overworld));
@@ -375,6 +377,7 @@ fn a_bed_is_not_tried_by_day_or_without_a_bed() {
 }
 
 #[test]
+#[ignore = "beds are off on the multiplayer server (early_order::BED_SLEEP)"]
 fn a_bed_waits_for_the_sleepable_time_and_the_attempt_is_not_used_up_before_it() {
     use crate::survival::nether::dimension::Dim;
     let mut r = bed_run(flat, 11_500, Some(Dim::Overworld));
@@ -401,6 +404,7 @@ fn monsters_close_means_no_bed_now_and_the_attempt_is_kept() {
 }
 
 #[test]
+#[ignore = "beds are off on the multiplayer server (early_order::BED_SLEEP)"]
 fn a_hit_in_the_bed_gets_the_bot_up_at_once_and_it_shelters() {
     use crate::survival::nether::dimension::Dim;
     let mut r = bed_run(lava_below, 13_000, Some(Dim::Overworld));
