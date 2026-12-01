@@ -91,6 +91,8 @@ mod hunt_tests;
 #[cfg(test)]
 mod care_run_tests;
 #[cfg(test)]
+mod worn_tests;
+#[cfg(test)]
 mod gates_tests;
 #[cfg(test)]
 mod endermen_tests;

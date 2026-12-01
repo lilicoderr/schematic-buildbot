@@ -24,6 +24,8 @@ pub struct Run<B: Body> {
     pub woods: Woods,
     /// Making room: gathering goes on until the last slot.
     pub squeeze: bool,
+    /// Plan walks only, never digging (set while leaving a walled pit).
+    pub walk_only: bool,
     /// Areas the user protected: nothing is dug or placed there.
     pub protected: Vec<Area>,
     /// The only areas gathering may dig; `None` does not limit it (the commands always ask).
@@ -103,6 +105,7 @@ impl<B: Body> Run<B> {
             state,
             woods: Woods::default(),
             squeeze: false,
+            walk_only: false,
             water: Default::default(),
             toward: None,
             breath: Default::default(),
@@ -173,7 +176,7 @@ impl<B: Body> Run<B> {
         let inv = self.body.carried();
         let tools = inv.tools.iter().map(|t| t.0.clone()).collect();
         let scaffold = SCAFFOLD.iter().filter_map(|s| inv.items.get(*s)).sum();
-        Gear { tools, scaffold, may_dig: true, water: self.water, rules: self.rules(), checked: Default::default(), signs: Default::default() }
+        Gear { tools, scaffold, may_dig: !self.walk_only, water: self.water, rules: self.rules(), checked: Default::default(), signs: Default::default() }
     }
 
     /// What may not be damaged, and what is the bot's own.

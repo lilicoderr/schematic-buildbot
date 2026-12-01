@@ -229,7 +229,7 @@ impl Body for Mock {
         self.armor
     }
     fn has_shield(&self) -> bool {
-        self.inv.items.contains_key("shield")
+        self.inv.items.contains_key("shield") || self.worn.contains(&"shield")
     }
     fn has_bow(&self) -> bool {
         self.inv.items.contains_key("bow")

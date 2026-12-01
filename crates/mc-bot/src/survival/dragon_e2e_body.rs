@@ -84,6 +84,7 @@ impl Body for E2e {
     fn feet(&self) -> Cell { self.m.feet() }
     fn block(&self, p: BlockPos) -> Option<&'static str> { self.m.block(p) }
     fn carried(&self) -> Inventory { self.m.carried() }
+    fn worn_armor(&self) -> Vec<&'static str> { self.m.worn_armor() }
     fn free_slots(&self) -> usize { self.m.free_slots() }
     fn food(&self) -> i32 { self.m.food() }
     fn can_reach(&self, p: BlockPos) -> bool { self.m.can_reach(p) }

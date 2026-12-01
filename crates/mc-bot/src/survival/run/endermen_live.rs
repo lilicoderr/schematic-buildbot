@@ -2,7 +2,7 @@
 //! Hunting stands in cover (a roof two up, found or dug into a hillside), aggroes an enderman
 //! on purpose and fights it there. **Not live-tested.**
 
-use super::body::{soft, Body, Res};
+use super::body::{soft, Body, Fail, Res};
 use super::ctx::Run;
 use super::endermen::{choose_source, hunt, is_cover, tunnel_plan, warped_clue, Ender, EnderBody, Options, Source, EYE};
 use super::explore::Explorer;
@@ -35,15 +35,37 @@ fn cover_here<B: Body>(b: &B, c: Cell) -> bool {
     is_cover(&|x| solid_at(b, x), &|x| water_at(b, x), c)
 }
 
+/// Walls on at least three sides at foot level: a pit. Digging out of one breaks its own wall.
+fn walled_here<B: Body>(b: &B, c: Cell) -> bool {
+    [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|(dx, dz)| solid_at(b, (c.0 + dx, c.1, c.2 + dz))).count() >= 3
+}
+
 fn tunnel_here<B: Body>(b: &B, c: Cell) -> Option<super::endermen::Tunnel> {
     tunnel_plan(&|x| solid_at(b, x), &|x| water_at(b, x), &|x| diggable_at(b, x), c)
 }
+
+/// How long one rest slice lasts between checks for trouble.
+const REST_SLICE_MS: u64 = 1_000;
 
 pub struct RunEnder<'a, B: Body> {
     pub run: &'a mut Run<B>,
     pub explorer: Explorer,
     /// The nearest warped nylium seen so far: where to head when none is in view any more.
     pub clue: Option<Cell>,
+}
+
+impl<B: Body> RunEnder<'_, B> {
+    /// Rise out of the water, one block at a time, until feet and head are in the air.
+    fn come_up(&mut self) -> Res<()> {
+        for _ in 0..40 {
+            let f = self.run.body.feet();
+            if !(water_at(&self.run.body, f) || water_at(&self.run.body, (f.0, f.1 + 1, f.2))) {
+                break;
+            }
+            self.run.body.swim_up()?;
+        }
+        Ok(())
+    }
 }
 
 impl<B: Body> EnderBody for RunEnder<'_, B> {
@@ -53,13 +75,29 @@ impl<B: Body> EnderBody for RunEnder<'_, B> {
     fn count(&self, item: &str) -> u32 { self.run.body.count(item) }
     fn endermen(&self) -> Vec<Ender> { self.run.body.endermen() }
     fn take_cover(&mut self) -> Res<bool> {
-        if cover_here(&self.run.body, self.run.body.feet()) {
-            return Ok(true);
-        }
-        self.run.go(&|b, c| cover_here(b, c) || tunnel_here(b, c).is_some(), &|_| 0)?;
         let feet = self.run.body.feet();
         if cover_here(&self.run.body, feet) {
             return Ok(true);
+        }
+        // Leaving a walled pit: walk out through an open side only. The planner must not dig its
+        // own walls, and a tunnel is no goal from inside one (it would be dug out of).
+        let walled = walled_here(&self.run.body, feet);
+        let goal = |b: &B, c: Cell| cover_here(b, c) || (!walled && tunnel_here(b, c).is_some());
+        self.run.walk_only = walled;
+        let walked = self.run.go(&goal, &|_| 0);
+        self.run.walk_only = false;
+        match walked {
+            Ok(()) => {}
+            // no way out (a sealed pit, say): no cover, and the hunt decides what that means
+            Err(Fail::Soft(_)) => return Ok(false),
+            Err(e) => return Err(e),
+        }
+        let feet = self.run.body.feet();
+        if cover_here(&self.run.body, feet) {
+            return Ok(true);
+        }
+        if walled_here(&self.run.body, feet) {
+            return Ok(false);
         }
         let Some(plan) = tunnel_here(&self.run.body, feet) else { return Ok(false) };
         for step in &plan.steps {
@@ -97,7 +135,34 @@ impl<B: Body> EnderBody for RunEnder<'_, B> {
         }
         self.run.explore_surface(&mut self.explorer)
     }
-    fn rest(&mut self, millis: u64) -> Res<()> { self.run.body.rest(millis) }
+    fn rest(&mut self, millis: u64) -> Res<()> {
+        // short slices: between them the guard acts, and a hit, a hostile close by or water ends
+        // the rest early so the hunt looks again
+        let hp = self.run.body.health();
+        let mut left = millis;
+        while left > 0 {
+            let slice = left.min(REST_SLICE_MS);
+            self.run.body.rest(slice)?;
+            left -= slice;
+            self.run.upkeep()?;
+            let feet = self.run.body.feet();
+            if water_at(&self.run.body, feet) || water_at(&self.run.body, (feet.0, feet.1 + 1, feet.2)) {
+                return self.come_up();
+            }
+            let f = (f64::from(feet.0), f64::from(feet.2));
+            let endermen_close = self.run.body.endermen().iter().filter(|e| (e.pos.0 - f.0).powi(2) + (e.pos.2 - f.1).powi(2) <= 64.0).count() as u32;
+            let others = self.run.body.hostiles_near(feet, 8.0).saturating_sub(endermen_close);
+            if self.run.body.health() < hp - 0.5 || others > 0 {
+                // defend: swing at what came (a body that cannot fight just returns), then look again
+                match self.run.body.fight_around(REST_SLICE_MS) {
+                    Ok(_) | Err(Fail::Soft(_)) => {}
+                    Err(e) => return Err(e),
+                }
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A sword and either armor (what the readiness gate asks of every fight) or food in the pack.
