@@ -97,6 +97,9 @@ pub struct Run<B: Body> {
     pub(super) lost_items: u32,
     /// The night (day number) in which no shelter could be made.
     pub(super) shelter_failed: Option<i64>,
+    /// A hut may be built after a refused staircase. Off in play: the hut's live checks failed
+    /// (0 of 5), so a refused staircase is tried again later. On only for the live hut check.
+    pub(super) hut_ok: bool,
     /// Where the failed shelter was tried, and how many blocks were carried then: a new try waits
     /// for a new spot or for more blocks (see `night::shelter_retry_due`).
     pub(super) shelter_spot: Option<(crate::nav::Cell, u32)>,
@@ -164,6 +167,7 @@ impl<B: Body> Run<B> {
             niche: None,
             lost_items: 0,
             shelter_failed: None,
+            hut_ok: std::env::var_os("SURVIVAL_FORCE_HUT").is_some(),
             shelter_spot: None,
             bed_tried: None,
             wanted: Default::default(),

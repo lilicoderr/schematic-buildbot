@@ -17,7 +17,11 @@ fn run(terrain: fn(BlockPos) -> &'static str, time: i64, blocks: u32) -> Run<Moc
     let mut m = Mock::new(terrain);
     m.time = Some(time);
     m.inv.add("cobblestone", blocks, None);
-    Run::new(m, State::default())
+    let mut r = Run::new(m, State::default());
+    // the hut is a live-checked fallback: these tests run with it on (play has it off, see the
+    // test below)
+    r.hut_ok = true;
+    r
 }
 
 /// Flat ground in a forest: leaves overhead, not a cave.
@@ -577,4 +581,24 @@ fn the_cell_over_the_stair_seal_is_closed_too() {
     assert!(shelter.stairs.is_some());
     assert_ne!(r.body.get(BlockPos::new(2, 63, 0)), "air", "the cell over the seal is closed");
     assert_ne!(r.body.get(BlockPos::new(2, 62, 0)), "air", "the seal is placed");
+}
+
+/// Air above, water under: no staircase and no hillside can be dug here.
+fn water_floor(p: BlockPos) -> &'static str {
+    if p.y >= 64 {
+        "air"
+    } else {
+        "water"
+    }
+}
+
+#[test]
+fn a_refused_staircase_builds_no_hut() {
+    // live (stair-on-grass trial 1, wider site): the stair was refused and a hut was built on the
+    // spot instead, open on two sides; a hut is not built after a refused stair (its live
+    // checks failed 0 of 5), the night fails and is tried again later
+    let mut r = run(water_floor, 12_100, 12);
+    r.hut_ok = false;
+    assert!(r.dig_in_with(true).is_err(), "no shelter here");
+    assert_eq!(r.body.count("cobblestone"), 12, "no hut block placed");
 }

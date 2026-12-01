@@ -170,8 +170,14 @@ impl<B: Body> Run<B> {
             }
         }
         if stairs {
+            // no hut after a refused staircase: the hut's live checks failed (0 of 5), so the night
+            // is tried again later, from another spot (see `shelter_retry_due`)
             match self.dig_stairs() {
                 Ok(shelter) => return Ok(shelter),
+                Err(Fail::Soft(why)) if !self.hut_ok => {
+                    self.say(format!("no staircase down here ({why}): no hut is built"));
+                    return soft(format!("no staircase here: {why}"));
+                }
                 Err(Fail::Soft(why)) => self.say(format!("no staircase down here ({why}): a hut instead")),
                 Err(e) => return Err(e),
             }
