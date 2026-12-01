@@ -58,7 +58,8 @@ impl Tunnel {
                 open.insert(BlockPos::new(feet.0 + dx, feet.1 + dy, feet.2 + dz));
             }
         }
-        Tunnel { dir, trail: vec![feet], open, done: dir.is_none(), ores: Vec::new(), stone: false, age: REPLAN, tried: HashSet::new(), nook: false, dug: 0 }
+        // no direction (a hut or a column): the work digs on from inside, on whichever side is closed in
+        Tunnel { dir, trail: vec![feet], open, done: false, ores: Vec::new(), stone: false, age: REPLAN, tried: HashSet::new(), nook: false, dug: 0 }
     }
 }
 

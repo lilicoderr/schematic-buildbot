@@ -613,3 +613,28 @@ fn the_cell_over_the_stair_seal_is_closed_too() {
     assert_ne!(r.body.get(BlockPos::new(2, 63, 0)), "air", "the cell over the seal is closed");
     assert_ne!(r.body.get(BlockPos::new(2, 62, 0)), "air", "the seal is placed");
 }
+
+/// Live R18 (2x): every night shelter was a hut (no staircase), so the night's tunnel had no
+/// direction and was done at once: the bot rested sealed until dawn (about 9 game minutes, no
+/// work). A tunnel from a hut digs on from inside, on a side that keeps the sealed area closed.
+#[test]
+fn a_hut_shelter_digs_on_from_inside_at_night_instead_of_resting() {
+    use super::night_mine::Tunnel;
+    // the hut's own two cells (air, feet and head) in the rock
+    let hut = |p: BlockPos| if p.y >= 64 || (p.x == 0 && p.z == 0 && (p.y == 60 || p.y == 61)) { "air" } else { "stone" };
+    let mut m = Mock::new(hut);
+    m.time = Some(13_000);
+    m.inv.add("wooden_pickaxe", 1, None);
+    m.inv.add("cobblestone", 5, None);
+    let mut r = Run::new(m, State::default());
+    r.body.feet = (0, 60, 0);
+    r.wanted.insert("cobblestone".into(), 16);
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    // the hut's tunnel: no direction (dir None)
+    let mut t = Tunnel::start(r.body.feet(), None);
+    let worked = r.night_round(&mut t).unwrap();
+    assert!(worked, "the hut's night digs on from inside: feet {:?}, lines {:?}", r.body.feet(), lines.borrow());
+    assert_ne!(r.body.feet(), (0, 60, 0), "the bot moved underground");
+}
