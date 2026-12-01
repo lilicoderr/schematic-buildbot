@@ -21,9 +21,10 @@ use std::time::{Duration, Instant};
 
 /// Wool of one colour for a bed (a bed is 3 wool and 3 planks), any colour, the same three.
 pub const WOOL_FOR_BED: u32 = 3;
-/// Cooked meat carried before the iron set: one stack of any kind (mutton, beef, porkchop,
-/// chicken); a reading of the owner's "one set", to be confirmed.
-pub const COOKED_MEAT_STACK: u32 = 64;
+/// Cooked meat carried before the iron set: 12, the goal's food reserve (of any kind: mutton,
+/// beef, porkchop, chicken). A 64 stack took the whole meat phase in the live runs (R7), and the
+/// iron stage had no time left in the 25 minutes.
+pub const COOKED_MEAT_STACK: u32 = 12;
 /// Logs chopped before any tool is crafted: the owner's first step (fewer when no more trees are
 /// reachable in time, the order goes on with the logs there are).
 pub const LOGS_FIRST: u32 = 20;
