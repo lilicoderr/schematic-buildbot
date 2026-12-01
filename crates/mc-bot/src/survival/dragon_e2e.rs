@@ -137,9 +137,6 @@ pub fn overworld(p: BlockPos) -> &'static str {
 pub fn overworld_mock() -> Mock {
     let mut m = Mock::new(overworld);
     m.meals = 20;
-    // the bow's string: the mock has no spider drops (a spider hunt is live-only), so the
-    // fixture carries the three strings a bow takes
-    m.inv.add("string", 3, None);
     // a big herd on the meadow: 120 animals scattered over 100 by 100 blocks; a third are
     // chickens, since the 64 arrows take 16 feathers and the mock herd never breeds
     let kinds = ["cow", "cow", "pig", "sheep", "chicken", "chicken"];
@@ -157,6 +154,15 @@ fn new_run() -> Run<super::dragon_e2e_body::E2e> {
     // the seed: a fortress in Nether coordinates, the stronghold in Overworld ones
     run.fortresses = vec![(70, 40)];
     run.strongholds = vec![STRONGHOLD];
+    run
+}
+
+/// [`new_run`] at morning (tick 1000): the bow's string comes from spiders, which only come out
+/// at night, so the stage has to wait for dusk the way the live bot does.
+fn dragon_run() -> Run<super::dragon_e2e_body::E2e> {
+    let mut run = new_run();
+    run.body.m.time = Some(1000);
+    run.body.m.spawn_spiders = true;
     run
 }
 
@@ -203,7 +209,7 @@ fn speedrun_from_nothing() {
 #[test]
 fn kill_dragon_from_nothing() {
     let _bound = crate::watchdog::watchdog(80);
-    let mut run = new_run();
+    let mut run = dragon_run();
     let out = survive_until(&mut run, &Goal::KillDragon);
     assert_full_run(&run, &out);
     // the iron set, the bow and the portal kit (flint and steel) were made; diamond is an upgrade
@@ -248,7 +254,7 @@ fn a_buried_row_of_obsidian_does_not_stop_the_portal_stage() {
 #[test]
 fn a_death_in_the_end_is_answered_by_one_re_entry() {
     let _bound = crate::watchdog::watchdog(80);
-    let mut run = new_run();
+    let mut run = dragon_run();
     run.body.die_in_end = 1;
     let out = survive_until(&mut run, &Goal::KillDragon);
     assert_full_run_but_trips(&run, &out);
@@ -262,7 +268,7 @@ fn a_death_in_the_end_is_answered_by_one_re_entry() {
 #[test]
 fn deaths_in_the_end_are_capped() {
     let _bound = crate::watchdog::watchdog(80);
-    let mut run = new_run();
+    let mut run = dragon_run();
     run.body.die_in_end = 3;
     let out = survive_until(&mut run, &Goal::KillDragon);
     match out {
@@ -270,6 +276,30 @@ fn deaths_in_the_end_are_capped() {
         other => panic!("{other:?}"),
     }
     assert_eq!(run.body.trips.iter().filter(|t| t.1 == Dim::End).count(), 3);
+}
+
+/// The CLI's `--goal kill-dragon` (through `Goal::parse`, as `survival_run_cmd` does) from a bag
+/// that meets every gear stage, standing in the End: the fight must run, not a Done from the
+/// stage loop.
+#[test]
+fn kill_dragon_goal_in_the_end_with_the_kit_runs_the_fight() {
+    let _bound = crate::watchdog::watchdog(80);
+    let goal = Goal::parse("kill-dragon").expect("the CLI's goal name");
+    let mut run = new_run();
+    for item in crate::survival::goal::IRON_SET {
+        run.body.m.inv.add(item, 1, None);
+    }
+    run.body.m.inv.add("bow", 1, None);
+    run.body.m.inv.add("arrow", crate::survival::goal::BOW_ARROWS, None);
+    run.body.m.inv.add("cooked_beef", 32, None);
+    // the reserve of the goal too: blocks, torches and food (as the live bag held them)
+    run.body.m.inv.add("cobblestone", 192, None);
+    run.body.m.inv.add("torch", 16, None);
+    run.body.m.inv.add("oak_planks", 64, None);
+    run.body.switch(Dim::End, (100, 49, 0));
+    let out = survive_until(&mut run, &goal);
+    assert_eq!(out, Outcome::Done);
+    assert!(run.body.sim.dragon_dead, "the dragon lives: the fight did not run");
 }
 
 fn assert_full_run_but_trips(run: &Run<super::dragon_e2e_body::E2e>, out: &Outcome) {

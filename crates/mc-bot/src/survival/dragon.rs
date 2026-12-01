@@ -194,7 +194,9 @@ pub fn stronghold_portal<B: Body>(run: &mut Run<B>) -> Outcome {
 pub fn kill_dragon<B: Body>(run: &mut Run<B>) -> Outcome {
     // a body that knows its dimension and is not in the End yet has stages 2-4 still to do
     // (`ender-dragon`); the per-stage test starts in the End and goes straight to the fight
-    match run.body.dimension() {
+    let dim = run.body.dimension();
+    run.say(format!("the dragon hook: standing in {dim:?}"));
+    match dim {
         Some(d) if d != Dim::End => crate::survival::speedrun::chain(run, false),
         _ => kill_dragon_as(run, false),
     }
@@ -247,7 +249,12 @@ fn reenter<B: Body>(run: &mut Run<B>, had_bow: bool) -> Result<(), Outcome> {
         }
     }
     if !need.is_empty() {
-        match run.run(&need) {
+        // the bow's string comes from spiders: hunted only for this regear, flag restored after
+        let before = run.hunt_hostile;
+        run.hunt_hostile = need.contains_key("bow");
+        let out = run.run(&need);
+        run.hunt_hostile = before;
+        match out {
             Outcome::Done => {}
             other => return Err(other),
         }
@@ -274,10 +281,12 @@ fn fight_in_end<B: Body>(run: &mut Run<B>, speedrun: bool) -> Outcome {
     ensure!(run, Dim::End);
     let beds: u32 = crate::survival::combat::bed_live::COLOURS.iter().map(|c| run.body.count(&format!("{c}_bed"))).sum();
     let bed_strike = run.bed_strike.unwrap_or(speedrun && beds >= crate::survival::speedrun::bed::BEDS);
-    match run.body.end_body() {
+    let out = match run.body.end_body() {
         Some(end) => driver::drive_with(end, Exit::Stay, driver::MAX_TICKS, bed_strike),
         None => pending("KillDragon", "survival/end (this body has no tick-level End control)"),
-    }
+    };
+    run.say(format!("the End fight ended: {out:?}"));
+    out
 }
 
 #[cfg(test)]

@@ -159,11 +159,23 @@ pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
 pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
     let have = run.body.carried();
     let first = crate::survival::plan::early::early_stages(&have);
+    // monsters are hunted (spiders, for the bow's string) only in the stage that carries the bow;
+    // the flag is put back on every exit
+    let before = run.hunt_hostile;
+    let mut out = Outcome::Done;
     for stage in first.into_iter().chain(goal.stages(&have, reserve)) {
+        run.hunt_hostile = goal.has_hook() && stage.contains_key("bow");
         match run.run(&stage) {
             Outcome::Done => {}
-            other => return other,
+            other => {
+                out = other;
+                break;
+            }
         }
+    }
+    run.hunt_hostile = before;
+    if out != Outcome::Done {
+        return out;
     }
     if goal.has_hook() {
         return crate::survival::dragon::run_stage(run, goal);

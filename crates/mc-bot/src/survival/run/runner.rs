@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 const MOVE_ON: u32 = 3;
 const GIVE_UP: u32 = 8;
 const MAX_ROUNDS: u32 = 5000;
+/// Rests of two seconds waited for dusk when only monsters are left to hunt (about a day).
+const MAX_DAY_WAITS: u32 = 400;
 
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
@@ -67,6 +69,7 @@ impl<B: Body> Run<B> {
         self.recover_drops()?;
         let mut last = String::new();
         let mut sword_tries = 0;
+        let mut day_waits = 0;
         for _ in 0..MAX_ROUNDS {
             self.state.save();
             match self.mind_health() {
@@ -95,7 +98,15 @@ impl<B: Body> Run<B> {
             }
             let todo = self.current_plan(wanted);
             let monsters = self.hunt_hostile && self.body.is_night();
-            let Some(task) = next_task_with(&todo, monsters) else { return Ok(leftover(&todo)) };
+            let Some(task) = next_task_with(&todo, monsters) else {
+                // only monsters are left and it is day: wait for dusk (bounded) rather than stop
+                if self.hunt_hostile && !monsters && day_waits < MAX_DAY_WAITS && next_task_with(&todo, true).is_some() {
+                    day_waits += 1;
+                    self.body.rest(2000)?;
+                    continue;
+                }
+                return Ok(leftover(&todo));
+            };
             self.keep_stations = stations_wanted(&todo);
             let (item, count) = task.action.output();
             let key = format!("{}:{item}", kind(&task.action));

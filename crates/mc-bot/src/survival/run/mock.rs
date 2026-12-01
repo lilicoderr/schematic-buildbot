@@ -60,6 +60,13 @@ pub struct Mock {
     /// Hostile mobs in sight (`Body::hostiles_near`); one shows up once `mob_at_dig` blocks were
     /// dug, and a `wall_off` shuts them out.
     pub hostiles: u32,
+    /// Spiders at night: (id, cell). One comes out every `SPIDER_EVERY` ticks while none is about,
+    /// walks in on the bot and dies to the guard within two blocks, leaving one string.
+    pub spiders: Vec<(i32, Cell)>,
+    /// Off unless a test wants spiders (the dragon fixture): they change the nights of the others.
+    pub spawn_spiders: bool,
+    pub spider_clock: u32,
+    pub spider_seq: i32,
     pub mob_at_dig: Option<u32>,
     /// Breath in ticks and how often it ran out (the water tests want zero).
     pub air: i32,
@@ -77,7 +84,7 @@ impl Mock {
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
             health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, foes: Vec::new(), worn: Vec::new(), spill: None,
-            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None,
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, spiders: Vec::new(), spawn_spiders: false, spider_clock: 0, spider_seq: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None,
         }
     }
 
@@ -154,6 +161,37 @@ pub struct MockAnimal {
     pub baby: bool,
     pub named: bool,
     pub white: bool,
+}
+
+/// Ticks (steps or rests) between two spiders at night.
+const SPIDER_EVERY: u32 = 4;
+
+impl Mock {
+    /// One tick at night: a spider comes out when none is about, every spider walks two blocks
+    /// toward the bot, and one within two blocks is killed (the guard) and drops its string.
+    pub(super) fn spider_tick(&mut self) {
+        if !self.spawn_spiders || !self.time.is_some_and(crate::survival::act::wear::night) {
+            return;
+        }
+        self.spider_clock += 1;
+        if self.spiders.is_empty() && self.spider_clock >= SPIDER_EVERY {
+            self.spider_clock = 0;
+            self.spider_seq += 1;
+            self.spiders.push((self.spider_seq, (self.feet.0 + 8, self.feet.1, self.feet.2)));
+        }
+        let feet = self.feet;
+        for (_, at) in self.spiders.iter_mut() {
+            at.0 += (feet.0 - at.0).clamp(-2, 2);
+            at.2 += (feet.2 - at.2).clamp(-2, 2);
+        }
+        let (near, far): (Vec<_>, Vec<_>) = std::mem::take(&mut self.spiders)
+            .into_iter()
+            .partition(|(_, at)| (at.0 - feet.0).abs().max((at.2 - feet.2).abs()) <= 2);
+        self.spiders = far;
+        for (_, at) in near {
+            self.drops.push((BlockPos::new(at.0, at.1, at.2), "string"));
+        }
+    }
 }
 
 impl MockAnimal {
