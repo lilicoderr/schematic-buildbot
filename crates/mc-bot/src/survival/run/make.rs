@@ -47,7 +47,22 @@ impl<B: Body> Run<B> {
                 _ => item.to_string(),
             };
             let at = if table { Some(self.station("crafting_table")?) } else { None };
-            self.body.craft(&CraftJob { rows, output, times: batch }, at)?;
+            let grid = format!("{rows:?}");
+            let before = self.body.count(&output);
+            self.body.craft(&CraftJob { rows, output: output.clone(), times: batch }, at)?;
+            let made = self.body.count(&output).saturating_sub(before);
+            let carried = self.body.carried();
+            let planks: u32 = carried.items.iter().filter(|(k, _)| k.ends_with("_planks")).map(|(_, n)| *n).sum();
+            self.say(format!(
+                "craft {output} x{batch}: made {made}, sticks {}, planks {planks}, table {}, grid {grid}",
+                carried.items.get("stick").copied().unwrap_or(0),
+                at.is_some()
+            ));
+            // a craft that puts nothing in the bag is a failure of this attempt, never a success:
+            // it used to count as done, and the same task came round again without a word
+            if made == 0 {
+                return soft(format!("crafted no {output}: the bag did not grow (grid {grid})"));
+            }
             left -= batch;
         }
         Ok(())

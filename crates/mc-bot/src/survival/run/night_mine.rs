@@ -41,6 +41,13 @@ pub(super) struct Tunnel {
 }
 
 impl Tunnel {
+    /// A staircase dug on the surface (see `night::dig_stairs`): the night waits in it, and the
+    /// climb at dawn goes back up its cells.
+    pub fn set_trail(&mut self, trail: Vec<Cell>) {
+        self.trail = trail;
+        self.done = true;
+    }
+
     pub fn start(feet: Cell, dir: Option<(i32, i32)>) -> Tunnel {
         let mut open = HashSet::new();
         for dy in 0..2 {

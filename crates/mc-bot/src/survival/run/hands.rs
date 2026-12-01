@@ -164,6 +164,7 @@ impl Body for Hands {
                 baby: a.baby,
                 named: a.named,
                 white: a.species != "sheep" || a.wool == 0,
+                wool: if a.species == "sheep" { a.wool } else { 0 },
             })
             .collect()
     }

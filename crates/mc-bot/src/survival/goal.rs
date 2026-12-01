@@ -124,20 +124,44 @@ pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
 /// [`survive_until`] with a chosen reserve (`None`: just the goal).
 pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
     let have = crate::survival::run::body::owned(&run.body);
-    let first = crate::survival::plan::early::early_stages(&have);
     // goals without the early order keep their stages as made before any step ran
     let early = crate::survival::run::early_order::applies(goal);
+    // with the early order only the wooden tools come before the bed step; stone tools follow it
+    let first = if early { crate::survival::plan::early::wooden_stages(&have) } else { crate::survival::plan::early::early_stages(&have) };
     let up_front = if early { Vec::new() } else { goal.stages(&have, reserve) };
+    run.prepare = early;
+    if early {
+        // twenty logs first, before any tool is crafted (fewer when no more trees are reachable)
+        if let Err(stop) = crate::survival::run::early_order::logs_step(run, crate::survival::run::early_order::STEP_LIMIT) {
+            return stop;
+        }
+    }
     for stage in first {
         match run.run(&stage) {
             Outcome::Done => {}
             other => return other,
         }
     }
+    // the wooden sword is part of the first stage: when it did not come out of it, it is made again
+    // before the bed step (a sword is never left for later)
+    if early && !crate::survival::run::early_order::sword_held(&run.body.carried()) {
+        run.say("early order: no wooden sword after the wooden stage: making it again");
+        let sword = BTreeMap::from([("wooden_sword".to_string(), 1)]);
+        match run.run(&sword) {
+            Outcome::Interrupted(why) => return Outcome::Interrupted(why),
+            other => run.say(format!("early order: wooden sword: {other:?}")),
+        }
+    }
     let stages = if early {
-        // the early order (wool, bed, cooked meat) before the goal's own stages; see `early_order`
+        // the early order (bed, cooked meat) before the goal's own stages; see `early_order`
         if let Err(stop) = crate::survival::run::early_order::run_early(run, goal) {
             return stop;
+        }
+        for stage in crate::survival::plan::early::after_bed_stages(&run.body.carried()) {
+            match run.run(&stage) {
+                Outcome::Done => {}
+                other => return other,
+            }
         }
         goal.stages(&run.body.carried(), reserve)
     } else {

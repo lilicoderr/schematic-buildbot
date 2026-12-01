@@ -20,8 +20,9 @@ pub fn wants_shield(have: &Inventory) -> bool {
     have.items.get("iron_ingot").is_some_and(|n| *n > 0) && !owns(have, "shield")
 }
 
-/// Wanted lists to run before anything else: only what is still missing is asked for.
-pub fn early_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
+/// The stages of the wooden and stone tiers (and the shield), the ones in `range` of the two
+/// tiers; each stage holds the tiers before it, so only the ones in `range` are returned.
+fn tool_stages(have: &Inventory, range: std::ops::Range<usize>, shield: bool) -> Vec<BTreeMap<String, u32>> {
     let mut stages = Vec::new();
     let mut at = BTreeMap::new();
     for (tier, name) in TIERS.iter().take(2).enumerate() {
@@ -32,15 +33,30 @@ pub fn early_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
                 grew = true;
             }
         }
-        if grew {
+        if grew && range.contains(&tier) {
             stages.push(at.clone());
         }
     }
-    if wants_shield(have) {
+    if shield && wants_shield(have) {
         at.insert("shield".to_string(), 1);
         stages.push(at.clone());
     }
     stages
+}
+
+/// The wooden pickaxe and sword: the first stage, before any bed (the owner's early order).
+pub fn wooden_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
+    tool_stages(have, 0..1, false)
+}
+
+/// The stone pickaxe and sword, and the shield, after the bed step.
+pub fn after_bed_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
+    tool_stages(have, 1..2, true)
+}
+
+/// Wanted lists to run before anything else: only what is still missing is asked for.
+pub fn early_stages(have: &Inventory) -> Vec<BTreeMap<String, u32>> {
+    tool_stages(have, 0..2, true)
 }
 
 #[cfg(test)]
@@ -57,6 +73,45 @@ mod tests {
         assert_eq!(stages.len(), 2);
         assert_eq!(keys(&stages[0]), ["wooden_pickaxe", "wooden_sword"]);
         assert_eq!(keys(&stages[1]), ["stone_pickaxe", "stone_sword", "wooden_pickaxe", "wooden_sword"]);
+    }
+
+    #[test]
+    fn wooden_tools_come_before_the_bed_and_stone_after_it() {
+        let wooden = wooden_stages(&Inventory::default());
+        assert_eq!(wooden.len(), 1);
+        assert_eq!(keys(&wooden[0]), ["wooden_pickaxe", "wooden_sword"]);
+        let after = after_bed_stages(&Inventory::default());
+        assert_eq!(after.len(), 1);
+        assert_eq!(keys(&after[0]), ["stone_pickaxe", "stone_sword", "wooden_pickaxe", "wooden_sword"]);
+        // the wooden pair held: only the stone stage is left before the bed
+        let have = Inventory::parse("wooden_pickaxe 1\nwooden_sword 1\n").unwrap();
+        assert!(wooden_stages(&have).is_empty());
+        assert_eq!(keys(&after_bed_stages(&have)[0]), ["stone_pickaxe", "stone_sword"]);
+    }
+
+    #[test]
+    fn three_black_wool_make_a_black_bed_from_the_wool() {
+        let want = BTreeMap::from([("black_bed".to_string(), 1)]);
+        let have = Inventory::parse("black_wool 3\noak_planks 3\n").unwrap();
+        let p = super::super::plan(&want, &have);
+        assert!(p.unobtainable.is_empty(), "{:?}", p.unobtainable);
+        let made = p.tasks.iter().any(|t| {
+            let s = format!("{:?}", t.action);
+            s.contains("Craft { item: \"black_bed\"") && s.contains("(\"black_wool\", 3)")
+        });
+        assert!(made, "the black bed is crafted from the black wool: {:?}", p.tasks.iter().map(|t| format!("{:?}", t.action)).collect::<Vec<_>>());
+        assert!(!p.tasks.iter().any(|t| format!("{:?}", t.action).contains("white_wool")), "no white wool is hunted");
+    }
+
+    #[test]
+    fn cooked_meat_is_smelted_in_a_furnace_made_from_cobblestone() {
+        let want = BTreeMap::from([("cooked_beef".to_string(), 4)]);
+        let have = Inventory::parse("beef 4\ncobblestone 8\ncoal 1\nwooden_pickaxe 1\n").unwrap();
+        let p = super::super::plan(&want, &have);
+        assert!(p.unobtainable.is_empty(), "{:?}", p.unobtainable);
+        let all: Vec<String> = p.tasks.iter().map(|t| format!("{:?}", t.action)).collect();
+        assert!(all.iter().any(|s| s.starts_with("Craft { item: \"furnace\"") && s.contains("(\"cobblestone\", 8)")), "{all:?}");
+        assert!(all.iter().any(|s| s.contains("Smelt") && s.contains("cooked_beef")), "{all:?}");
     }
 
     #[test]
