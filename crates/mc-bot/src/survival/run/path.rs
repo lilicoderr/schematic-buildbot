@@ -5,15 +5,19 @@ use super::safety::View;
 use crate::nav::Cell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub nodes: usize,
     /// Horizontal distance from the start the search may go.
     pub radius: i32,
+    /// Wall-clock time one search may take: past it the search gives up (no way this time), so a
+    /// slow search cannot hold the bot silent for long.
+    pub time: Duration,
 }
 
-pub const NEAR: Limits = Limits { nodes: 30_000, radius: 48 };
+pub const NEAR: Limits = Limits { nodes: 30_000, radius: 48, time: Duration::from_secs(5) };
 
 thread_local! {
     static EXPANDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -45,6 +49,7 @@ pub fn find(
     let mut came: HashMap<Cell, (Cell, Move)> = HashMap::new();
     let mut open = BinaryHeap::from([Reverse((estimate(start), 0u32, start))]);
     let mut expanded = 0;
+    let stop = Instant::now() + limits.time;
     while let Some(Reverse((_, cost, cell))) = open.pop() {
         if best.get(&cell).is_some_and(|&b| b < cost) {
             continue;
@@ -61,7 +66,7 @@ pub fn find(
         }
         expanded += 1;
         EXPANDED.with(|e| e.set(e.get() + 1));
-        if expanded > limits.nodes {
+        if expanded > limits.nodes || (expanded % 256 == 0 && Instant::now() >= stop) {
             return None;
         }
         for step in moves(view, gear, cell) {
@@ -78,4 +83,25 @@ pub fn find(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::BlockPos;
+
+    /// An open plain of stone with air above and a goal that is never reached: only the time cap
+    /// (or the node cap) can end the search.
+    #[test]
+    fn a_search_gives_up_at_its_time_cap() {
+        let view = |p: BlockPos| Some(if p.y <= 63 { "stone" } else { "air" });
+        let never = |_: Cell| false;
+        let zero = |_: Cell| 0u32;
+        let banned = HashSet::new();
+        let limits = Limits { nodes: 50_000_000, radius: 100_000, time: Duration::from_millis(200) };
+        let t0 = Instant::now();
+        let out = find(&view, &Gear::default(), (0, 64, 0), &never, &zero, &Costs { banned: &banned, extra: &zero }, limits);
+        assert!(out.is_none());
+        assert!(t0.elapsed() < Duration::from_secs(3), "the search ran {:?} past its 200 ms cap", t0.elapsed());
+    }
 }

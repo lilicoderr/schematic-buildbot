@@ -111,6 +111,7 @@ impl<B: Body> Run<B> {
         let mut last = String::from("no safe way found");
         let mut drifts = 0;
         for _ in 0..REPLANS {
+            self.heartbeat();
             if goal(&self.body, self.body.feet()) {
                 return Ok(());
             }
@@ -178,6 +179,7 @@ impl<B: Body> Run<B> {
 
     fn travel_legs(&mut self, x: i32, z: i32, near: i32, dist: &dyn Fn(Cell) -> i32) -> Res<()> {
         for _ in 0..400 {
+            self.heartbeat();
             let now = dist(self.body.feet());
             if now <= near {
                 return Ok(());

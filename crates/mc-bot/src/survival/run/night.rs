@@ -6,6 +6,8 @@ use super::body::{soft, Body, Fail, Res};
 use super::care::shelter_wanted;
 use super::ctx::{Run, SCAFFOLD};
 use super::ground::{carries, falls, liquid, passable};
+use super::safety::safe_to_dig;
+use super::vein;
 use crate::nav::Cell;
 use crate::survival::nether::dimension::Dim;
 use crate::world::BlockPos;
@@ -24,7 +26,14 @@ const WIDE_HUT_BLOCKS: u32 = 15;
 pub(super) struct Shelter {
     pub door: [BlockPos; 2],
     pub dir: Option<(i32, i32)>,
+    /// A staircase underground: the cells stood in, surface first. Its door is closed from inside
+    /// and is dug open again before the climb at dawn.
+    pub stairs: Option<Vec<Cell>>,
 }
+
+/// Steps of a staircase shelter: two or three below the surface.
+const STAIR_STEPS: usize = 3;
+const STAIR_MIN: usize = 2;
 
 impl<B: Body> Run<B> {
     fn block_count(&self) -> u32 {
@@ -77,7 +86,7 @@ impl<B: Body> Run<B> {
         let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block".into()))?;
         self.body.place_at(item, BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
         self.body.place_at(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
-        Ok(Shelter { door: [BlockPos::new(f.0 + 1, f.1, f.2), BlockPos::new(f.0 + 1, f.1 + 1, f.2)], dir: None })
+        Ok(Shelter { door: [BlockPos::new(f.0 + 1, f.1, f.2), BlockPos::new(f.0 + 1, f.1 + 1, f.2)], dir: None, stairs: None })
     }
 
     /// The hut of two cells (west to east): walls round both, the east wall is the door.
@@ -96,7 +105,7 @@ impl<B: Body> Run<B> {
             self.body.place_at(item, BlockPos::new(x, f.1 + 2, f.2))?;
         }
         self.body.step(f)?;
-        Ok(Shelter { door: [BlockPos::new(e.0 + 1, f.1, f.2), BlockPos::new(e.0 + 1, f.1 + 1, f.2)], dir: Some((1, 0)) })
+        Ok(Shelter { door: [BlockPos::new(e.0 + 1, f.1, f.2), BlockPos::new(e.0 + 1, f.1 + 1, f.2)], dir: Some((1, 0)), stairs: None })
     }
 
     /// Get into a shelter at the spot, whichever kind fits (a hillside one cell deeper when a
@@ -110,12 +119,85 @@ impl<B: Body> Run<B> {
                 break;
             }
             match self.dig_into_hill(side, depth) {
-                Ok(door) => return Ok(Shelter { door, dir: Some(side) }),
+                Ok(door) => return Ok(Shelter { door, dir: Some(side), stairs: None }),
                 Err(Fail::Soft(_)) => break,
                 Err(e) => return Err(e),
             }
         }
+        match self.dig_stairs() {
+            Ok(shelter) => return Ok(shelter),
+            Err(Fail::Soft(why)) => self.say(format!("no staircase down here ({why}): a hut instead")),
+            Err(e) => return Err(e),
+        }
         self.build_hut()
+    }
+
+    /// Open a shelter's door again (at dawn, or before the climb of a staircase).
+    fn open_door(&mut self, door: [BlockPos; 2]) -> Res<()> {
+        for p in door {
+            match self.body.dig(p) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// Flat ground with no bed: a staircase of 2 or 3 steps down (never straight down), its
+    /// opening above sealed with a block from inside. Each step is checked first: no lava or
+    /// water near, no gravel or sand overhead, solid ground under the new floor (no cave void).
+    fn dig_stairs(&mut self) -> Res<Shelter> {
+        let f = self.body.feet();
+        let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block to seal the stair".into()))?;
+        for (dx, dz) in SIDES {
+            let dir = (dx, dz);
+            // plan the whole staircase before the first dig
+            let mut cur = f;
+            let mut steps = Vec::new();
+            for _ in 0..STAIR_STEPS {
+                let next = {
+                    let body = &self.body;
+                    let view = |p: BlockPos| body.block(p);
+                    vein::stair_down(&view, cur, dir)
+                };
+                let Some(next) = next else { break };
+                if !self.stair_clear(next) {
+                    break;
+                }
+                steps.push(next);
+                cur = next;
+            }
+            if steps.len() < STAIR_MIN {
+                continue;
+            }
+            let mut trail = vec![f];
+            for &to in &steps {
+                let rules = self.rules();
+                for y in [to.1 + 1, to.1] {
+                    let p = BlockPos::new(to.0, y, to.2);
+                    let body = &self.body;
+                    if body.block(p).is_some_and(|n| !passable(n)) && !safe_to_dig(&|q| body.block(q), &rules, p) {
+                        return soft("a block on the stair is not safe to dig");
+                    }
+                    self.body.dig(p)?;
+                }
+                self.body.step(to)?;
+                trail.push(to);
+            }
+            // the opening: the cell beside the first step, level with the ground (above the stair)
+            let opening = BlockPos::new(f.0 + dx, f.1, f.2 + dz);
+            self.body.place_at(item, opening)?;
+            return Ok(Shelter { door: [opening, BlockPos::new(f.0 + dx, f.1 + 1, f.2 + dz)], dir: Some(dir), stairs: Some(trail) });
+        }
+        soft("no safe staircase from here")
+    }
+
+    /// A cell of a planned stair: the ground under it is solid, no liquid, no lava near, nothing
+    /// that falls above it.
+    fn stair_clear(&self, to: Cell) -> bool {
+        let view = |p: BlockPos| self.body.block(p);
+        let overhead_ok = (1..=2).all(|k| view(BlockPos::new(to.0, to.1 + k, to.2)).is_some_and(|n| !falls(n) && !liquid(n)));
+        overhead_ok && super::safety::no_lava_near(&view, to)
     }
 
     /// Dusk or night with little armor: shelter and wait for dawn. Called between rounds and
@@ -164,6 +246,9 @@ impl<B: Body> Run<B> {
             }
         }
         let mut tunnel = super::night_mine::Tunnel::start(self.body.feet(), shelter.dir);
+        if let Some(trail) = shelter.stairs.clone() {
+            tunnel.set_trail(trail);
+        }
         let (mut rests, mut turns) = (0, 0);
         while rests < WAIT_ROUNDS && turns < MAX_TURNS {
             turns += 1;
@@ -181,12 +266,14 @@ impl<B: Body> Run<B> {
             self.body.rest(2000)?;
             rests += 1;
         }
+        // a staircase's door is opened before the climb (the way up goes through it)
+        let stairs = shelter.stairs.is_some();
+        if stairs {
+            self.open_door(shelter.door)?;
+        }
         self.climb_out(&tunnel)?;
-        for p in shelter.door {
-            match self.body.dig(p) {
-                Ok(()) | Err(Fail::Soft(_)) => {}
-                Err(e) => return Err(e),
-            }
+        if !stairs {
+            self.open_door(shelter.door)?;
         }
         self.say("dawn: back to work");
         Ok(())

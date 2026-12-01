@@ -68,6 +68,7 @@ impl<B: Body> Run<B> {
         let mut last = String::new();
         let mut sword_tries = 0;
         for _ in 0..MAX_ROUNDS {
+            self.heartbeat();
             self.state.save();
             match self.mind_health() {
                 Err(Fail::Died) => {

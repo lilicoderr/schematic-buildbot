@@ -8,7 +8,10 @@ use super::safety::at;
 use crate::world::BlockPos;
 use super::state::State;
 use super::wood::Woods;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// The most silence allowed: a status line is printed at least this often while a run works.
+pub const BEAT: Duration = Duration::from_secs(20);
 
 /// Blocks the bot places under itself, cheapest first.
 pub const SCAFFOLD: [&str; 8] =
@@ -211,10 +214,11 @@ impl<B: Body> Run<B> {
         SCAFFOLD.into_iter().find(|s| inv.items.get(*s).is_some_and(|n| *n > 0))
     }
 
-    /// Once a minute: where the bot is, how it is, what it carries and what it is doing.
-    fn heartbeat(&mut self) {
+    /// Every [`BEAT`]: where the bot is, how it is, what it carries and what it is doing. Called
+    /// from every step and every planning round, so a line comes at least every 30 seconds.
+    pub(super) fn heartbeat(&mut self) {
         let now = Instant::now();
-        if self.last_beat.is_some_and(|t| now.duration_since(t).as_secs() < 60) {
+        if self.last_beat.is_some_and(|t| now < t + BEAT) {
             return;
         }
         self.last_beat = Some(now);

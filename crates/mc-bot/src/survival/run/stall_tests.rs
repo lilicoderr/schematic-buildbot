@@ -56,6 +56,20 @@ fn first_cobblestone(item: &str) -> (u64, u64, u128) {
     got
 }
 
+/// The progress rule: a status line at least every 30 seconds while a run works. A bot that has
+/// printed nothing for 21 seconds (the last line) is due one at its next step.
+#[test]
+fn a_progress_line_comes_at_least_every_thirty_seconds() {
+    let mut r = Run::new(Mock::new(lakeside), State::default());
+    let lines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    r.deadline = Some(Instant::now() + Duration::from_secs(60));
+    r.last_beat = Some(Instant::now() - Duration::from_secs(21));
+    r.upkeep().expect("a step with nothing to do");
+    assert!(lines.borrow().iter().any(|l| l.starts_with("status:")), "{:?}", lines.borrow());
+}
+
 #[test]
 fn the_first_cobblestone_on_a_lake_world_is_cheap() {
     let (looks, nodes, ms) = first_cobblestone("goal");
