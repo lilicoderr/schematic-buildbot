@@ -316,7 +316,7 @@ def setup4(r, p, c):
 def setup5(r, p, c):
     reset(r, p, 100, 0, dim="the_end", y=50)
     if GEAR_MODE == "iron":
-        give(r, p, ["cobblestone 128", "water_bucket"])
+        give(r, p, ["cobblestone 128", "water_bucket", "arrow 64"])  # with the iron set's 64: 128 arrows
         give_iron_gear(r, p)
         return
     give(r, p, GEAR[:6] + ["bow", "arrow 128", "cobblestone 128", "water_bucket", "cooked_beef 32", "shield"])
