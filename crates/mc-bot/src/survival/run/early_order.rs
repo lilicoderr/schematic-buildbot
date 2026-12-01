@@ -31,6 +31,8 @@ pub const LOGS_FIRST: u32 = 20;
 pub const STEP_LIMIT: Duration = Duration::from_secs(900);
 /// The whole meat phase (owner: about 10 minutes, then the goal's own stages go on).
 pub const MEAT_PHASE: Duration = Duration::from_secs(600);
+/// One try at the first cooked piece (per kind of meat in turn).
+pub const FIRST_TRY: Duration = Duration::from_secs(120);
 
 /// Beds (the early bed step and sleeping through the night in one) are OFF: the bot plays on a
 /// multiplayer server, so no bed and no wool hunt for one. The code stays, behind this switch.
@@ -233,18 +235,28 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit:
     }
     // the meat phase (any food animal) shares one bound: the steps of all kinds together
     let phase = Instant::now() + MEAT_PHASE.min(limit);
-    let mut steps = meat_steps(&run.body.carried(), stack);
-    // one cooked piece first: cooking is proven (furnace, fuel) before the stack is hunted
+    let mut steps: Vec<(&'static str, BTreeMap<String, u32>, Option<Duration>)> =
+        meat_steps(&run.body.carried(), stack).into_iter().map(|(n, w)| (n, w, None)).collect();
+    // one cooked piece first, of whichever kind is in reach (each try is short): cooking is
+    // proven (furnace, fuel) before the stack is hunted
     if cooked_total(&run.body.carried()) == 0 {
-        steps.insert(0, ("first cooked meat", BTreeMap::from([(MEATS[0].to_string(), 1)])));
+        let first: Vec<_> = MEATS
+            .iter()
+            .map(|k| ("first cooked meat", BTreeMap::from([(k.to_string(), 1)]), Some(FIRST_TRY)))
+            .collect();
+        steps.splice(0..0, first);
     }
-    for (name, wanted) in steps {
+    for (name, wanted, own) in steps {
         if run.state.meat_done || Instant::now() >= phase {
             break;
         }
+        // a first try is skipped once a piece is cooked
+        if own.is_some() && cooked_total(&run.body.carried()) > 0 {
+            continue;
+        }
         run.say(format!("early order: {name} {wanted:?}"));
         let outer = run.deadline;
-        let mine = phase;
+        let mine = own.map_or(phase, |t| (Instant::now() + t).min(phase));
         run.deadline = Some(outer.map_or(mine, |d| d.min(mine)));
         let outcome = run.run(&wanted);
         run.deadline = outer;
