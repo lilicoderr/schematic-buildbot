@@ -113,6 +113,12 @@ pub trait EnderBody {
 }
 
 const PATIENCE: u32 = 12;
+/// Idle rounds spent waiting in cover before the search walks about.
+const WAIT_ROUNDS: u32 = 4;
+const WAIT_MS: u64 = 5_000;
+/// Rounds spent resting off a refusal (rain, low health) before giving up.
+const MAX_WAITS: u32 = 12;
+const REFUSAL_WAIT_MS: u64 = 15_000;
 const MAX_ROUNDS: u32 = 120;
 const FIGHT_MS: u64 = 20_000;
 
@@ -120,6 +126,7 @@ const FIGHT_MS: u64 = 20_000;
 pub fn hunt<B: EnderBody>(body: &mut B, want: u32) -> Res<u32> {
     let start = body.count("ender_pearl");
     let mut idle = 0;
+    let mut waits = 0;
     for _ in 0..MAX_ROUNDS {
         let got = body.count("ender_pearl").saturating_sub(start);
         if got >= want {
@@ -127,16 +134,28 @@ pub fn hunt<B: EnderBody>(body: &mut B, want: u32) -> Res<u32> {
         }
         if let Some(why) = refusal(body.health(), body.strong(), body.raining()) {
             body.look_down()?;
-            return soft(why);
+            // rain passes and health comes back: rest and try again, but only for a bounded time
+            waits += 1;
+            if !body.strong() || waits > MAX_WAITS {
+                return soft(why);
+            }
+            body.rest(REFUSAL_WAIT_MS)?;
+            continue;
         }
         let seen = body.endermen();
         let Some(near) = seen.first().cloned() else {
+            // nothing in sight: count the round, then wait in cover before walking about
             idle += 1;
             if idle > PATIENCE {
                 return soft("no endermen found");
             }
-            body.look_down()?;
-            body.explore()?;
+            if idle <= WAIT_ROUNDS && body.take_cover()? {
+                body.look_down()?;
+                body.rest(WAIT_MS)?;
+            } else {
+                body.look_down()?;
+                body.explore()?;
+            }
             continue;
         };
         idle = 0;

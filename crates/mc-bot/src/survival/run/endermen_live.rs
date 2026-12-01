@@ -35,6 +35,11 @@ fn cover_here<B: Body>(b: &B, c: Cell) -> bool {
     is_cover(&|x| solid_at(b, x), &|x| water_at(b, x), c)
 }
 
+/// Walls on at least three sides at foot level: a pit. Digging out of one breaks its own wall.
+fn walled_here<B: Body>(b: &B, c: Cell) -> bool {
+    [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|(dx, dz)| solid_at(b, (c.0 + dx, c.1, c.2 + dz))).count() >= 3
+}
+
 fn tunnel_here<B: Body>(b: &B, c: Cell) -> Option<super::endermen::Tunnel> {
     tunnel_plan(&|x| solid_at(b, x), &|x| water_at(b, x), &|x| diggable_at(b, x), c)
 }
@@ -53,13 +58,22 @@ impl<B: Body> EnderBody for RunEnder<'_, B> {
     fn count(&self, item: &str) -> u32 { self.run.body.count(item) }
     fn endermen(&self) -> Vec<Ender> { self.run.body.endermen() }
     fn take_cover(&mut self) -> Res<bool> {
-        if cover_here(&self.run.body, self.run.body.feet()) {
+        let feet = self.run.body.feet();
+        if cover_here(&self.run.body, feet) {
             return Ok(true);
+        }
+        if walled_here(&self.run.body, feet) {
+            // in a pit that is not valid cover: the only way out is through its own walls, and
+            // the planner would dig them, so stay put
+            return Ok(false);
         }
         self.run.go(&|b, c| cover_here(b, c) || tunnel_here(b, c).is_some(), &|_| 0)?;
         let feet = self.run.body.feet();
         if cover_here(&self.run.body, feet) {
             return Ok(true);
+        }
+        if walled_here(&self.run.body, feet) {
+            return Ok(false);
         }
         let Some(plan) = tunnel_here(&self.run.body, feet) else { return Ok(false) };
         for step in &plan.steps {

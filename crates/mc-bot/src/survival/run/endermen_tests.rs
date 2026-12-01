@@ -90,6 +90,9 @@ struct Mock {
     log: Vec<&'static str>,
     kills_left: u32,
     explored: u32,
+    rested: u32,
+    /// Rests taken before the first explore (None: never explored).
+    explore_rests: Option<u32>,
 }
 
 impl EnderBody for Mock {
@@ -121,9 +124,14 @@ impl EnderBody for Mock {
     fn collect(&mut self, _: &[&str], _: f64) -> Res<()> { Ok(()) }
     fn explore(&mut self) -> Res<()> {
         self.explored += 1;
+        self.log.push("explore");
+        self.explore_rests.get_or_insert(self.rested);
         Ok(())
     }
-    fn rest(&mut self, _: u64) -> Res<()> { Ok(()) }
+    fn rest(&mut self, _: u64) -> Res<()> {
+        self.rested += 1;
+        Ok(())
+    }
 }
 
 fn mock() -> Mock {
@@ -150,6 +158,48 @@ fn refuses_weak_rainy_coverless_and_empty_nights() {
     assert!(hunt(&mut m, 1).is_err() && !m.log.contains(&"stare"));
     let mut m = Mock { seen: vec![], ..mock() };
     assert!(hunt(&mut m, 1).is_err() && m.explored > 5);
+    // rain and low health: rest and retry before giving up
+    let mut m = Mock { rain: true, ..mock() };
+    assert!(hunt(&mut m, 1).is_err() && m.rested > 1);
+}
+
+#[test]
+fn an_idle_hunt_takes_cover_and_waits_before_it_explores() {
+    let mut m = Mock { seen: vec![], ..mock() };
+    assert!(hunt(&mut m, 1).is_err());
+    assert_eq!(m.log.first(), Some(&"cover"), "cover first, not a walk out of the pit");
+    let before = m.explore_rests.expect("the search does explore in the end");
+    assert!(before >= 1, "explored after {before} rests, must wait in cover first");
+    assert!(m.explored > 5);
+}
+
+#[test]
+fn take_cover_never_digs_out_of_a_walled_pit() {
+    use super::endermen_live::RunEnder;
+    use super::explore::Explorer;
+    use super::mock::Mock as Body;
+    use crate::survival::run::ctx::Run;
+    use crate::survival::run::state::State;
+    use crate::world::BlockPos;
+    // a pit at (0,64,0) walled on four sides, no roof; a hill of stone to the +x side
+    fn world(p: BlockPos) -> &'static str {
+        let (x, y, z) = (p.x, p.y, p.z);
+        if x == 0 && z == 0 && (64..=66).contains(&y) {
+            "air"
+        } else if x >= 1 || (x.abs() + z.abs() == 1 && (y == 64 || y == 65)) || y <= 63 || y == 66 {
+            "stone"
+        } else {
+            "air"
+        }
+    }
+    let mut body = Body::new(world);
+    body.feet = (0, 64, 0);
+    body.inv.items.insert("iron_pickaxe".into(), 1);
+    let mut run = Run::new(body, State::default());
+    let mut ender = RunEnder { run: &mut run, explorer: Explorer::default(), clue: None };
+    let _ = ender.take_cover();
+    assert_eq!(run.body.dug, 0, "no digging out through the pit's own wall");
+    assert_eq!(run.body.feet, (0, 64, 0));
 }
 
 #[test]
