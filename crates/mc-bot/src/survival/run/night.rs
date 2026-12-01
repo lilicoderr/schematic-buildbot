@@ -379,7 +379,9 @@ impl<B: Body> Run<B> {
             let mut trail = vec![f];
             for &to in &steps {
                 let rules = self.rules();
-                for y in [to.1 + 1, to.1] {
+                // the cell two above the step too: the body still stands at the higher level while it
+                // crosses into this step, and that cell is where its head is (live R13)
+                for y in [to.1 + 2, to.1 + 1, to.1] {
                     let p = BlockPos::new(to.0, y, to.2);
                     let body = &self.body;
                     // open air (grass beside the stair, a cave's space) has nothing to break
@@ -417,6 +419,20 @@ impl<B: Body> Run<B> {
             // the stair's own drops seal it; a few more soft blocks when they fall short
             if SCAFFOLD.iter().all(|s| self.body.count(s) == 0) {
                 self.gather_soft(1)?;
+            }
+            // the cap over the bot's head was dug so that the walk could cross the steps: it is put
+            // back from inside, against the side of the ground beside it (in sight from the bot)
+            if let (Some(&last), Some(cap_item)) = (steps.last(), SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0)) {
+                let cap = BlockPos::new(last.0, last.1 + 2, last.2);
+                if self.body.block(cap).is_some_and(passable) {
+                    if let Err(e) = self.body.place_at(cap_item, cap) {
+                        self.say(format!("the cap over the stair's end is not placed: {e}"));
+                        for &c in trail.iter().rev().skip(1) {
+                            self.body.step(c)?;
+                        }
+                        return Err(e);
+                    }
+                }
             }
             let Some(item) = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0) else {
                 // nothing to seal with: back up to the surface, so the hut can be tried instead

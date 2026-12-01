@@ -39,6 +39,11 @@ impl Body for Mock {
         if self.refuse_steps.contains(&to) {
             return soft(format!("the step to {to:?} did not arrive (test refusal)"));
         }
+        // a step down: the body still stands at the higher level while it crosses into the lower
+        // cell, so the two cells above that cell at the higher level must be clear
+        if dy == -1 && !(passable(self.get(BlockPos::new(to.0, self.feet.1, to.2))) && passable(self.get(BlockPos::new(to.0, self.feet.1 + 1, to.2)))) {
+            return soft(format!("the body does not fit onto {to:?} from {:?}", self.feet));
+        }
         self.feet = to;
         self.breathe(if self.get(at(to)) == "water" { 10 } else { 4 });
         self.spider_tick();

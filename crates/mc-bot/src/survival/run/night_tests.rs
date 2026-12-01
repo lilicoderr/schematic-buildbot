@@ -487,6 +487,31 @@ fn a_hut_under_a_canopy_clears_the_leaves_over_the_bot_first_and_is_roofed() {
     assert_eq!(r.body.deaths, 0);
 }
 
+/// Stone one cell up beside the surface cell (the cell two above the first step's floor): the body
+/// walking down onto the first step still stands at the surface's height and needs that cell.
+fn ceiling_over_first_step(p: BlockPos) -> &'static str {
+    if p == BlockPos::new(1, 65, 0) {
+        "stone"
+    } else {
+        flat(p)
+    }
+}
+
+/// Live R13: "the step to (8, 75, 76) ended at (8, 76, 77)": the walk onto a step at a lower level
+/// is blocked by the stone two above that step, because the body is still at the higher level.
+/// The stair digs that cell too, and the stair is used.
+#[test]
+fn a_stair_whose_first_step_is_under_a_ceiling_digs_it_and_is_used() {
+    let mut r = run(ceiling_over_first_step, 12_100, 20);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(!lines.borrow().iter().any(|l| l.contains("a hut instead")), "the stair was refused: {:?}", lines.borrow());
+    assert_eq!(r.body.get(BlockPos::new(3, 61, 0)), "air", "the bottom step is dug: {:?}", lines.borrow());
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn: {:?}", lines.borrow());
+    assert_eq!(r.body.feet, (0, 64, 0), "back on the surface: {:?}", lines.borrow());
+    assert_eq!(r.body.deaths, 0);
+}
+
 /// Live R11: the second step of the stair did not arrive, and the hut was then built from the
 /// stair (not from the surface cell the night began on) and never completed. The refused step
 /// backs up to the surface, and the hut goes up from there.
