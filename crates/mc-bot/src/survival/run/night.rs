@@ -363,7 +363,7 @@ impl<B: Body> Run<B> {
     /// Flat ground with no bed: a staircase of 2 or 3 steps down (never straight down), its
     /// opening above sealed with a block from inside. Each step is checked first: no lava or
     /// water near, no gravel or sand overhead, solid ground under the new floor (no cave void).
-    fn dig_stairs(&mut self) -> Res<Shelter> {
+    pub(super) fn dig_stairs(&mut self) -> Res<Shelter> {
         let f = self.body.feet();
         // no block is needed to start: the stair is dug first and its drops seal it (see below)
         for (dx, dz) in SIDES {
@@ -431,20 +431,6 @@ impl<B: Body> Run<B> {
             if SCAFFOLD.iter().all(|s| self.body.count(s) == 0) {
                 self.gather_soft(1)?;
             }
-            // the cap over the bot's head was dug so that the walk could cross the steps: it is put
-            // back from inside, against the side of the ground beside it (in sight from the bot)
-            if let (Some(&last), Some(cap_item)) = (steps.last(), SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0)) {
-                let cap = BlockPos::new(last.0, last.1 + 2, last.2);
-                if self.body.block(cap).is_some_and(passable) {
-                    if let Err(e) = self.body.place_at(cap_item, cap) {
-                        self.say(format!("the cap over the stair's end is not placed: {e}"));
-                        for &c in trail.iter().rev().skip(1) {
-                            self.body.step(c)?;
-                        }
-                        return Err(e);
-                    }
-                }
-            }
             let Some(item) = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0) else {
                 // nothing to seal with: back up to the surface, so the hut can be tried instead
                 for &c in trail.iter().rev().skip(1) {
@@ -463,6 +449,35 @@ impl<B: Body> Run<B> {
                     self.body.step(c)?;
                 }
                 return Err(e);
+            }
+            // the head cell over the seal was dug so that the body could cross the step: it is
+            // closed from a jump on the bot's own cell (its support is the seal's top face). When
+            // that fails the seal is dug out again and the bot climbs out: no open stair is kept.
+            let over = BlockPos::new(up.0, up.1 + 1, up.2);
+            if self.body.block(over).is_some_and(passable) {
+                if let Err(e) = self.body.place_jump_at(item, over) {
+                    self.say(format!("the cell over the stair's seal is not closed: {e}"));
+                    let _ = self.body.dig(seal);
+                    for &c in trail.iter().rev().skip(1) {
+                        self.body.step(c)?;
+                    }
+                    return Err(e);
+                }
+            }
+            // the cap is put after that: it would block the jump's sight of the seal's top face
+            if let (Some(&last), Some(cap_item)) = (steps.last(), SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0)) {
+                let cap = BlockPos::new(last.0, last.1 + 2, last.2);
+                if self.body.block(cap).is_some_and(passable) {
+                    if let Err(e) = self.body.place_at(cap_item, cap) {
+                        self.say(format!("the cap over the stair's end is not placed: {e}"));
+                        let _ = self.body.dig(over);
+                        let _ = self.body.dig(seal);
+                        for &c in trail.iter().rev().skip(1) {
+                            self.body.step(c)?;
+                        }
+                        return Err(e);
+                    }
+                }
             }
             return Ok(Shelter { door: [seal, BlockPos::new(seal.x, seal.y + 1, seal.z)], dir: Some(dir), stairs: Some(trail) });
         }

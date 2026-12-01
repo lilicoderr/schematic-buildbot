@@ -567,3 +567,14 @@ fn a_real_sealed_pit_is_not_given_a_new_shelter() {
     assert!(!format!("{:?}", lines.borrow()).contains("sheltering"), "{:?}", lines.borrow());
     assert_eq!(r.body.count("cobblestone"), 12, "no block placed for a new shelter");
 }
+
+#[test]
+fn the_cell_over_the_stair_seal_is_closed_too() {
+    // live (stair-v2 trial 1): the head cell over the seal was dug so the body could cross the
+    // step, and it stayed open beside the bot (a zombie reached it); it is placed from a jump
+    let mut r = run(flat, 12_100, 20);
+    let shelter = r.dig_stairs().unwrap();
+    assert!(shelter.stairs.is_some());
+    assert_ne!(r.body.get(BlockPos::new(2, 63, 0)), "air", "the cell over the seal is closed");
+    assert_ne!(r.body.get(BlockPos::new(2, 62, 0)), "air", "the seal is placed");
+}

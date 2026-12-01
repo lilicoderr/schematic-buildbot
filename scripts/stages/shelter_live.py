@@ -28,6 +28,8 @@ SCENARIOS = {
     "hut-under-trees": (True, "grass_block", True),
     "hut-on-stone": (True, "stone", False),
     "underground-stair": (False, "grass_block", False),
+    "stair-on-stone": (False, "stone", False),
+    "stair-under-trees": (False, "grass_block", True),
 }
 FLOOR_Y = 70  # the floor block; the bot stands on it at FLOOR_Y + 1
 OFFSETS_ORTH = [(1, 0), (-1, 0), (0, 1), (0, -1)]
@@ -150,12 +152,15 @@ def run_trial(a, r, scenario, trial):
         f.unlink()
     # session one (setup only): the bot plans from its inventory at join, so the kit is given
     # right after join and the bot is saved on the site before the real session
+    r.cmd("time set 1000")  # day: no shelter step before the bot is on the site
     p, lf = launch(a, env, out / f"{scenario}_{trial}.warm.log", 3)
     try:
         if not joined(r, 120):
             rec["why"].append("bot never joined")
             return rec
         time.sleep(2)
+        r.cmd(f"execute in minecraft:overworld run tp {NAME} {x + 0.5} {FLOOR_Y + 1} {z + 0.5}")
+        time.sleep(3)
         r.cmd(f"gamemode survival {NAME}")
         r.cmd(f"clear {NAME}")
         r.cmd(f"effect clear {NAME}")
@@ -168,7 +173,7 @@ def run_trial(a, r, scenario, trial):
         f.unlink()
     # the real session
     r.cmd("gamerule doMobSpawning true")
-    r.cmd("time set 13000")
+    r.cmd("time set 1000")
     if force:
         env["SURVIVAL_FORCE_HUT"] = "1"
     log = out / f"{scenario}_{trial}.log"
@@ -177,7 +182,15 @@ def run_trial(a, r, scenario, trial):
         if not joined(r, 120):
             rec["why"].append("bot never rejoined")
             return rec
-        time.sleep(2)  # no teleport: the bot joins where the warm session left it, on the site
+        time.sleep(2)
+        r.cmd(f"execute in minecraft:overworld run tp {NAME} {x + 0.5} {FLOOR_Y + 1} {z + 0.5}")
+        time.sleep(3)
+        on = bot_pos(r)
+        rec["join_pos"] = list(on) if on else None
+        if on is None or abs(on[0] - (x + 0.5)) > 7 or abs(on[2] - (z + 0.5)) > 7:
+            rec["why"].append(f"bot not on the site: {on}")
+            return rec
+        r.cmd("time set 13000")
         if not wait_for(log, "sheltering until dawn", 150):
             rec["why"].append("no 'sheltering until dawn' line")
             return rec
