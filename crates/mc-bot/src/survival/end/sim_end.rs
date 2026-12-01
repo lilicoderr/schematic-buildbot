@@ -23,16 +23,23 @@ pub struct EndGrid {
     pub spikes: Vec<Spike>,
     /// Placed (Solid) and dug (Air) blocks.
     pub edits: HashMap<BlockPos, Kind>,
+    /// The main island and the pillars exist (off: only the edits, for a scenario built by hand).
+    pub island: bool,
 }
 
 impl EndGrid {
     pub fn new() -> EndGrid {
-        EndGrid { spikes: spikes_with(ORDER), edits: HashMap::new() }
+        EndGrid { spikes: spikes_with(ORDER), edits: HashMap::new(), island: true }
+    }
+
+    /// Nothing natural at all: the void, with only the blocks a scenario places.
+    pub fn blank() -> EndGrid {
+        EndGrid { spikes: Vec::new(), edits: HashMap::new(), island: false }
     }
 
     fn natural(&self, p: BlockPos) -> Kind {
         let (x, z) = (f64::from(p.x) + 0.5, f64::from(p.z) + 0.5);
-        if p.y < GROUND && p.y >= GROUND - 4 && x.hypot(z) < ISLAND_RADIUS {
+        if self.island && p.y < GROUND && p.y >= GROUND - 4 && x.hypot(z) < ISLAND_RADIUS {
             return Kind::Solid;
         }
         for s in &self.spikes {
@@ -479,6 +486,16 @@ impl super::driver::EndBody for Sim {
     fn tick(&mut self) -> Result<(), crate::survival::run::Fail> {
         self.advance();
         Ok(())
+    }
+}
+
+impl Sim {
+    /// A sim with no natural island, pillars or crystals (a scenario places its own blocks).
+    pub fn blank() -> Sim {
+        let mut s = Sim::new();
+        s.grid = EndGrid::blank();
+        s.crystals.clear();
+        s
     }
 }
 

@@ -239,4 +239,47 @@ mod crossing {
         run(&mut sim, &mut fight, 200, |_| false);
         assert!(sim.feet.x > 97.0 && sim.void_deaths == 0, "{:?}", sim.feet);
     }
+
+    /// Live: the bridge deck at y 48 ends beside a solid mass (x 41..48) whose top is 8 blocks up.
+    /// No ground walk reaches the island; the bot must climb the mass (a stair dug into it, or a
+    /// pillar) and then reach the island centre. No void death, no stall at the bridge end.
+    fn wall_island() -> (Sim, Vec3) {
+        let mut sim = Sim::blank();
+        for x in 0..=6 {
+            for z in -2..=2 {
+                sim.grid.edits.insert(BlockPos::new(x, 47, z), Kind::Solid);
+            }
+        }
+        for x in 41..=48 {
+            for z in -2..=2 {
+                for y in 40..=55 {
+                    sim.grid.edits.insert(BlockPos::new(x, y, z), Kind::Solid);
+                }
+            }
+        }
+        sim.feet = Vec3::new(0.5, 48.0, 0.5);
+        (sim, Vec3::new(45.5, 48.0, 0.5))
+    }
+
+    #[test]
+    fn stalled_at_the_wall_the_bot_pillars_up_and_walks_on() {
+        let (mut sim, goal) = wall_island();
+        sim.feet = Vec3::new(40.5, 48.0, 0.5);
+        sim.blocks = 20;
+        let mut fight = Fight::new(Exit::Stay).approaching(goal);
+        run(&mut sim, &mut fight, 600, |s| s.on_ground && s.feet.y >= 55.5 && super::super::route::ground_reach(&s.grid, s.feet, goal));
+        assert!(super::super::route::ground_reach(&sim.grid, sim.feet, goal), "{:?} blocks {}", sim.feet, sim.blocks);
+        assert!(sim.feet.y >= 55.5, "{:?}", sim.feet);
+        assert_eq!(sim.void_deaths, 0);
+    }
+
+    #[test]
+    fn the_bot_climbs_the_island_wall_from_the_bridge_end() {
+        let (mut sim, goal) = wall_island();
+        let mut fight = Fight::new(Exit::Stay).approaching(goal);
+        run(&mut sim, &mut fight, 2400, |s| s.on_ground && super::super::route::ground_reach(&s.grid, s.feet, goal));
+        assert!(super::super::route::ground_reach(&sim.grid, sim.feet, goal), "not on the island: {:?} log {:?}", sim.feet, sim.bridge_log);
+        assert!(sim.feet.y >= 55.5, "{:?}", sim.feet);
+        assert_eq!(sim.void_deaths, 0);
+    }
 }

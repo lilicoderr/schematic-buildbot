@@ -115,17 +115,36 @@ pub fn ground_reach(grid: &dyn Grid, from: Vec3, goal: Vec3) -> bool {
 /// walk to the edge cell facing it and a bridge across the gap from there. `crossings` counts the
 /// bridges already tried; `Err` says why it cannot be done (the fight then carries on where it is).
 pub fn approach(o: &super::Obs, goal: Vec3, crossings: u32) -> Result<Option<super::EndAct>, &'static str> {
-    if !o.on_ground || ground_reach(o.grid, o.feet, goal) {
-        return Ok(None);
-    }
-    if crossings >= MAX_CROSSINGS {
-        return Err("the bridges did not reach the island");
+    // in the air (a bridge leg or a pillar's jump): nothing to decide until the bot lands
+    if !o.on_ground {
+        return Ok(Some(super::EndAct::Idle));
     }
     let dir = crate::survival::moves::gap::direction(o.feet, goal);
     let (cx, cy, cz) = (o.feet.x.floor() as i32, o.feet.y.floor() as i32, o.feet.z.floor() as i32);
+    // a solid block level with the feet, toward the goal: the walk cannot step onto it, so pillar
+    // up beside it (a block under the feet, one jump at a time) until the top is level
+    let wall_at_feet = o.grid.kind(BlockPos::new(cx + dir.0, cy, cz + dir.1)).is_solid();
+    let wall_at_head = o.grid.kind(BlockPos::new(cx + dir.0, cy + 1, cz + dir.1)).is_solid();
+    let far = o.feet.horiz_dist(goal) > 1.5;
+    if far && wall_at_feet && o.blocks > 0 {
+        return Ok(Some(super::EndAct::Rise { place: BlockPos::new(cx, cy, cz) }));
+    }
+    if ground_reach(o.grid, o.feet, goal) {
+        return Ok(None);
+    }
     // floor ahead: walk to the last cell of the platform first, so the bridge starts at the edge
     if o.grid.kind(BlockPos::new(cx + dir.0, cy - 1, cz + dir.1)).is_solid() && free(o.grid, cx + dir.0, cy, cz + dir.1) {
         return Ok(Some(super::EndAct::Walk { to: Vec3::new(f64::from(cx + dir.0) + 0.5, o.feet.y, f64::from(cz + dir.1) + 0.5) }));
+    }
+    // a wall of the island ahead, no gap to bridge: pillar up beside it while blocks last
+    if wall_at_feet || wall_at_head {
+        if o.blocks <= 0 {
+            return Err("a wall of the island ahead and no blocks to pillar up beside it");
+        }
+        return Ok(Some(super::EndAct::Rise { place: BlockPos::new(cx, cy, cz) }));
+    }
+    if crossings >= MAX_CROSSINGS {
+        return Err("the bridges did not reach the island");
     }
     crate::survival::moves::gap::plan(o.grid, o.feet, goal, false, false, o.blocks)?;
     Ok(Some(super::EndAct::Cross { goal }))
