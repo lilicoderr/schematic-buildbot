@@ -23,6 +23,10 @@ pub struct Boats {
     pub mounted: bool,
 }
 
+fn delta(b: &mut PacketBuf) -> Option<f64> {
+    Some(f64::from(b.read_i16().ok()?) / 4096.0)
+}
+
 fn vec3(b: &mut PacketBuf) -> Option<Vec3> {
     Some(Vec3::new(
         b.read_f64().ok()?,
@@ -56,6 +60,14 @@ impl Boats {
                 let to = vec3(b)?;
                 if let Some(boat) = self.boat.as_mut().filter(|x| x.0 == eid) {
                     boat.1 = to;
+                }
+            }
+            // a boat moves with its rider: small moves come as deltas (1/4096 block each)
+            CB_MOVE_ENTITY_POS | CB_MOVE_ENTITY_POS_ROT => {
+                let eid = b.read_varint().ok()?;
+                if let Some(boat) = self.boat.as_mut().filter(|x| x.0 == eid) {
+                    let (dx, dy, dz) = (delta(b)?, delta(b)?, delta(b)?);
+                    boat.1 = Vec3::new(boat.1.x + dx, boat.1.y + dy, boat.1.z + dz);
                 }
             }
             CB_REMOVE_ENTITIES => {
@@ -170,5 +182,27 @@ impl Hands {
         };
         self.equip(boat)?;
         sail(self, f64::from(x) + 0.5, f64::from(z) + 0.5).map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_boat_follows_its_moves_as_deltas() {
+        let mut boats = Boats {
+            boat: Some((9, Vec3::new(10.0, 63.0, 5.0))),
+            ..Default::default()
+        };
+        // a move of +2 and -1 block (1/4096 block units), no height change
+        let mut b = PacketBuf::new();
+        b.write_varint(9);
+        b.write_i16(2 * 4096);
+        b.write_i16(0);
+        b.write_i16(-4096);
+        boats.apply(CB_MOVE_ENTITY_POS, &mut b, 1);
+        let pos = boats.boat.expect("still watched").1;
+        assert!((pos.x - 12.0).abs() < 1e-9 && (pos.y - 63.0).abs() < 1e-9 && (pos.z - 4.0).abs() < 1e-9, "{pos:?}");
     }
 }

@@ -1,5 +1,6 @@
 //! The loop's side of water: breath, coming up in time, and choosing how to cross.
 
+use crate::survival::act::boat_sail::boat_cell;
 use super::body::{soft, Body, Fail, Res};
 use super::ctx::Run;
 use super::moves::WaterMode;
@@ -234,17 +235,14 @@ impl<B: Body> Run<B> {
     }
 }
 
-/// Whether a boat can be put on the water from `c`: water within 2.5 blocks horizontally, at the
-/// feet's level or the two below it, with no water above it (the same cells `act::boat_sail`
-/// clicks on).
+/// Whether a boat can be put on the water from `c`: a boat cell (see `act::boat_sail::boat_cell`)
+/// within 2.5 blocks horizontally, at the feet's level or the two below it.
 pub(super) fn can_launch<B: Body>(body: &B, c: Cell) -> bool {
     let water = |x: i32, y: i32, z: i32| body.block(at((x, y, z))) == Some("water");
     (-2..=2).any(|dx| {
         (-2..=2).any(|dz| {
             f64::from(dx * dx + dz * dz).sqrt() <= 2.5
-                && (c.1 - 2..=c.1).any(|y| {
-                    water(c.0 + dx, y, c.2 + dz) && !water(c.0 + dx, y + 1, c.2 + dz)
-                })
+                && (c.1 - 2..=c.1).any(|y| boat_cell(&water, c.0 + dx, y, c.2 + dz))
         })
     })
 }

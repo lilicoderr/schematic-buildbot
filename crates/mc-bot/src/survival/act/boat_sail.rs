@@ -3,7 +3,7 @@
 //! tested without a server; [`super::boat_live`] is the real one.
 
 use super::boat::*;
-use crate::world::Vec3;
+use crate::world::{look_at, Vec3, EYE_HEIGHT};
 use mc_proto::buf::PacketBuf;
 use std::io;
 
@@ -44,6 +44,15 @@ fn ticks(w: &mut dyn Wire, n: u32, until: &dyn Fn(&dyn Wire) -> bool) -> io::Res
     Ok(until(w))
 }
 
+/// Whether a boat can be put on the water cell (x, y, z): water with air above it, and water on
+/// its four sides at the same level. The boat's box (about 1.4 blocks wide) then rests on water;
+/// a click on the first water next to the bank puts the box over the bank, and the server refuses.
+pub fn boat_cell(water: &dyn Fn(i32, i32, i32) -> bool, x: i32, y: i32, z: i32) -> bool {
+    water(x, y, z)
+        && !water(x, y + 1, z)
+        && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|&(dx, dz)| water(x + dx, y, z + dz))
+}
+
 /// The surface of the water nearest the bot, within `reach` blocks, as the point to click.
 fn spot(w: &dyn Wire, reach: i32, toward: (f64, f64)) -> Option<Vec3> {
     let f = w.feet();
@@ -53,7 +62,7 @@ fn spot(w: &dyn Wire, reach: i32, toward: (f64, f64)) -> Option<Vec3> {
         for dz in -reach..=reach {
             for y in (by - 2)..=by {
                 let (x, z) = (bx + dx, bz + dz);
-                if !w.water(x, y, z) || w.water(x, y + 1, z) {
+                if !boat_cell(&|x, y, z| w.water(x, y, z), x, y, z) {
                     continue;
                 }
                 let p = Vec3::new(f64::from(x) + 0.5, f64::from(y) + 0.88, f64::from(z) + 0.5);
@@ -74,7 +83,11 @@ fn place(w: &mut dyn Wire, toward: (f64, f64)) -> io::Result<(i32, Vec3)> {
         };
         w.arm(at);
         w.look(at)?;
-        w.send(SB_USE_ITEM, use_item(seq, 0.0, 0.0))?;
+        // the server takes the ray for the boat from the yaw and pitch sent with this use, not
+        // from the last move: 0, 0 looks at the horizon and misses the water (no boat, item kept)
+        let f = w.feet();
+        let (yaw, pitch) = look_at(Vec3::new(f.x, f.y + EYE_HEIGHT, f.z), at);
+        w.send(SB_USE_ITEM, use_item(seq, yaw, pitch))?;
         if ticks(w, 20, &|w| w.boat().is_some())? {
             return Ok(w.boat().expect("seen"));
         }
@@ -149,8 +162,8 @@ fn take_back(w: &mut dyn Wire) -> io::Result<()> {
         w.send(SB_INTERACT, hit(id))?;
         ticks(w, 10, &|w| w.boat().is_none())?;
     }
-    if w.boat().is_some() {
-        return trouble("the boat would not break");
+    if let Some((_, at)) = w.boat() {
+        return trouble(&format!("the boat would not break (boat {at:?}, bot {:?})", w.feet()));
     }
     w.pick_up()
 }

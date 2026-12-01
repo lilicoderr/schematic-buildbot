@@ -134,6 +134,7 @@ impl Body for Fighter {
     fn sleep_in_bed(&mut self, at: BlockPos) -> Res<()> { Body::sleep_in_bed(&mut self.hands, at) }
     fn wake_up(&mut self) -> Res<()> { Body::wake_up(&mut self.hands) }
     fn health(&self) -> f32 { self.hands.vitals.health }
+    fn air(&self) -> Option<i32> { Body::air(&self.hands) }
     fn hostiles_near(&self, at: Cell, radius: f64) -> u32 {
         let at = crate::nav::cell_feet(at);
         self.tracker.mobs().iter().filter(|m| m.pos.dist(at) <= radius).count() as u32
