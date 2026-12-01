@@ -22,6 +22,9 @@ impl Body for Mock {
     fn carried(&self) -> Inventory {
         self.inv.clone()
     }
+    fn worn(&self) -> Inventory {
+        self.worn.clone()
+    }
     fn free_slots(&self) -> usize {
         let used: usize = self.inv.items.values().map(|n| (*n as usize).div_ceil(64)).sum();
         self.slots.saturating_sub(used + self.inv.tools.len())

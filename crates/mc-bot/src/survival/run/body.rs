@@ -30,6 +30,14 @@ pub fn soft<T>(why: impl Into<String>) -> Res<T> {
     Err(Fail::Soft(why.into()))
 }
 
+/// What the planner counts as owned: the bag and what is worn. Only planning reads this; the
+/// bag alone (`carried`) is what crafting, storing and dropping work on.
+pub fn owned<B: Body + ?Sized>(body: &B) -> Inventory {
+    let mut have = body.carried();
+    have.absorb(body.worn());
+    have
+}
+
 /// One crafting job: grid rows of item names ("" is a hole).
 #[derive(Debug, Clone)]
 pub struct CraftJob {
@@ -51,8 +59,14 @@ pub trait Body {
     fn feet(&self) -> Cell;
     /// Block name at `p`; `None` while the chunk is not loaded.
     fn block(&self, p: BlockPos) -> Option<&'static str>;
-    /// The carried items, tools with their remaining durability.
+    /// The carried items, tools with their remaining durability. Worn armor and the off-hand are
+    /// not in here (see [`Body::worn`]), so no action that works on the bag reaches for them.
     fn carried(&self) -> Inventory;
+    /// The armor worn and the off-hand item. Planning counts these as owned (see [`owned`]);
+    /// nothing crafts, stores or drops them.
+    fn worn(&self) -> Inventory {
+        Inventory::default()
+    }
     fn free_slots(&self) -> usize;
     fn food(&self) -> i32;
 

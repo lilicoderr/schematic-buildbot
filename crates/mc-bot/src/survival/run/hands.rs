@@ -53,6 +53,16 @@ impl Body for Hands {
         }
         out
     }
+    /// Armor slots 5..=8 and the off-hand (slot 45); `carried` reads the bag only.
+    fn worn(&self) -> Inventory {
+        let mut out = Inventory::default();
+        for i in (5..9).chain(std::iter::once(45)) {
+            if let Some(Some(stack)) = self.inv.player.slots.get(i) {
+                out.add(self.item_name(stack.item), stack.count.max(0) as u32, None);
+            }
+        }
+        out
+    }
     fn free_slots(&self) -> usize {
         self.inv.free_storage_slots()
     }
