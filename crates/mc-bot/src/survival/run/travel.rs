@@ -31,7 +31,9 @@ impl<B: Body> Run<B> {
         let seen: std::cell::RefCell<HashMap<crate::world::BlockPos, Option<&'static str>>> = Default::default();
         let view = |p| *seen.borrow_mut().entry(p).or_insert_with(|| self.body.block(p));
         let zone = self.zone_cost();
-        find(&view, gear, self.body.feet(), goal, estimate, &Costs { banned: &HashSet::new(), extra: &zone }, limits)
+        let way = find(&view, gear, self.body.feet(), goal, estimate, &Costs { banned: &HashSet::new(), extra: &zone }, limits);
+        self.remember_shore(gear);
+        way
     }
 
     pub fn plan_way(
@@ -43,7 +45,17 @@ impl<B: Body> Run<B> {
     ) -> Option<Vec<Move>> {
         let view = |p| self.body.block(p);
         let zone = self.zone_cost();
-        find(&view, &self.gear(), self.body.feet(), goal, estimate, &Costs { banned, extra: &zone }, limits)
+        let gear = self.gear();
+        let way = find(&view, &gear, self.body.feet(), goal, estimate, &Costs { banned, extra: &zone }, limits);
+        self.remember_shore(&gear);
+        way
+    }
+
+    /// Keep the dry ground a search found while in water, for the next search in that water.
+    fn remember_shore(&self, gear: &super::moves::Gear) {
+        if let Some(shore) = gear.found.take() {
+            *self.shore.borrow_mut() = Some(shore);
+        }
     }
 
     /// The way [`Self::plan_way`] would take with no keep-away zones (for comparing the two).
@@ -86,6 +98,9 @@ impl<B: Body> Run<B> {
         // the swim budget carries over replans: only dry ground starts a new one
         let wet = self.body.block(at(step.to)) == Some("water");
         self.swim_run = if wet { self.swim_run + 1 } else { 0 };
+        if !wet {
+            *self.shore.borrow_mut() = None;
+        }
         if self.body.feet() != step.to {
             return soft(format!("ended at {:?} instead of {:?}", self.body.feet(), step.to));
         }
@@ -105,8 +120,24 @@ impl<B: Body> Run<B> {
         out
     }
 
-    /// Go to a cell satisfying `goal`.
+    /// Go to a cell satisfying `goal`. The water budget is settled on every exit (see `settle_water`).
     pub fn go(&mut self, goal: &dyn Fn(&B, Cell) -> bool, estimate: &dyn Fn(Cell) -> u32) -> Res<()> {
+        let out = self.go_walk(goal, estimate);
+        self.settle_water(&out);
+        out
+    }
+
+    /// Forget the swim count and the shore found when the walk ends on dry ground or dead; a walk
+    /// that ends still in water keeps them, so the cap is not reset by stopping in the water.
+    pub(super) fn settle_water<T>(&mut self, out: &Res<T>) {
+        let dead = matches!(out, Err(Fail::Died));
+        if dead || self.body.block(at(self.body.feet())) != Some("water") {
+            self.swim_run = 0;
+            *self.shore.borrow_mut() = None;
+        }
+    }
+
+    fn go_walk(&mut self, goal: &dyn Fn(&B, Cell) -> bool, estimate: &dyn Fn(Cell) -> u32) -> Res<()> {
         // keep-away applies while this walk runs; the no-detour flag is cleared on every exit
         let _walk = WalkScope::begin();
         let mut banned = HashSet::new();
@@ -176,6 +207,7 @@ impl<B: Body> Run<B> {
         let out = self.travel_legs(x, z, near, &dist);
         self.toward = None;
         self.water = Default::default();
+        self.settle_water(&out);
         out
     }
 

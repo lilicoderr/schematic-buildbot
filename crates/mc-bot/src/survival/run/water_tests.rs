@@ -305,3 +305,35 @@ fn a_bot_70_blocks_from_a_far_goal_takes_the_nearer_shore_and_does_not_freeze() 
     assert!(r.body.feet.0 >= 81, "{:?}", r.body.feet);
     assert_eq!(r.body.drowned, 0);
 }
+
+/// Water without any shore, as far as anyone can see.
+fn endless(p: BlockPos) -> &'static str {
+    match p.y {
+        63.. => "air",
+        52..=62 => "water",
+        _ => "stone",
+    }
+}
+
+#[test]
+fn a_search_for_a_shore_that_is_not_there_gives_up_in_time() {
+    // no dry ground anywhere: the wide search stops at its clock and the straight swim is taken
+    let mut mock = Mock::new(endless);
+    mock.feet = (0, 62, 0);
+    let r = Run::new(mock, State::default());
+    let began = std::time::Instant::now();
+    let way = r.plan_way(&|c| c.0 >= 1_000_000, &|_| 0, &std::collections::HashSet::new(), super::path::NEAR);
+    assert!(began.elapsed() < std::time::Duration::from_secs(6), "{:?}", began.elapsed());
+    assert!(way.is_some_and(|w| !w.is_empty()));
+}
+
+#[test]
+fn the_swim_count_is_settled_when_a_walk_ends_on_land_with_an_error() {
+    let mut mock = Mock::new(lake);
+    mock.feet = (0, 63, 0);
+    let mut r = Run::new(mock, State::default());
+    r.swim_run = 20;
+    let out = r.go(&|_, _| false, &|_| 0);
+    assert!(out.is_err());
+    assert_eq!(r.swim_run, 0);
+}

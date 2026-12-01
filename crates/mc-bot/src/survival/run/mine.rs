@@ -7,7 +7,7 @@ use super::gather::{Quarry, DROPS};
 use super::path::Limits;
 
 /// A search for the way to one block is short: the targets are the nearest ones.
-const MINE: Limits = Limits { nodes: 6_000, radius: 32 };
+const MINE: Limits = Limits { nodes: 6_000, radius: 32, clock: None };
 use std::collections::HashSet;
 
 impl<B: Body> Run<B> {

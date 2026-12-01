@@ -71,6 +71,8 @@ pub struct Run<B: Body> {
     pub(super) boat_fails: u32,
     /// Blocks swum in a row so far (dry ground resets it; see `do_move`).
     pub(super) swim_run: u32,
+    /// Dry ground found for the water being crossed (kept until the bot is out of it).
+    pub(super) shore: std::cell::RefCell<Option<crate::nav::Cell>>,
     /// The (x, z) a long walk is heading to, for telling why no way was found.
     pub(super) toward: Option<(i32, i32)>,
     /// Breath, tracked from the time spent with the head under water.
@@ -113,6 +115,7 @@ impl<B: Body> Run<B> {
             water: Default::default(),
             boat_fails: 0,
             swim_run: 0,
+            shore: Default::default(),
             toward: None,
             breath: Default::default(),
             protected: Vec::new(),
@@ -182,7 +185,8 @@ impl<B: Body> Run<B> {
         let inv = self.body.carried();
         let tools = inv.tools.iter().map(|t| t.0.clone()).collect();
         let scaffold = SCAFFOLD.iter().filter_map(|s| inv.items.get(*s)).sum();
-        Gear { tools, scaffold, may_dig: !self.walk_only, water: self.water, swim_run: self.swim_run, rules: self.rules(), checked: Default::default(), signs: Default::default() }
+        let shore = *self.shore.borrow();
+        Gear { tools, scaffold, may_dig: !self.walk_only, water: self.water, swim_run: self.swim_run, shore, found: Default::default(), rules: self.rules(), checked: Default::default(), signs: Default::default() }
     }
 
     /// What may not be damaged, and what is the bot's own.

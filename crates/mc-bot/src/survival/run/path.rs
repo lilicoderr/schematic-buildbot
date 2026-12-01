@@ -7,17 +7,21 @@ use super::water::MAX_SWIM;
 use crate::nav::Cell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub nodes: usize,
     /// Horizontal distance from the start the search may go.
     pub radius: i32,
+    /// Wall-clock budget, when the search has one (a timed-out search finds nothing).
+    pub clock: Option<Duration>,
 }
 
-pub const NEAR: Limits = Limits { nodes: 30_000, radius: 48 };
-/// The search for the nearest dry ground when the bot is in water: it may have to go far.
-pub const WIDE: Limits = Limits { nodes: 250_000, radius: 160 };
+pub const NEAR: Limits = Limits { nodes: 30_000, radius: 48, clock: None };
+/// The search for the nearest dry ground when the bot is in water: it may have to go far, but
+/// never for long (the air runs out meanwhile).
+pub const WIDE: Limits = Limits { nodes: 250_000, radius: 160, clock: Some(Duration::from_millis(1500)) };
 /// Blocks of the straight-line swim taken when no dry ground is known at all.
 const STRAIGHT: usize = 32;
 
@@ -39,9 +43,14 @@ pub struct Costs<'a> {
 
 /// `estimate` is a lower guess of the cost left (0 for a plain nearest-goal search).
 ///
-/// No planned way swims on for more than [`MAX_SWIM`] blocks in a row, whoever asks. A bot that
-/// stands in water and cannot reach its goal under that cap is taken to the nearest dry standable
-/// cell instead (uncapped, so it is never trapped), and the caller plans again from there.
+/// `estimate` is a lower guess of the cost left (0 for a plain nearest-goal search).
+///
+/// A planned way over water swims on for at most [`MAX_SWIM`] blocks in a row, whoever asks. The
+/// one exception is survival: a bot in water with no goal under that cap is taken to the nearest
+/// dry standable cell (uncapped, so it is never trapped), or, when no dry ground is found in time,
+/// a straight-line swim of up to [`STRAIGHT`] blocks toward the goal. The shore found is kept in
+/// `gear.found` for the caller, and a shore known from earlier in the same water (`gear.shore`) is
+/// tried first.
 pub fn find(
     view: &View,
     gear: &Gear,
@@ -57,12 +66,18 @@ pub fn find(
     if view(at(start)) != Some("water") {
         return None;
     }
-    // in water and no goal under the cap: the nearest dry ground, however far, then straight on
     let dry = |c: Cell| {
         view(at(c)).is_some_and(|n| n != "water" && passable(n))
             && view(at((c.0, c.1 - 1, c.2))).is_some_and(carries)
     };
+    if let Some(shore) = gear.shore.filter(|&s| dry(s)) {
+        let near_shore = |c: Cell| ((c.0 - shore.0).abs() + (c.2 - shore.2).abs()) as u32 * 10;
+        if let Some(way) = search(view, gear, start, &|c| c == shore, &near_shore, costs, WIDE, false) {
+            return Some(way);
+        }
+    }
     if let Some(way) = search(view, gear, start, &dry, &|_| 0, costs, WIDE, false) {
+        *gear.found.borrow_mut() = way.last().map(|m| m.to);
         return Some(way);
     }
     straight(view, gear, start, estimate)
@@ -109,6 +124,7 @@ fn search(
     let mut came: HashMap<Cell, (Cell, Move)> = HashMap::new();
     let mut open = BinaryHeap::from([Reverse((estimate(start), 0u32, start))]);
     let mut expanded = 0;
+    let started = Instant::now();
     while let Some(Reverse((_, cost, cell))) = open.pop() {
         if best.get(&cell).is_some_and(|&b| b < cost) {
             continue;
@@ -127,6 +143,11 @@ fn search(
         EXPANDED.with(|e| e.set(e.get() + 1));
         if expanded > limits.nodes {
             return None;
+        }
+        if let Some(budget) = limits.clock {
+            if expanded % 256 == 0 && started.elapsed() > budget {
+                return None;
+            }
         }
         for step in moves(view, gear, cell) {
             let to = step.to;

@@ -58,6 +58,10 @@ pub struct Gear {
     pub water: WaterMode,
     /// Blocks already swum in a row before this search (the cap counts them when the bot is wet).
     pub swim_run: u32,
+    /// Dry ground found earlier in the same water (tried first when the bot is still wet).
+    pub shore: Option<Cell>,
+    /// Set by a search that found dry ground: the cell it leads to (read back by the caller).
+    pub found: RefCell<Option<Cell>>,
     pub rules: Rules,
     /// Answers of the dig rules; a `Gear` lives for one search over an unchanging view.
     pub checked: RefCell<HashMap<BlockPos, bool>>,
