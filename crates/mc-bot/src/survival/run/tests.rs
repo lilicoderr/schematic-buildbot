@@ -249,3 +249,20 @@ fn sword_first_makes_an_attempt_by_day_in_the_overworld() {
     run.sword_first(&want("stone_sword", 1), &mut tries).unwrap();
     assert_eq!(tries, 1);
 }
+
+/// Live R13: the gather of cobblestone ran 21 minutes with no item gained and no step taken, and
+/// nothing said why. With no progress past the limit, the task says so and gives up.
+#[test]
+fn a_gathering_with_no_progress_says_why_and_gives_up() {
+    let mut mock = Mock::new(oaks);
+    mock.inv.add("wooden_pickaxe", 1, Some(59));
+    mock.inv.add("wooden_sword", 1, Some(59));
+    let mut r = run(mock, State::default());
+    r.no_progress_limit = Duration::ZERO;
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    r.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    let outcome = r.run(&want("cobblestone", 10));
+    assert_ne!(outcome, Outcome::Done, "{:?}", lines.borrow());
+    assert!(lines.borrow().iter().any(|l| l.contains("no item gained and no step taken")), "{:?}", lines.borrow());
+}

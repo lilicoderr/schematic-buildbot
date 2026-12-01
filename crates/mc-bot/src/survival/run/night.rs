@@ -395,7 +395,9 @@ impl<B: Body> Run<B> {
                     // the step did not arrive: say what the blocks are, back up to the surface, so the
                     // hut is built from the cell the night began on
                     let blocks: Vec<&str> = [to.1 + 1, to.1, to.1 - 1].iter().map(|&y| self.body.block(BlockPos::new(to.0, y, to.2)).unwrap_or("unknown")).collect();
-                    self.say(format!("stair step to {to:?} did not arrive ({e}); head, foot, floor: {}", blocks.join(" ")));
+                    let from = trail.last().copied();
+                    let at = self.body.feet();
+                    self.say(format!("stair step from {from:?} to {to:?} did not arrive (at {at:?}; {e}); head, foot, floor: {}", blocks.join(" ")));
                     for &c in trail.iter().rev().skip(1) {
                         self.body.step(c)?;
                     }

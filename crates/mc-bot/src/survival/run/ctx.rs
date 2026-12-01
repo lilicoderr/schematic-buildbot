@@ -52,6 +52,9 @@ pub struct Run<B: Body> {
     /// Raw food items whose hunt found no animal after its bounded tries: left out of the goal
     /// (and logged) so the run goes on with the rest. Cleared when a hunt for them succeeds.
     pub(super) no_prey: std::collections::BTreeSet<String>,
+    /// How long a gathering may go with no item gained and no step taken before it gives up
+    /// and says why (the runner then moves on to the next task).
+    pub(super) no_progress_limit: std::time::Duration,
     /// The night check runs (from `upkeep`): not entered again from inside it.
     pub(super) in_night: bool,
     /// Where the portal stands in each dimension the bot has used one in (the way back).
@@ -140,6 +143,7 @@ impl<B: Body> Run<B> {
             fake_ores: 0,
             night_noted: None,
             no_prey: std::collections::BTreeSet::new(),
+            no_progress_limit: std::time::Duration::from_secs(90),
             in_night: false,
             portal_in,
             end_portal,
@@ -248,7 +252,7 @@ impl<B: Body> Run<B> {
         }
         self.last_beat = Some(now);
         let inv = self.body.carried();
-        let key = ["log", "planks", "cobblestone", "coal", "raw_iron", "iron_ingot", "bread", "beef", "porkchop", "diamond"];
+        let key = ["log", "planks", "cobblestone", "coal", "raw_iron", "iron_ingot", "bread", "beef", "porkchop", "diamond", "sword", "mutton", "chicken", "rabbit"];
         let items: Vec<String> = inv.items.iter()
             .filter(|(k, _)| key.iter().any(|w| k.contains(w)))
             .map(|(k, n)| format!("{k}:{n}")).collect();

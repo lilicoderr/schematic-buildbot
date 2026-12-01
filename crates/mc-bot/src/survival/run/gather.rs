@@ -6,6 +6,7 @@ use super::explore::{mining_level, Explorer};
 use crate::survival::plan::data::Data;
 use crate::survival::plan::tools::can_harvest;
 use std::collections::HashSet;
+use std::time::Instant;
 
 /// Explore rounds without one more item before the task is given up.
 const PATIENCE: u32 = 120;
@@ -47,6 +48,8 @@ impl<B: Body> Run<B> {
         let mut idle = 0;
         let mut misses = 0;
         let mut best = self.tally(quarry);
+        let mut last_progress = Instant::now();
+        let mut last_feet = self.body.feet();
         let item = quarry.items.first().copied().unwrap_or("?");
         for round in 0.. {
             if self.tally(quarry) >= quarry.total {
@@ -77,9 +80,21 @@ impl<B: Body> Run<B> {
             let have = self.tally(quarry);
             if have > best {
                 (best, idle, misses) = (have, 0, 0);
+                last_progress = Instant::now();
                 if have >= quarry.total {
                     break;
                 }
+            }
+            // the stall watchdog: progress is an item gained or a step taken. Without either for
+            // the limit, the task says why and gives up, so the runner moves on (upkeep ran above)
+            if self.body.feet() != last_feet {
+                last_feet = self.body.feet();
+                last_progress = Instant::now();
+            }
+            if last_progress.elapsed() > self.no_progress_limit {
+                let secs = self.no_progress_limit.as_secs();
+                self.say(format!("{item}: no item gained and no step taken for {secs} s: moving on"));
+                return soft(format!("no progress on {item} for {secs} s"));
             }
             idle += 1;
             if idle > PATIENCE {
