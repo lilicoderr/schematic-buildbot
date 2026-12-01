@@ -108,6 +108,9 @@ impl Wire for Hands {
         self.apply();
         Ok(())
     }
+    fn alive(&self) -> io::Result<()> {
+        Hands::alive(self)
+    }
     fn pick_up(&mut self) -> io::Result<()> {
         let items: Vec<i32> = self
             .boat_items()

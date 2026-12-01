@@ -55,6 +55,11 @@ pub trait NetherBody: View {
     fn cross_gap(&mut self, _goal: Cell) -> Result<bool> {
         Ok(false)
     }
+    /// Water too wide to bridge: row a boat over it toward `goal` (day only, see
+    /// [`lake_ahead`]). `Ok(true)`: the bot moved; `Ok(false)`: no boat is made here.
+    fn row_over(&mut self, _goal: Cell) -> Result<bool> {
+        Ok(false)
+    }
     /// Mobs in sight as (entity type id, distance); bodies that cannot see mobs report none.
     fn mobs_near(&self) -> Vec<(i32, f64)> {
         Vec::new()
@@ -220,6 +225,68 @@ impl NetherBody for Hands {
         self.alive()?;
         Ok(Hands::cell(self) != here)
     }
+
+    fn row_over(&mut self, goal: Cell) -> Result<bool> {
+        let here = Hands::cell(self);
+        // no boat at night (mobs on the shore and the water), none for water a bridge could do
+        if Hands::is_night(self) || lake_ahead(&*self, here, goal).is_none_or(|w| w < ROW_WIDTH) {
+            return Ok(false);
+        }
+        // a boat needs water within its reach to launch from; without it the dead end stands
+        let near_water = (-2..=2).any(|dx| (-2..=2).any(|dz| self.block_name(BlockPos::new(here.0 + dx, here.1 - 1, here.2 + dz)) == Some("water")));
+        if !near_water {
+            return Ok(false);
+        }
+        if Hands::row_across(self, goal.0, goal.2).is_err() {
+            return boat_failed(self.alive(), Hands::cell(self) != here);
+        }
+        // the trip ends on the shore; a head still under water is brought up first (never more than 40 blocks)
+        let at = Hands::cell(self);
+        if self.block_name(BlockPos::new(at.0, at.1 + 1, at.2)) == Some("water") {
+            Hands::come_up(self)?;
+        }
+        Ok(Hands::cell(self) != here)
+    }
+}
+
+/// The widest water (in blocks) that [`wet_line`] swims across; the boat takes everything wider.
+pub const SWIM_WIDTH: u32 = 16;
+
+/// Boats row over water at least this wide; narrower water is swum (see [`SWIM_WIDTH`]).
+pub const ROW_WIDTH: u32 = SWIM_WIDTH + 1;
+
+/// What a failed boat trip means for the journey. A dead or disconnected bot is an error; any
+/// other failure (no planks, no water to launch from, knocked out of the boat) leaves the dead
+/// end to be reported as before. `moved`: the bot may have got part way, so the legs go on.
+fn boat_failed(alive: Result<()>, moved: bool) -> Result<bool> {
+    alive.map(|()| moved)
+}
+
+/// Water on the straight line from `here` toward `goal`, counted up to the first dry cell past
+/// it (`None` where the line runs into blocks not loaded yet). Looks 256 blocks along at most.
+pub fn lake_ahead(v: &dyn View, here: Cell, goal: Cell) -> Option<u32> {
+    let (dx, dz) = (goal.0 - here.0, goal.2 - here.2);
+    let n = dx.abs().max(dz.abs()).min(256);
+    let mut wet = 0;
+    for k in 1..=n {
+        let (x, z) = (here.0 + dx * k / n, here.2 + dz * k / n);
+        let mut top = None;
+        for y in (here.1 - 2..=here.1 + 1).rev() {
+            match v.block(BlockPos::new(x, y, z))? {
+                "air" => {}
+                name => {
+                    top = Some(name);
+                    break;
+                }
+            }
+        }
+        match top {
+            Some("water") => wet += 1,
+            Some(_) if wet > 0 => return Some(wet),
+            _ => {}
+        }
+    }
+    Some(wet)
 }
 
 fn wet_cell(v: &dyn View, c: Cell) -> bool {
@@ -228,7 +295,7 @@ fn wet_cell(v: &dyn View, c: Cell) -> bool {
 
 /// A walk straight toward `goal` through water: one feet cell per block along the longer axis,
 /// the floor followed up or down by a step. Ends on the first dry cell past the water. `None`
-/// when the line has no water, no dry ground past it, or more than 16 water blocks.
+/// when the line has no water, no dry ground past it, or more than [`SWIM_WIDTH`] water blocks.
 pub fn wet_line(v: &dyn View, here: Cell, goal: Cell) -> Option<Vec<Cell>> {
     let (dx, dz) = (f64::from(goal.0 - here.0), f64::from(goal.2 - here.2));
     let n = dx.abs().max(dz.abs());
@@ -256,7 +323,7 @@ pub fn wet_line(v: &dyn View, here: Cell, goal: Cell) -> Option<Vec<Cell>> {
         }
         if wet_cell(v, c) {
             wet += 1;
-            if wet > 16 {
+            if wet > SWIM_WIDTH as i32 {
                 return None;
             }
         } else if wet > 0 {
@@ -295,5 +362,40 @@ mod wet_tests {
         let route = wet_line(&Beach, (0, 64, 0), (20, 64, 0)).expect("a way across the water");
         assert!(route.iter().any(|c| c.1 == 63 && (3..=7).contains(&c.0)), "{route:?}");
         assert_eq!(route.last().copied(), Some((8, 64, 0)), "{route:?}");
+    }
+
+    /// Stone below, sand at y 63 with `.0` water blocks from x 3 on, air above.
+    struct Strip(i32);
+
+    impl View for Strip {
+        fn block(&self, p: BlockPos) -> Option<&'static str> {
+            Some(match (p.y, p.x) {
+                (y, _) if y <= 62 => "stone",
+                (63, x) if (3..3 + self.0).contains(&x) => "water",
+                (63, _) => "sand",
+                _ => "air",
+            })
+        }
+
+        fn fluid_level(&self, _: BlockPos) -> Option<u8> {
+            None
+        }
+    }
+
+    #[test]
+    fn every_water_width_is_swum_or_rowed_and_never_both() {
+        for width in 1..=40 {
+            let view = Strip(width);
+            let swim = wet_line(&view, (0, 64, 0), (60, 64, 0)).is_some();
+            let row = lake_ahead(&view, (0, 64, 0), (60, 64, 0)).is_some_and(|w| w >= ROW_WIDTH);
+            assert!(swim != row, "width {width}: swim {swim}, row {row}");
+        }
+    }
+
+    #[test]
+    fn a_failed_boat_trip_is_a_dead_end_unless_the_bot_is_gone() {
+        assert!(matches!(boat_failed(Ok(()), false), Ok(false)));
+        assert!(matches!(boat_failed(Ok(()), true), Ok(true)));
+        assert!(boat_failed(fail::<()>("disconnected: kicked"), false).is_err());
     }
 }

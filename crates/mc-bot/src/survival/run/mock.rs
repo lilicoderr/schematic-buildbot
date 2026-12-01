@@ -45,6 +45,9 @@ pub struct Mock {
     /// What the arbiter sees of the mobs around.
     pub threat: super::arbiter::Threat,
     pub armor: u32,
+    /// Hostile mobs the body knows of (`Body::foes`) and the armour pieces worn (`Body::worn_armor`).
+    pub foes: Vec<super::body::Foe>,
+    pub worn: Vec<&'static str>,
     /// Offset from the death cell at which what was carried lies after `respawn` (`None`: it just vanishes).
     pub spill: Option<(i32, i32, i32)>,
     /// How many times the loop looked at a block (a cost measure for the tests).
@@ -63,6 +66,8 @@ pub struct Mock {
     pub drowned: u32,
     /// Boats rowed.
     pub rowed: u32,
+    /// The dimension the body knows it is in (`None`: unknown).
+    pub dim: Option<crate::survival::nether::dimension::Dim>,
 }
 
 impl Mock {
@@ -71,8 +76,8 @@ impl Mock {
             terrain, changed: HashMap::new(), inv: Inventory::default(), feet: (0, 64, 0),
             drops: Vec::new(), chests: HashMap::new(), dug: 0, die_at_dig: None, lose_at_dig: None,
             deaths: 0, slots: 36, hunger: 20, animals: Vec::new(), fed: Vec::new(), swings: 0, ages: HashMap::new(),
-            health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, spill: None,
-            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0,
+            health: 20.0, meals: 0, creepers: Vec::new(), threat: Default::default(), armor: 0, foes: Vec::new(), worn: Vec::new(), spill: None,
+            looks: std::cell::Cell::new(0), blazes: Vec::new(), camp_log: Vec::new(), time: None, hostiles: 0, mob_at_dig: None, air: 300, drowned: 0, rowed: 0, dim: None,
         }
     }
 

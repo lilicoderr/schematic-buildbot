@@ -73,6 +73,28 @@ fn nothing_is_gathered_in_sight_of_piglins_without_gold_armor() {
     assert_eq!(body.block(p(3, 64, 0)), Some("quartz"));
 }
 
+/// A lake 130 blocks wide along the line to the goal, with dry shore on both ends and no way round.
+fn wide_lake() -> Synth {
+    let mut w = Synth::flat("netherrack");
+    w.fill((30, 159), (63, 63), (-300, 300), "water");
+    w
+}
+
+#[test]
+fn a_lake_too_wide_to_bridge_is_rowed_over_and_the_journey_goes_on() {
+    let mut body = Fake::new(wide_lake(), (0, 64, 0), &[]);
+    body.boat = true;
+    travel(&mut body, (200, 64, 0), &mut no_guard).expect("over the lake");
+    assert_eq!(body.cell(), (200, 64, 0));
+}
+
+#[test]
+fn without_a_boat_a_wide_lake_still_ends_the_journey_on_the_shore() {
+    let mut body = Fake::new(wide_lake(), (0, 64, 0), &[]);
+    assert!(travel(&mut body, (200, 64, 0), &mut no_guard).is_err());
+    assert!(body.cell().0 < 30, "{:?}", body.cell());
+}
+
 #[test]
 fn a_wither_skeleton_is_not_a_reason_to_stop_a_journey_without_a_bridge() {
     // the rule itself is tested in safety.rs; a plain walk with one in sight still goes on

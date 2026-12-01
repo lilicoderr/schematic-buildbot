@@ -64,7 +64,7 @@ pub fn travel_until(body: &mut dyn NetherBody, target: Cell, arrived: &dyn Fn(Ce
             continue;
         }
         let Some(leg) = closest(&*body, here, &|c| distance(c, target)) else {
-            if crossings < MAX_CROSSINGS && body.cross_gap(target)? {
+            if crossings < MAX_CROSSINGS && (body.cross_gap(target)? || body.row_over(target)?) {
                 crossings += 1;
                 continue;
             }
@@ -74,8 +74,8 @@ pub fn travel_until(body: &mut dyn NetherBody, target: Cell, arrived: &dyn Fn(Ce
         let now = distance(body.cell(), target);
         stalled = if now < record { 0 } else { stalled + 1 };
         record = record.min(now);
-        if stalled >= 1 && crossings < MAX_CROSSINGS && body.cross_gap(target)? {
-            // over the lava (or ravine) by a bridge: the legs go on from the far side
+        if stalled >= 1 && crossings < MAX_CROSSINGS && (body.cross_gap(target)? || body.row_over(target)?) {
+            // over the lava (or ravine) by a bridge, or the lake by a boat: the legs go on from the far side
             crossings += 1;
             stalled = 0;
             continue;

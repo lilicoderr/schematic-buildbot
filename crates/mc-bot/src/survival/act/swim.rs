@@ -1,6 +1,6 @@
 //! Swimming along a planned route: the wet part of a walk, with breath kept.
 
-use super::error::Result;
+use super::error::{fail, Result};
 use super::session::Hands;
 use crate::nav::{cell_feet, Cell};
 use crate::swim::Breath;
@@ -47,7 +47,7 @@ impl Hands {
     }
 
     /// Rise through the water to where the head is in the air (never more than 40 blocks).
-    pub(super) fn come_up(&mut self) -> Result<()> {
+    pub(crate) fn come_up(&mut self) -> Result<()> {
         for _ in 0..40 {
             let c = self.cell();
             if !self.head_under(c) {
@@ -64,6 +64,11 @@ impl Hands {
             self.client.swim_to(cell_feet(above))?;
             self.apply();
         }
-        self.alive()
+        self.alive()?;
+        // still under water (no air above, or 40 blocks rose): the caller must not walk on as if safe
+        if self.head_under(self.cell()) {
+            return fail("could not rise out of the water");
+        }
+        Ok(())
     }
 }

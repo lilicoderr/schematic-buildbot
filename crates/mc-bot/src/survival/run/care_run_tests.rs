@@ -148,6 +148,24 @@ fn a_recovery_counts_only_when_items_are_in_the_bag() {
 }
 
 #[test]
+fn a_death_in_the_nether_is_not_fetched_at_its_coordinates_in_the_overworld() {
+    use crate::survival::nether::dimension::Dim;
+    let mut mock = Mock::new(flat);
+    mock.feet = (20, 64, 20);
+    mock.dim = Some(Dim::Nether);
+    mock.spill = Some((0, -2, 0));
+    mock.inv.add("cobblestone", 5, None);
+    let mut r = run(mock);
+    let log = logged(&mut r);
+    r.recover().unwrap();
+    let lines = log.borrow();
+    assert!(!lines.iter().any(|l| l.contains("items recovered") || l.contains("empty-handed")), "no walk to the Nether coordinates: {lines:?}");
+    assert!(lines.iter().any(|l| l.contains("not going back")), "a clear line says why: {lines:?}");
+    assert_eq!(r.body.dimension(), Some(Dim::Overworld), "the respawn is in the Overworld");
+    assert_eq!(r.state.death, None, "the record is done with, the re-gear goes on");
+}
+
+#[test]
 fn a_spare_stone_pickaxe_is_planned_before_the_last_one_wears_out() {
     let has = |r: &Run<Mock>| r.current_plan(&want("stick", 1)).tasks.iter().any(|t| t.action.output().0 == "stone_pickaxe");
     let mut worn = Mock::new(flat);

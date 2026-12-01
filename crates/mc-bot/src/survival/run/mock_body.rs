@@ -210,6 +210,12 @@ impl Body for Mock {
     fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
         self.hostiles
     }
+    fn foes(&self) -> Vec<super::body::Foe> {
+        self.foes.clone()
+    }
+    fn worn_armor(&self) -> Vec<&'static str> {
+        self.worn.clone()
+    }
     fn armor_points(&self) -> u32 {
         self.armor
     }
@@ -247,6 +253,10 @@ impl Body for Mock {
         }
         self.inv = Inventory::default();
         self.health = 20.0;
+        // the respawn is always in the Overworld
+        if self.dim.is_some() {
+            self.dim = Some(crate::survival::nether::dimension::Dim::Overworld);
+        }
         Ok(())
     }
     fn animals(&self, radius: f64) -> Vec<Animal> {
@@ -317,6 +327,9 @@ impl Body for Mock {
     }
     fn crop_age(&self, p: BlockPos) -> Option<u8> {
         matches!(self.get(p), "wheat" | "carrots" | "potatoes" | "beetroots").then(|| self.ages.get(&p).copied().unwrap_or(0))
+    }
+    fn dimension(&self) -> Option<crate::survival::nether::dimension::Dim> {
+        self.dim
     }
     fn day_time(&self) -> Option<i64> {
         self.time
