@@ -16,6 +16,10 @@ pub const BOAT_PLANKS: u32 = 5;
 const BOAT_SETUP: f64 = 250.0;
 /// A swim this wide is slow and open to drowned and hunger: it counts double beyond it.
 const LONG_SWIM: f64 = 60.0;
+/// Widest water swum while a boat or a way round exists. Beyond it a swim is taken only when
+/// nothing else can be done: the breath is the server's, but a long swim is still a long way
+/// from air for a bot with no boat.
+pub const MAX_SWIM: u32 = 32;
 /// Blocks kept in the inventory after a bridge.
 const BRIDGE_RESERVE: u32 = 16;
 
@@ -37,7 +41,8 @@ pub struct Water {
     /// Straight-line distance to the far shore.
     pub direct: u32,
     pub blocks: u32,
-    pub planks: u32,
+    /// A boat is carried, or can be made here (planks and a crafting table).
+    pub boat: bool,
 }
 
 /// Ticks of each way, `None` where it cannot be done.
@@ -53,21 +58,23 @@ pub fn estimates(w: &Water) -> [(Crossing, Option<f64>); 4] {
         ),
         (
             Crossing::Boat,
-            (w.planks >= BOAT_PLANKS && w.width >= 30).then_some(BOAT_SETUP + width * BOAT),
+            (w.boat && w.width >= 30).then_some(BOAT_SETUP + width * BOAT),
         ),
     ]
 }
 
-/// Walk around when the detour is under twice the distance; else the quickest of the rest.
+/// Walk around when the detour is under twice the distance; else the quickest way across.
+/// Water wider than [`MAX_SWIM`] is not swum while a way round, a bridge or a boat exists.
 pub fn choose(w: &Water) -> Crossing {
     if w.around
         .is_some_and(|a| f64::from(a) < 2.0 * f64::from(w.direct.max(1)))
     {
         return Crossing::Around;
     }
+    let swim_ok = w.width <= MAX_SWIM;
     estimates(w)
         .into_iter()
-        .filter(|(c, t)| *c != Crossing::Around && t.is_some())
+        .filter(|(c, t)| t.is_some() && (swim_ok || *c != Crossing::Swim))
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
         .map_or(Crossing::Swim, |(c, _)| c)
 }

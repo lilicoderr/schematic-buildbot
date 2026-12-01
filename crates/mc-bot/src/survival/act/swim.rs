@@ -35,7 +35,11 @@ impl Hands {
             let ticks = self.client.swim_to(target)?;
             self.apply();
             self.alive()?;
-            air.pass(self.head_under(self.cell()), ticks);
+            match self.air {
+                // the server's reading already has the ticks of this swim in it
+                Some(reading) => air.air = reading,
+                None => air.pass(self.head_under(self.cell()), ticks),
+            }
             if air.low() && self.head_under(self.cell()) {
                 // a soft stop: the walk ends here and the caller plans again (never walks on from here)
                 self.come_up()?;

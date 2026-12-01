@@ -45,6 +45,9 @@ pub struct Hands {
     pub day_time: Option<i64>,
     /// Rain is falling (game events 1 and 2).
     pub raining: bool,
+    /// Air supply in ticks as the server last sent it for the bot's own entity (`None` until the
+    /// first change: the server sends nothing while the bot stays out of water at full air).
+    pub air: Option<i32>,
 }
 
 impl Hands {
@@ -82,7 +85,7 @@ impl Hands {
 
     pub fn new(client: PlayClient) -> Self {
         let vitals = Vitals { health: 20.0, food: 20, saturation: 5.0 };
-        Hands { client, inv: Inventory::default(), drops: Drops::default(), eyes: Default::default(), animals: Default::default(), boats: Default::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None, raining: false }
+        Hands { client, inv: Inventory::default(), drops: Drops::default(), eyes: Default::default(), animals: Default::default(), boats: Default::default(), vitals, opened: None, picked_up: Vec::new(), placed: Default::default(), protected: Default::default(), smelt_limit: super::smelt::PER_ITEM, watch: &[], watched: Default::default(), day_time: None, raining: false, air: None }
     }
 
     /// Apply the tapped packets to the survival state.
@@ -95,6 +98,13 @@ impl Hands {
     fn on_packet(&mut self, id: i32, b: &mut PacketBuf) {
         if self.watch.contains(&id) {
             self.watched.push_back((id, b.clone()));
+        }
+        if id == ids::CB_SET_ENTITY_DATA {
+            self.on_own_air(&mut b.clone());
+        }
+        if id == crate::survival::nether::dimension::CB_RESPAWN {
+            // a new player entity: the air of the old one says nothing about it
+            self.air = None;
         }
         let ok = match id {
             ids::CB_CONTAINER_SET_CONTENT => self.inv.on_content(b),
@@ -143,6 +153,14 @@ impl Hands {
         self.inv.open = Some(Window { id, ..Default::default() });
         self.opened = Some((id, menu));
         Some(())
+    }
+
+    /// The server's air supply for the bot itself, from its own entity data (the server sends
+    /// the bot's own changes to it: `TrackedEntity` sends to the player's connection too).
+    fn on_own_air(&mut self, b: &mut PacketBuf) {
+        if let Some(air) = own_air(self.client.entity_id, b) {
+            self.air = Some(air);
+        }
     }
 
     fn on_health(&mut self, b: &mut PacketBuf) -> Option<()> {
@@ -239,5 +257,59 @@ impl Hands {
     /// How many of `name` are in the inventory.
     pub fn count_of(&self, name: &str) -> i32 {
         self.client.ver.tables.item_id(name).map_or(0, |id| self.inv.count(id))
+    }
+}
+
+/// The air supply that an entity data packet (`b`, after its id) sets for entity `me`: `None`
+/// for another entity, or when the packet has no air value.
+pub fn own_air(me: i32, b: &mut PacketBuf) -> Option<i32> {
+    use crate::survival::combat::wire::{entity_data, DataValue};
+    if b.read_varint().ok()? != me {
+        return None;
+    }
+    entity_data(b).into_iter().find_map(|(index, value)| match (index, value) {
+        (crate::data::entities::DATA_AIR_SUPPLY, DataValue::Int(air)) => Some(air),
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::own_air;
+    use mc_proto::buf::PacketBuf;
+
+    /// Entity data as the server writes it: index, serializer id, value; 0xff ends it.
+    fn entity_data(eid: i32, entries: &[(u8, i32, i32)]) -> PacketBuf {
+        let mut b = PacketBuf::new();
+        b.write_varint(eid);
+        for &(index, serializer, value) in entries {
+            b.write_u8(index);
+            b.write_varint(serializer);
+            b.write_varint(value);
+        }
+        b.write_u8(0xff);
+        b
+    }
+
+    #[test]
+    fn the_bots_own_air_is_read_from_its_entity_data() {
+        // flags byte (serializer 0 = byte, here 0), then air (index 1, serializer 1 = int)
+        let mut b = PacketBuf::new();
+        b.write_varint(7);
+        b.write_u8(0);
+        b.write_varint(0);
+        b.write_u8(0);
+        b.write_u8(1);
+        b.write_varint(1);
+        b.write_varint(237);
+        b.write_u8(0xff);
+        assert_eq!(own_air(7, &mut b), Some(237));
+    }
+
+    #[test]
+    fn another_entitys_air_and_packets_without_air_are_ignored() {
+        assert_eq!(own_air(7, &mut entity_data(8, &[(1, 1, 150)])), None);
+        assert_eq!(own_air(7, &mut entity_data(7, &[(0, 1, 3)])), None);
+        assert_eq!(own_air(7, &mut entity_data(7, &[(1, 1, 300)])), Some(300));
     }
 }

@@ -1,6 +1,6 @@
 use super::boat::*;
-use super::boat_sail::{sail, Wire};
-use crate::world::Vec3;
+use super::boat_sail::{boat_cell, sail, Wire};
+use crate::world::{look_at, Vec3, EYE_HEIGHT};
 use mc_proto::buf::PacketBuf;
 use std::io;
 
@@ -127,6 +127,8 @@ struct Fake {
     hp: i32,
     picked: bool,
     ticks: u32,
+    /// Where the boat was armed to appear.
+    origin: Option<Vec3>,
     /// The bot cannot get out of the boat (sneaking does not dismount it).
     stuck: bool,
 }
@@ -143,6 +145,7 @@ impl Fake {
             picked: false,
             ticks: 0,
             stuck: false,
+            origin: None,
         }
     }
 }
@@ -150,7 +153,19 @@ impl Fake {
 impl Wire for Fake {
     fn send(&mut self, id: i32, body: PacketBuf) -> io::Result<()> {
         match id {
-            57 if self.armed => self.boat = Some((77, Vec3::new(0.5, 63.0, 1.5))),
+            57 if self.armed => {
+                // the boat appears only where the use's own yaw and pitch point (the server's ray)
+                let mut b = body.clone();
+                let (_, _) = (b.read_varint().unwrap(), b.read_varint().unwrap());
+                let (yaw, pitch) = (b.read_f32().unwrap(), b.read_f32().unwrap());
+                let eye = Vec3::new(self.feet.x, self.feet.y + EYE_HEIGHT, self.feet.z);
+                if let Some(o) = self.origin {
+                    let (want_yaw, want_pitch) = look_at(eye, o);
+                    if (yaw - want_yaw).abs() < 0.01 && (pitch - want_pitch).abs() < 0.01 {
+                        self.boat = Some((77, o));
+                    }
+                }
+            }
             22 => {
                 let mut b = body.clone();
                 let (_, action) = (b.read_varint().unwrap(), b.read_varint().unwrap());
@@ -192,8 +207,9 @@ impl Wire for Fake {
     fn water(&self, _x: i32, y: i32, z: i32) -> bool {
         y <= 62 && (0..30).contains(&z)
     }
-    fn arm(&mut self, _: Vec3) {
+    fn arm(&mut self, at: Vec3) {
         self.armed = true;
+        self.origin = Some(at);
     }
     fn boat(&self) -> Option<(i32, Vec3)> {
         self.boat
@@ -244,4 +260,13 @@ fn a_bot_still_seated_after_the_row_keeps_its_boat() {
     assert!(e.to_string().contains("could not get out"), "{e}");
     assert!(!w.picked, "take_back ran while the bot was still in the boat");
     assert!(w.boat.is_some(), "the boat was broken while the bot sat in it");
+}
+
+#[test]
+fn a_boat_cell_is_water_all_round_so_the_box_stays_off_the_bank() {
+    // bank at x <= 1, water (surface at y 62) from x = 2 on
+    let water = |x: i32, y: i32, _z: i32| x >= 2 && y == 62;
+    assert!(!boat_cell(&water, 2, 62, 0), "its west side is the bank");
+    assert!(boat_cell(&water, 3, 62, 0));
+    assert!(!boat_cell(&water, 3, 61, 0), "no water at that level");
 }

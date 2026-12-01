@@ -146,6 +146,9 @@ impl Body for Hands {
     fn health(&self) -> f32 {
         self.vitals.health
     }
+    fn air(&self) -> Option<i32> {
+        self.air
+    }
     fn wear_best(&mut self) -> Res<()> {
         let r = Hands::wear_best(self);
         sorted(self, r).map(drop)
