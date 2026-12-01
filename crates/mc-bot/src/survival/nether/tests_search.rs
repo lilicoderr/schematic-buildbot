@@ -1,5 +1,6 @@
 //! Lava pool and fortress search, exploration and the dry-run texts.
 
+use super::body::NetherBody;
 use super::report::{cast_plan, cast_text, portal_text, trip_text};
 use super::search::{explore, find_fortress, lava_pools, waypoints, MAX_WAYPOINTS};
 use super::tests_build::Fake;
@@ -63,4 +64,46 @@ fn dry_run_texts_say_what_is_needed_and_that_it_is_untested() {
     let wanted = BTreeMap::from([("quartz_block".to_string(), 2)]);
     let text = trip_text(&plan(&wanted, &Inventory::default()), &Inventory::default());
     assert!(text.contains("quartz") && text.contains("still needed"), "{text}");
+}
+
+#[test]
+fn the_nether_search_walks_toward_a_warped_forest_clue() {
+    use super::search::{seek_enders, EnderSearch};
+    use crate::nav::Cell;
+    let mut w = Synth::flat("netherrack");
+    w.set(BlockPos::new(28, 63, 0), "warped_nylium");
+    let mut body = Fake::new(w, (0, 64, 0), &[]);
+    let mut state = EnderSearch::default();
+    seek_enders(&mut body, &mut state).unwrap();
+    assert!(body.cell().0 >= 22, "walked toward the clue, at {:?}", body.cell());
+    assert_eq!(state.clue, Some((28, 63, 0)), "the clue is remembered");
+    let _: Cell = body.cell();
+}
+
+#[test]
+fn the_nether_search_never_enters_or_stands_beside_lava() {
+    use super::search::{seek_enders, EnderSearch};
+    let mut w = Synth::flat("netherrack");
+    w.fill((10, 14), (63, 63), (-3, 3), "lava");
+    w.set(BlockPos::new(28, 63, 0), "warped_nylium");
+    let mut body = Fake::new(w, (0, 64, 0), &[]);
+    seek_enders(&mut body, &mut EnderSearch::default()).unwrap();
+    assert!(!body.trail.is_empty());
+    for c in &body.trail {
+        assert_ne!(body.world.block(BlockPos::new(c.0, c.1, c.2)), Some("lava"), "stepped in lava at {c:?}");
+        assert_ne!(body.world.block(BlockPos::new(c.0, c.1 - 1, c.2)), Some("lava"), "stood over lava at {c:?}");
+    }
+    assert!(body.cell().0 >= 22, "went around the lake, at {:?}", body.cell());
+}
+
+#[test]
+fn an_enderman_in_sight_stops_the_nether_walk_before_it_starts() {
+    use super::search::{seek_enders, EnderSearch, ENDERMAN_ID};
+    let mut w = Synth::flat("netherrack");
+    w.set(BlockPos::new(28, 63, 0), "warped_nylium");
+    let mut body = Fake::new(w, (0, 64, 0), &[]);
+    body.mobs = vec![(ENDERMAN_ID, 20.0)];
+    assert!(seek_enders(&mut body, &mut EnderSearch::default()).is_ok());
+    assert!(body.trail.is_empty(), "stopped at once, the hunt looks again");
+    assert_eq!(body.cell(), (0, 64, 0));
 }

@@ -6,7 +6,7 @@ use super::body::NetherBody;
 use super::travel::{travel_until, Guard};
 use super::world::{is, View};
 use crate::nav::Cell;
-use crate::survival::act::error::Result;
+use crate::survival::act::error::{fail, Result};
 use crate::world::BlockPos;
 use std::collections::HashSet;
 
@@ -160,4 +160,63 @@ pub fn explore<T>(
         }
     }
     Ok(look(&*body))
+}
+
+/// Where a Nether enderman search stands between calls: the warped forest seen (or remembered),
+/// the origin of the spiral and how far along it the search is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnderSearch {
+    pub clue: Option<Cell>,
+    pub origin: Option<Cell>,
+    pub waypoint: i32,
+}
+
+/// Spacing of the enderman spiral, in blocks.
+pub const ENDER_LEG: i32 = 40;
+/// Sideways reach of the warped forest look.
+pub const CLUE_RADIUS: i32 = 48;
+/// Stop a walk when a hostile (not an enderman) is this close.
+pub const HOSTILE_STOP: f64 = 10.0;
+/// Entity type ids: enderman 33 (the only mob this search hunts for).
+pub const ENDERMAN_ID: i32 = 33;
+
+/// One leg of the enderman search in the Nether: walk toward a warped forest clue when one is in
+/// view or remembered, else to the next point of a square spiral around the origin. No day or
+/// night gating: the Nether has no day. Walks are lava-aware ([`travel_until`]) and stop early
+/// when an enderman comes into sight or a hostile gets close (`Ok(())`, so the caller looks again).
+pub fn seek_enders(body: &mut dyn NetherBody, state: &mut EnderSearch) -> Result<()> {
+    let feet = body.cell();
+    let origin = *state.origin.get_or_insert(feet);
+    let clue = crate::survival::run::endermen::warped_clue(&|p| body.block(BlockPos::new(p.0, p.1, p.2)), feet, CLUE_RADIUS, feet.1 + 12, feet.1 - 24);
+    if let Some(c) = clue {
+        state.clue = Some(c);
+    }
+    let (target, arrived): (Cell, Box<dyn Fn(Cell) -> bool>) = match state.clue {
+        Some(at) if (at.0 - feet.0).abs() + (at.2 - feet.2).abs() > 6 => (at, Box::new(move |c: Cell| (c.0 - at.0).abs() + (c.2 - at.2).abs() <= 6)),
+        _ => {
+            state.clue = None;
+            state.waypoint += 1;
+            let (x, z) = crate::survival::run::explore::spiral(state.waypoint);
+            let (x, z) = (origin.0 + x * ENDER_LEG, origin.2 + z * ENDER_LEG);
+            ((x, feet.1, z), Box::new(move |c: Cell| (c.0 - x).abs() <= 12 && (c.2 - z).abs() <= 12))
+        }
+    };
+    let mut stopped = false;
+    let mut guard = |b: &mut dyn NetherBody| -> Result<()> {
+        let seen = b.mobs_near();
+        if seen.iter().any(|&(id, _)| id == ENDERMAN_ID) {
+            stopped = true;
+            return fail("an enderman is in sight");
+        }
+        if seen.iter().any(|&(id, d)| id != ENDERMAN_ID && d < HOSTILE_STOP) {
+            stopped = true;
+            return fail("a hostile is close");
+        }
+        Ok(())
+    };
+    match travel_until(body, target, &*arrived, &mut guard) {
+        Ok(()) => Ok(()),
+        Err(_) if stopped => Ok(()),
+        Err(e) => Err(e),
+    }
 }

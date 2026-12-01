@@ -14,7 +14,7 @@ pub mod creeper;
 pub mod endermen;
 pub mod endermen_live;
 pub mod ctx;
-mod explore;
+pub(crate) mod explore;
 mod explore_land;
 pub mod fight;
 pub mod portal_live;
