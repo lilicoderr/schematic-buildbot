@@ -78,12 +78,12 @@ fn read_data(b: &mut PacketBuf) -> Data {
         let Ok(serializer) = b.read_varint() else { return out };
         match serializer {
             0 => match b.read_u8() {
-                Ok(v) if index == 16 => out.wool = Some(v),
+                Ok(v) if index == 17 => out.wool = Some(v),
                 Ok(_) => {}
                 Err(_) => return out,
             },
             8 => match b.read_bool() {
-                Ok(v) if index == 15 => out.baby = Some(v),
+                Ok(v) if index == 16 => out.baby = Some(v),
                 Ok(_) => {}
                 Err(_) => return out,
             },
@@ -320,5 +320,39 @@ mod swing_tests {
         a.others.insert(1, Vec3::new(2.0, 64.0, 0.0));
         assert!(a.crowded(Vec3::new(0.0, 64.0, 0.0), 9));
         assert!(!a.crowded(Vec3::new(6.0, 64.0, 0.0), 9));
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::read_data;
+    use mc_proto::buf::PacketBuf;
+
+    /// 1.21.1 entity data: a sheep's wool is index 17 (a byte), the baby flag index 16 (a boolean),
+    /// and index 15 is the mob flags byte, which must not be read as either.
+    #[test]
+    fn sheep_wool_is_index_17_and_the_baby_flag_is_index_16() {
+        let mut b = PacketBuf::new();
+        b.write_u8(16);
+        b.write_varint(8);
+        b.write_bool(true);
+        b.write_u8(17);
+        b.write_varint(0);
+        b.write_u8(0x13);
+        b.write_u8(0xff);
+        let d = read_data(&mut b);
+        assert_eq!(d.baby, Some(true));
+        assert_eq!(d.wool, Some(0x13), "white is 0, the colour in the low four bits, 0x10 sheared");
+    }
+
+    #[test]
+    fn the_mob_flags_byte_at_15_is_neither_baby_nor_wool() {
+        let mut b = PacketBuf::new();
+        b.write_u8(15);
+        b.write_varint(0);
+        b.write_u8(0x01);
+        b.write_u8(0xff);
+        let d = read_data(&mut b);
+        assert_eq!((d.baby, d.wool), (None, None));
     }
 }

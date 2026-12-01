@@ -125,18 +125,25 @@ pub fn survive_until<B: Body>(run: &mut Run<B>, goal: &Goal) -> Outcome {
 pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
     let have = run.body.carried();
     let first = crate::survival::plan::early::early_stages(&have);
+    // goals without the early order keep their stages as made before any step ran
+    let early = crate::survival::run::early_order::applies(goal);
+    let up_front = if early { Vec::new() } else { goal.stages(&have, reserve) };
     for stage in first {
         match run.run(&stage) {
             Outcome::Done => {}
             other => return other,
         }
     }
-    // the early order (wool, bed, cooked meat) before the goal's own stages; see `early_order`
-    if let Err(stop) = crate::survival::run::early_order::run_early(run, goal) {
-        return stop;
-    }
-    let have = run.body.carried();
-    for stage in goal.stages(&have, reserve) {
+    let stages = if early {
+        // the early order (wool, bed, cooked meat) before the goal's own stages; see `early_order`
+        if let Err(stop) = crate::survival::run::early_order::run_early(run, goal) {
+            return stop;
+        }
+        goal.stages(&run.body.carried(), reserve)
+    } else {
+        up_front
+    };
+    for stage in stages {
         match run.run(&stage) {
             Outcome::Done => {}
             other => return other,

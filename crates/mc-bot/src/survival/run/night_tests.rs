@@ -1,4 +1,4 @@
-﻿//! The night policy on the mock world.
+//! The night policy on the mock world.
 
 use super::mock::Mock;
 use super::{Body, Run, State};
@@ -252,4 +252,18 @@ fn a_bed_is_not_tried_by_day_or_without_a_bed() {
     r.mind_night().unwrap();
     assert_eq!(r.body.beds_placed, 0, "no bed carried: unchanged");
     assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "shelter as before");
+}
+
+#[test]
+fn a_bed_waits_for_the_sleepable_time_and_the_attempt_is_not_used_up_before_it() {
+    use crate::survival::nether::dimension::Dim;
+    let mut r = bed_run(flat, 11_500, Some(Dim::Overworld));
+    r.mind_night().unwrap();
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "air", "no hut yet: the bot waits for the bed");
+    assert_eq!(r.body.beds_placed, 0);
+    assert_eq!(r.bed_tried, None, "the night's one attempt is still there");
+    r.body.time = Some(12_600);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.slept, 1, "tried once sleepable");
+    assert_eq!(r.bed_tried, Some(0));
 }

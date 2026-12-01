@@ -133,12 +133,17 @@ impl<B: Body> Run<B> {
         if self.shelter_failed == Some(night) {
             return Ok(());
         }
-        if self.bed_tried != Some(night) {
-            self.bed_tried = Some(night);
-            if self.sleep_through()? {
-                self.say("dawn: slept through the night in a bed");
-                return Ok(());
-            }
+        // a bed carried at dusk, before it can be slept in: wait for it rather than dig in, so the
+        // bed is still tried this night (the bot works on until then)
+        if self.body.dimension() == Some(Dim::Overworld)
+            && time.rem_euclid(24000) < super::night_bed::SLEEPABLE.start
+            && self.carried_bed().is_some()
+        {
+            return Ok(());
+        }
+        if self.bed_tried != Some(night) && self.sleep_through()? {
+            self.say("dawn: slept through the night in a bed");
+            return Ok(());
         }
         self.say(format!("dusk (time {}), armor {}: sheltering until dawn", time.rem_euclid(24000), self.body.armor_points()));
         let _ = self.eat_up();

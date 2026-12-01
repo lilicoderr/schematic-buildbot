@@ -24,7 +24,7 @@ pub fn sleepable(time: i64) -> bool {
 
 impl<B: Body> Run<B> {
     /// The name of a carried bed of any colour.
-    fn carried_bed(&self) -> Option<String> {
+    pub(super) fn carried_bed(&self) -> Option<String> {
         COLOURS.iter().map(|c| format!("{c}_bed")).find(|n| self.body.count(n) > 0)
     }
 
@@ -46,6 +46,18 @@ impl<B: Body> Run<B> {
     /// Lay a bed, sleep in it through the night, and take it back. `Ok(true)` when the night was
     /// skipped (morning came); `Ok(false)` when there is no bed or no sleep (the caller shelters).
     pub(super) fn sleep_through(&mut self) -> Res<bool> {
+        let mut cells = None;
+        let result = self.sleep_through_at(&mut cells);
+        // a death or a lost connection ends the attempt: the bed cells are remembered so that a
+        // later session (or the gather code, which leaves placed blocks alone) can deal with them
+        if let (Err(Fail::Died | Fail::Lost(_)), Some((foot, head))) = (&result, cells) {
+            self.state.placed.insert((foot.x, foot.y, foot.z));
+            self.state.placed.insert((head.x, head.y, head.z));
+        }
+        result
+    }
+
+    fn sleep_through_at(&mut self, cells: &mut Option<(BlockPos, BlockPos)>) -> Res<bool> {
         if self.body.dimension() != Some(Dim::Overworld) {
             return Ok(false);
         }
@@ -53,12 +65,15 @@ impl<B: Body> Run<B> {
         if !sleepable(time) {
             return Ok(false);
         }
+        // only a sleepable night counts as this night's bed attempt
+        self.bed_tried = Some(time.div_euclid(24_000));
         let Some(item) = self.carried_bed() else { return Ok(false) };
         let Some((foot, toward)) = self.bed_spot() else {
             self.say("no two free cells on a floor for a bed here");
             return Ok(false);
         };
         let head = BlockPos::new(foot.x + toward.0, foot.y, foot.z + toward.1);
+        *cells = Some((foot, head));
         match self.body.place_bed(&item, foot, toward) {
             Ok(()) => {}
             Err(Fail::Soft(why)) => {
