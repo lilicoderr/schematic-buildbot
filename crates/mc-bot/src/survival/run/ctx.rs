@@ -145,7 +145,8 @@ impl<B: Body> Run<B> {
             fake_ores: 0,
             night_noted: None,
             no_prey: std::collections::BTreeSet::new(),
-            no_progress_limit: NO_PROGRESS_LIMIT,
+            // game time: at a higher tick rate the same game seconds take less wall time
+            no_progress_limit: crate::tick::game_wait(NO_PROGRESS_LIMIT),
             in_night: false,
             portal_in,
             end_portal,
@@ -266,7 +267,7 @@ impl<B: Body> Run<B> {
     /// from every step and every planning round, so a line comes at least every 30 seconds.
     pub(super) fn heartbeat(&mut self) {
         let now = Instant::now();
-        if self.last_beat.is_some_and(|t| now < t + BEAT) {
+        if self.last_beat.is_some_and(|t| now < t + crate::tick::game_wait(BEAT)) {
             return;
         }
         self.last_beat = Some(now);
