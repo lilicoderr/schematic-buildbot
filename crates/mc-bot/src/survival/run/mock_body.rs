@@ -210,6 +210,12 @@ impl Body for Mock {
     fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
         self.hostiles
     }
+    fn foes(&self) -> Vec<super::body::Foe> {
+        self.foes.clone()
+    }
+    fn worn_armor(&self) -> Vec<&'static str> {
+        self.worn.clone()
+    }
     fn armor_points(&self) -> u32 {
         self.armor
     }

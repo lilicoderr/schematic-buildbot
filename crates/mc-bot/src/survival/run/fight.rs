@@ -135,6 +135,18 @@ impl Body for Fighter {
         let at = crate::nav::cell_feet(at);
         self.tracker.mobs().iter().filter(|m| m.pos.dist(at) <= radius).count() as u32
     }
+    fn foes(&self) -> Vec<super::body::Foe> {
+        use crate::survival::combat::mobs::MobKind;
+        self.tracker
+            .mobs()
+            .iter()
+            .filter(|m| m.kind() != MobKind::Other(super::endermen::ENDERMAN))
+            .map(|m| super::body::Foe { at: crate::nav::feet_cell(m.pos), skeleton: m.kind() == MobKind::Skeleton })
+            .collect()
+    }
+    fn worn_armor(&self) -> Vec<&'static str> {
+        (5..9).filter_map(|i| crate::survival::combat::kit::name_at(&self.hands, i)).collect()
+    }
     fn wear_best(&mut self) -> Res<()> {
         Body::wear_best(&mut self.hands)?;
         // the shield into the off hand, the best weapon in the main hand (nothing else does)

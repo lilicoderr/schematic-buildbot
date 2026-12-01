@@ -24,6 +24,13 @@ pub fn nodes_expanded() -> u64 {
     EXPANDED.with(std::cell::Cell::get)
 }
 
+/// What the search will not enter (`banned`) and what each step onto a cell costs extra (`extra`,
+/// e.g. the keep-away zones of the arbiter).
+pub struct Costs<'a> {
+    pub banned: &'a HashSet<Cell>,
+    pub extra: &'a dyn Fn(Cell) -> u32,
+}
+
 /// `estimate` is a lower guess of the cost left (0 for a plain nearest-goal search).
 pub fn find(
     view: &View,
@@ -31,7 +38,7 @@ pub fn find(
     start: Cell,
     goal: &dyn Fn(Cell) -> bool,
     estimate: &dyn Fn(Cell) -> u32,
-    banned: &HashSet<Cell>,
+    costs: &Costs,
     limits: Limits,
 ) -> Option<Vec<Move>> {
     let mut best: HashMap<Cell, u32> = HashMap::from([(start, 0)]);
@@ -59,10 +66,10 @@ pub fn find(
         }
         for step in moves(view, gear, cell) {
             let to = step.to;
-            if (to.0 - start.0).abs() > limits.radius || (to.2 - start.2).abs() > limits.radius || banned.contains(&to) {
+            if (to.0 - start.0).abs() > limits.radius || (to.2 - start.2).abs() > limits.radius || costs.banned.contains(&to) {
                 continue;
             }
-            let total = cost + step.cost;
+            let total = cost + step.cost + (costs.extra)(to);
             if best.get(&to).is_none_or(|&b| total < b) {
                 best.insert(to, total);
                 came.insert(to, (cell, step));

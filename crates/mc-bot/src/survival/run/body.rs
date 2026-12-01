@@ -47,6 +47,13 @@ pub struct SmeltJob {
     pub fuel_count: u32,
 }
 
+/// A hostile mob the body knows of: where it stands, and whether it is a skeleton.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Foe {
+    pub at: Cell,
+    pub skeleton: bool,
+}
+
 pub trait Body {
     fn feet(&self) -> Cell;
     /// Block name at `p`; `None` while the chunk is not loaded.
@@ -111,6 +118,14 @@ pub trait Body {
     /// Hostile mobs known within `radius` blocks of `at`.
     fn hostiles_near(&self, _at: Cell, _radius: f64) -> u32 {
         0
+    }
+    /// Every hostile mob known to the body (positions as the tracker has them).
+    fn foes(&self) -> Vec<Foe> {
+        Vec::new()
+    }
+    /// Names of the armour pieces worn (helmet, chestplate, leggings, boots slots).
+    fn worn_armor(&self) -> Vec<&'static str> {
+        Vec::new()
     }
     /// Put the best armor carried on (see `gear::armor_to_wear`). Bodies that cannot do it say so.
     fn wear_best(&mut self) -> Res<()> {
