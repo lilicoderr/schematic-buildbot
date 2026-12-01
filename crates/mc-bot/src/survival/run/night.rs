@@ -140,12 +140,6 @@ impl<B: Body> Run<B> {
         Ok(Shelter { door: [BlockPos::new(e.0 + 1, f.1, f.2), BlockPos::new(e.0 + 1, f.1 + 1, f.2)], dir: Some((1, 0)), stairs: None })
     }
 
-    /// Get into a shelter at the spot, whichever kind fits (a hillside one cell deeper when a
-    /// torch is carried, so that it can be placed).
-    pub(super) fn dig_in(&mut self) -> Res<Shelter> {
-        self.dig_in_with(true)
-    }
-
     /// [`Run::dig_in`] with or without the staircase down (the endermen cover builds a hut on
     /// the spot rather than walking down a stair).
     pub(super) fn dig_in_with(&mut self, stairs: bool) -> Res<Shelter> {
@@ -499,7 +493,10 @@ impl<B: Body> Run<B> {
         }
         self.say(format!("dusk (time {}), armor {}: sheltering until dawn", time.rem_euclid(24000), self.body.armor_points()));
         let _ = self.eat_up();
-        let shelter = match self.dig_in() {
+        // SURVIVAL_FORCE_HUT (a live check only): no staircase, so the hut is built and its roof
+        // placed from a jump on the server
+        let stairs = std::env::var_os("SURVIVAL_FORCE_HUT").is_none();
+        let shelter = match self.dig_in_with(stairs) {
             Ok(shelter) => shelter,
             Err(e) => match e {
                 Fail::Soft(why) => {
