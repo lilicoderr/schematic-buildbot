@@ -203,3 +203,18 @@ fn gathering_cobblestone_costs_little_per_block() {
     // Was 12.9M (1.3M per block) when every block was planned for; blocks within reach are now just broken.
     assert!(looks < 3_000_000, "{looks} looks for 10 blocks");
 }
+
+/// A stone sword wanted with nothing carried: the plan digs for cobblestone, so a wooden sword
+/// must be made before the first dig (the guard in `sword_first` used to skip it for any sword).
+#[test]
+fn a_stone_sword_want_still_makes_the_wooden_sword_before_digging() {
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let mut run = run(Mock::new(oaks), State::default());
+    let probe = lines.clone();
+    run.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    let outcome = run.run(&want("stone_sword", 1));
+    let lines = lines.borrow();
+    let wooden = lines.iter().position(|l| l.contains("craft 1 x wooden_sword"));
+    let dig = lines.iter().position(|l| l.contains("gather") && l.contains("cobblestone"));
+    assert!(wooden.is_some() && dig.is_none_or(|d| wooden < Some(d)), "{outcome:?}\n{lines:#?}");
+}
