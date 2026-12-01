@@ -218,3 +218,34 @@ fn a_stone_sword_want_still_makes_the_wooden_sword_before_digging() {
     let dig = lines.iter().position(|l| l.contains("gather") && l.contains("cobblestone"));
     assert!(wooden.is_some() && dig.is_none_or(|d| wooden < Some(d)), "{outcome:?}\n{lines:#?}");
 }
+
+/// Nether and End have no oak to cut: `sword_first` makes no attempt there, though a dig is planned.
+#[test]
+fn sword_first_makes_no_attempt_in_the_nether() {
+    let mut mock = Mock::new(oaks);
+    mock.dim = Some(crate::survival::nether::dimension::Dim::Nether);
+    let mut run = run(mock, State::default());
+    let mut tries = 0;
+    run.sword_first(&want("stone_sword", 1), &mut tries).unwrap();
+    assert_eq!(tries, 0);
+}
+
+/// At night an unarmed bot does not walk out to cut wood for a sword: the night rules keep it in.
+#[test]
+fn sword_first_makes_no_attempt_unarmed_at_night() {
+    let mut mock = Mock::new(oaks);
+    mock.time = Some(18_000);
+    let mut run = run(mock, State::default());
+    let mut tries = 0;
+    run.sword_first(&want("stone_sword", 1), &mut tries).unwrap();
+    assert_eq!(tries, 0);
+}
+
+/// Control for the two tests above: by day in the Overworld the attempt is made.
+#[test]
+fn sword_first_makes_an_attempt_by_day_in_the_overworld() {
+    let mut run = run(Mock::new(oaks), State::default());
+    let mut tries = 0;
+    run.sword_first(&want("stone_sword", 1), &mut tries).unwrap();
+    assert_eq!(tries, 1);
+}
