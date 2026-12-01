@@ -5,6 +5,7 @@
 
 use super::body::{soft, Animal, Body, Fail, Res};
 use super::ctx::Run;
+use super::early_order::{WOOL, WOOL_FOR_BED};
 use super::explore::Explorer;
 use super::gather::DROPS;
 use super::ground::{carries, liquid, passable};
@@ -191,6 +192,57 @@ impl<B: Body> Run<B> {
             }
         }
         soft(format!("hunting {item} took too many rounds"))
+    }
+
+    /// Kill unsheared sheep of any colour until one colour has [`WOOL_FOR_BED`] wool carried (the
+    /// bed step of the early order). Babies, named and sheared sheep are left alone.
+    pub(super) fn hunt_wool(&mut self, explorer: &mut Explorer) -> Res<()> {
+        let mut pick: Vec<&str> = WOOL.to_vec();
+        pick.push("mutton");
+        let (mut idle, mut misses) = (0, 0);
+        let mut failed: BTreeMap<i32, u32> = BTreeMap::new();
+        for _ in 0..MAX_ROUNDS {
+            self.upkeep()?;
+            if self.body.free_slots() <= 4 {
+                return soft("inventory full");
+            }
+            match self.body.collect(&pick, DROPS) {
+                Ok(()) | Err(Fail::Soft(_)) => {}
+                Err(e) => return Err(e),
+            }
+            if WOOL.iter().any(|w| self.body.count(w) >= WOOL_FOR_BED) {
+                return Ok(());
+            }
+            let mut animals = self.body.animals(SEARCH);
+            animals.retain(|a| a.species == "sheep" && a.wool & 0x10 == 0 && failed.get(&a.id).is_none_or(|n| *n < GIVE_UP_ON));
+            let target = choose(&animals, self.body.feet(), &["sheep"], false, KEEP, &|c| self.safe_prey_spot(c)).cloned();
+            let Some(target) = target else {
+                idle += 1;
+                if idle > PATIENCE {
+                    return soft("no sheep left to hunt for a bed");
+                }
+                match self.explore_surface(explorer) {
+                    Ok(()) | Err(Fail::Soft(_)) => {}
+                    Err(e) => return Err(e),
+                }
+                continue;
+            };
+            idle = 0;
+            match self.chase(&target) {
+                Ok(()) => misses = 0,
+                Err(Fail::Soft(why)) => {
+                    misses += 1;
+                    *failed.entry(target.id).or_default() += 1;
+                    self.say(format!("hunting wool: {why}"));
+                    if misses >= 6 {
+                        return soft(format!("hunting wool: {why}"));
+                    }
+                    self.body.rest(300)?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        soft("hunting wool took too many rounds")
     }
 
     /// Walk to where an animal at `at` can be hit or fed (it may wander off meanwhile; the

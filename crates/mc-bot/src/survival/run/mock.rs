@@ -164,11 +164,13 @@ pub struct MockAnimal {
     pub baby: bool,
     pub named: bool,
     pub white: bool,
+    /// The wool byte (see `Animal::wool`): colour in the low four bits, 0x10 sheared.
+    pub wool: u8,
 }
 
 impl MockAnimal {
     pub fn new(id: i32, species: &'static str, at: Cell) -> MockAnimal {
-        MockAnimal { id, species, at, hp: 10, baby: false, named: false, white: true }
+        MockAnimal { id, species, at, hp: 10, baby: false, named: false, white: true, wool: 0 }
     }
 }
 
@@ -177,7 +179,7 @@ pub(super) fn animal_drops(species: &str) -> &'static [&'static str] {
     match species {
         "cow" => &["beef", "beef", "leather"],
         "pig" => &["porkchop", "porkchop"],
-        "sheep" => &["mutton", "white_wool"],
+        "sheep" => &["mutton"],
         "chicken" => &["chicken", "feather"],
         "rabbit" => &["rabbit"],
         _ => &[],

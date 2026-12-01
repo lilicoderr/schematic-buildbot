@@ -61,6 +61,8 @@ pub struct Gear {
     pub checked: RefCell<HashMap<BlockPos, bool>>,
     /// Whether a block of space holds any sign of people (see `built_near_with`).
     pub signs: RefCell<HashMap<(i32, i32, i32), bool>>,
+    /// Lone beds may be dug: the bed step only (see `safety::lone_bed`).
+    pub beds: bool,
 }
 
 impl Gear {
@@ -86,7 +88,7 @@ impl Gear {
                     (0..k).any(|x| (0..k).any(|y| (0..k).any(|z| view(BlockPos::new(c.0 * k + x, c.1 * k + y, c.2 * k + z)).is_some_and(super::structure::sign_of_people))))
                 })
             };
-            safe_to_dig_with(view, &self.rules, p, &has_sign)
+            safe_to_dig_with(view, &self.rules, p, &has_sign) || (self.beds && super::safety::lone_bed(view, &self.rules, p, &has_sign))
         })
     }
 

@@ -1,6 +1,7 @@
 //! The mock as a [`Body`].
 
 use super::body::{soft, Animal, Body, CraftJob, Res, SmeltJob};
+use super::early_order::WOOL;
 use super::ground::{carries, passable};
 use super::mock::{animal_drops as mock_animal_drops, Mock};
 use super::safety::at;
@@ -271,7 +272,7 @@ impl Body for Mock {
     fn animals(&self, radius: f64) -> Vec<Animal> {
         let here = cell_feet(self.feet);
         let mut found: Vec<(f64, Animal)> = self.animals.iter()
-            .map(|a| (here.dist(cell_feet(a.at)), Animal { id: a.id, species: a.species, at: a.at, baby: a.baby, named: a.named, white: a.white }))
+            .map(|a| (here.dist(cell_feet(a.at)), Animal { id: a.id, species: a.species, at: a.at, baby: a.baby, named: a.named, white: a.white, wool: a.wool }))
             .filter(|f| f.0 <= radius)
             .collect();
         found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
@@ -292,6 +293,10 @@ impl Body for Mock {
             self.animals.remove(i);
             let p = BlockPos::new(a.at.0, a.at.1, a.at.2);
             self.drops.extend(mock_animal_drops(a.species).iter().map(|d| (p, *d)));
+            // a sheep leaves wool of its own colour, unless it was sheared
+            if a.species == "sheep" && a.wool & 0x10 == 0 {
+                self.drops.push((p, WOOL[usize::from(a.wool & 0x0f)]));
+            }
         }
         Ok(())
     }

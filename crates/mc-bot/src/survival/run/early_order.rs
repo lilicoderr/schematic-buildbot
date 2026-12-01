@@ -1,31 +1,49 @@
-//! The early-game order, before the goal's own stages: wool from sheep for a bed, the bed, then
-//! a stack of cooked meat. The goal's stages (iron set and shield, then diamonds) follow, so the
-//! bed is carried and used by `night_bed` on every night after. Each step is bounded in time; a
-//! step that cannot be done is logged and the order falls through to the old behaviour.
+//! The early-game order, before the goal's own stages: a bed (a lone bed in sight, else wool of one
+//! colour from sheep and a bed of that colour), then a stack of cooked meat. The goal's stages
+//! (stone tools, iron set and shield, then diamonds) follow, so the bed is carried and used by
+//! `night_bed` on every night after. Each step is bounded in time; a step that cannot be done is
+//! logged and the order falls through to the old behaviour.
 //!
 //! It runs only for the goals that start from nothing (iron, diamond, dragon), only outside the
 //! Nether and the End, and not at all once the iron set is on (or carried). The meat stack is
 //! reached once and then remembered in the state file, so eating does not start it again.
 //! The speedrun and the blueprint builds keep their own order. **Not live-tested.**
 
-use super::body::Body;
+use super::body::{soft, Body, Fail, Res};
+use super::explore::Explorer;
+use super::gather::Quarry;
 use super::{Outcome, Run};
 use crate::survival::goal::Goal;
 use crate::survival::nether::dimension::Dim;
 use crate::survival::plan::Inventory;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
-/// Wool of one colour for a bed (a bed is 3 wool and 3 planks). The planner hunts white sheep
-/// for `white_wool`, so the wool is white; other colours are not asked for.
+/// Wool of one colour for a bed (a bed is 3 wool and 3 planks), any colour, the same three.
 pub const WOOL_FOR_BED: u32 = 3;
 /// Cooked meat carried before the iron set: one stack of any kind (mutton, beef, porkchop,
 /// chicken); a reading of the owner's "one set", to be confirmed.
 pub const COOKED_MEAT_STACK: u32 = 64;
+/// Logs chopped before any tool is crafted: the owner's first step (fewer when no more trees are
+/// reachable in time, the order goes on with the logs there are).
+pub const LOGS_FIRST: u32 = 20;
 /// Time one step may take before the order falls through (sheep may be far off).
 pub const STEP_LIMIT: Duration = Duration::from_secs(900);
 /// Armor points of a full iron set (helmet, chestplate, leggings: 13 and more is the kit).
 pub const IRON_SET_ARMOR: u32 = 13;
+
+/// Wool names by the sheep's colour index (the low four bits of its wool byte).
+pub const WOOL: [&str; 16] = [
+    "white_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool",
+    "gray_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "brown_wool", "green_wool",
+    "red_wool", "black_wool",
+];
+/// Bed names by colour, in the same order as [`WOOL`].
+pub const BEDS: [&str; 16] = [
+    "white_bed", "orange_bed", "magenta_bed", "light_blue_bed", "yellow_bed", "lime_bed", "pink_bed",
+    "gray_bed", "light_gray_bed", "cyan_bed", "purple_bed", "blue_bed", "brown_bed", "green_bed", "red_bed",
+    "black_bed",
+];
 
 /// The cooked meats that count toward the stack (rabbit counts, but is not hunted for).
 const COOKED: [&str; 5] = ["cooked_mutton", "cooked_beef", "cooked_porkchop", "cooked_chicken", "cooked_rabbit"];
@@ -52,21 +70,20 @@ fn held(have: &Inventory, item: &str) -> u32 {
     have.items.get(item).copied().unwrap_or(0) + have.tools.iter().filter(|t| t.0 == item).count() as u32
 }
 
+/// The colour index of the first colour with [`WOOL_FOR_BED`] wool carried (any colour, the
+/// same three); `None` while the colours are mixed or short.
+pub fn wool_colour(have: &Inventory) -> Option<usize> {
+    (0..WOOL.len()).find(|&c| held(have, WOOL[c]) >= WOOL_FOR_BED)
+}
+
 /// The cooked meat of every kind carried.
 fn cooked_total(have: &Inventory) -> u32 {
     COOKED.iter().map(|c| held(have, c)).sum()
 }
 
-/// The steps still to do for `have`, in order: (name for the log, what to carry).
-pub fn steps(have: &Inventory, stack: u32) -> Vec<(&'static str, BTreeMap<String, u32>)> {
+/// The cooked meat steps still to do for `have`, in order: (name for the log, what to carry).
+pub fn meat_steps(have: &Inventory, stack: u32) -> Vec<(&'static str, BTreeMap<String, u32>)> {
     let mut out = Vec::new();
-    let has_bed = have.items.iter().any(|(k, n)| *n > 0 && k.ends_with("_bed"));
-    if !has_bed {
-        if held(have, "white_wool") < WOOL_FOR_BED {
-            out.push(("sheep wool", BTreeMap::from([("white_wool".to_string(), WOOL_FOR_BED)])));
-        }
-        out.push(("bed", BTreeMap::from([("white_bed".to_string(), 1)])));
-    }
     // all four meats count toward the stack and each kind is hunted: the rest is split evenly
     // over the kinds still to come (sheep first, as the owner's flow starts with sheep)
     let total = cooked_total(have);
@@ -83,9 +100,104 @@ pub fn steps(have: &Inventory, stack: u32) -> Vec<(&'static str, BTreeMap<String
     out
 }
 
+/// The logs step: [`LOGS_FIRST`] logs before the wooden tools. Bounded by `limit`; a stop of the
+/// run is the only thing that ends the order here.
+pub fn logs_step<B: Body>(run: &mut Run<B>, limit: Duration) -> Result<(), Outcome> {
+    let logs: u32 = run.body.carried().items.iter().filter(|(k, _)| k.ends_with("_log")).map(|(_, n)| *n).sum();
+    if logs >= LOGS_FIRST {
+        return Ok(());
+    }
+    let want = BTreeMap::from([("oak_log".to_string(), LOGS_FIRST)]);
+    run.say(format!("early order: logs {want:?}"));
+    let outer = run.deadline;
+    let mine = Instant::now() + limit;
+    run.deadline = Some(outer.map_or(mine, |d| d.min(mine)));
+    let outcome = run.run(&want);
+    run.deadline = outer;
+    let outer_passed = outer.is_some_and(|d| Instant::now() >= d);
+    match outcome {
+        Outcome::Done => Ok(()),
+        Outcome::Interrupted(why) if Instant::now() >= mine && !outer_passed => {
+            run.say(format!("early order: logs took too long ({why}): continuing with the logs there are"));
+            Ok(())
+        }
+        Outcome::Interrupted(why) => Err(Outcome::Interrupted(why)),
+        other => {
+            run.say(format!("early order: logs not all reachable ({other:?}): continuing with the logs there are"));
+            Ok(())
+        }
+    }
+}
+
 /// [`run_early_with`] with the owner's stack and step time.
 pub fn run_early<B: Body>(run: &mut Run<B>, goal: &Goal) -> Result<(), Outcome> {
     run_early_with(run, goal, COOKED_MEAT_STACK, STEP_LIMIT)
+}
+
+/// Turn the stop of a bounded step into the order's: a step that used its own time falls through,
+/// anything else (the run's time limit, a death, a lost connection) stops the run.
+fn bounded<B: Body>(run: &mut Run<B>, what: &str, limit: Duration, outer: Option<Instant>, result: Res<()>) -> Result<(), Outcome> {
+    let mine = Instant::now() + limit;
+    let outer_passed = outer.is_some_and(|d| Instant::now() >= d);
+    match result {
+        Ok(()) => Ok(()),
+        Err(Fail::Soft(why)) => {
+            run.say(format!("early order: {what} not reachable ({why}): continuing with the old order"));
+            Ok(())
+        }
+        Err(Fail::Lost(why)) if Instant::now() >= mine && !outer_passed => {
+            run.say(format!("early order: {what} took too long ({why}): continuing with the old order"));
+            Ok(())
+        }
+        Err(e) => {
+            run.state.save();
+            Err(Outcome::Interrupted(e.to_string()))
+        }
+    }
+}
+
+/// The bed step: a lone bed in sight is taken (the protection rules decide what is lone); else
+/// sheep are hunted for wool until one colour has three, and a bed of that colour is crafted.
+/// Bounded by `limit`; every way out but a stop of the run falls through with a log line.
+pub(super) fn bed_step<B: Body>(run: &mut Run<B>, limit: Duration) -> Result<(), Outcome> {
+    if let Some(bed) = run.carried_bed() {
+        run.say(format!("early order: bed {bed} already carried: skipped"));
+        return Ok(());
+    }
+    let outer = run.deadline;
+    let mine = Instant::now() + limit;
+    run.deadline = Some(outer.map_or(mine, |d| d.min(mine)));
+    let result = bed_inner(run);
+    run.deadline = outer;
+    bounded(run, "bed", limit, outer, result)
+}
+
+fn bed_inner<B: Body>(run: &mut Run<B>) -> Res<()> {
+    // a bed in sight that the protection rules allow: broken and picked up (no hunting)
+    let beds: Vec<&str> = BEDS.to_vec();
+    let quarry = Quarry { items: beds.clone(), blocks: beds, total: 1, needs_tool: false };
+    let mut banned = HashSet::new();
+    run.dig_ok.clear();
+    run.sign_ok.clear();
+    if run.mine_one(&quarry, &mut banned)? && run.carried_bed().is_some() {
+        run.say("early order: a bed in sight taken");
+        return Ok(());
+    }
+    if wool_colour(&run.body.carried()).is_none() {
+        run.say(format!("early order: sheep wool {:?}", WOOL_FOR_BED));
+        let mut explorer = Explorer::default();
+        run.hunt_wool(&mut explorer)?;
+    }
+    let Some(colour) = wool_colour(&run.body.carried()) else {
+        return soft("no three wool of one colour");
+    };
+    let want = BTreeMap::from([(BEDS[colour].to_string(), 1)]);
+    run.say(format!("early order: bed {want:?}"));
+    match run.run(&want) {
+        Outcome::Done => Ok(()),
+        Outcome::Interrupted(why) => Err(Fail::Lost(why)),
+        other => soft(format!("bed not made ({other:?})")),
+    }
 }
 
 /// Run the early steps. `Ok` when the goal's own stages should follow (also when a step could
@@ -103,14 +215,10 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit:
         run.say("early order: the iron set is on or carried: skipped");
         return Ok(());
     }
-    // one meat kind with no animal in reach means the others are not near either: stop there
-    let mut meat_gone = false;
-    for (name, wanted) in steps(&run.body.carried(), stack) {
-        if name == "cooked meat" && (meat_gone || run.state.meat_done) {
-            if meat_gone {
-                run.say("early order: no meat left to hunt nearby: continuing with the old order");
-            }
-            continue;
+    bed_step(run, limit)?;
+    for (name, wanted) in meat_steps(&run.body.carried(), stack) {
+        if run.state.meat_done {
+            break;
         }
         run.say(format!("early order: {name} {wanted:?}"));
         let outer = run.deadline;
@@ -123,12 +231,10 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, stack: u32, limit:
             Outcome::Done => {}
             // the step's own time bound ended it: fall through; anything else stops the run
             Outcome::Interrupted(why) if Instant::now() >= mine && !outer_passed => {
-                meat_gone |= name == "cooked meat";
                 run.say(format!("early order: {name} took too long ({why}): continuing with the old order"));
             }
             Outcome::Interrupted(why) => return Err(Outcome::Interrupted(why)),
             other => {
-                meat_gone |= name == "cooked meat";
                 run.say(format!("early order: {name} not reachable ({other:?}): continuing with the old order"));
             }
         }

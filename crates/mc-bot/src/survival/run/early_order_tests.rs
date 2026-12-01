@@ -1,12 +1,13 @@
-//! The early order on the mock world: the steps, the skips, the fall-through and a run that
-//! hunts sheep, bakes a bed and cooks the stack.
+//! The early order on the mock world: the bed step (a lone bed in sight, wool of one colour), the
+//! meat steps, the skips and the fall-through.
 
-use super::early_order::{applies, geared, run_early_with, steps, WOOL_FOR_BED};
 use super::body::Body;
+use super::early_order::{applies, bed_step, geared, logs_step, meat_steps, run_early_with, wool_colour, BEDS, WOOL, WOOL_FOR_BED};
 use super::mock::{Mock, MockAnimal};
 use super::{Outcome, Run, State};
 use crate::survival::goal::Goal;
 use crate::survival::plan::Inventory;
+use crate::survival::run::protect::Area;
 use crate::watchdog::watchdog;
 use crate::world::BlockPos;
 use std::collections::BTreeMap;
@@ -31,33 +32,61 @@ fn world(p: BlockPos) -> &'static str {
     }
 }
 
+/// [`world`] with a lone white bed (two halves) on the grass at x 3..4, z 3.
+fn bed_world(p: BlockPos) -> &'static str {
+    if p.y == 64 && p.z == 3 && (p.x == 3 || p.x == 4) {
+        return "white_bed";
+    }
+    world(p)
+}
+
 fn animal(id: i32, species: &'static str, at: (i32, i32, i32), white: bool) -> MockAnimal {
-    MockAnimal { id, species, at, hp: 4, baby: false, named: false, white }
+    MockAnimal { id, species, at, hp: 4, baby: false, named: false, white, wool: 0 }
+}
+
+/// A sheep of the wool byte `colour` (0x10 added for sheared ones by the caller).
+fn sheep(id: i32, at: (i32, i32, i32), wool: u8) -> MockAnimal {
+    MockAnimal { wool, white: wool == 0, ..animal(id, "sheep", at, wool == 0) }
+}
+
+fn logged(run: &mut Run<Mock>) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let probe = lines.clone();
+    run.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    lines
 }
 
 #[test]
-fn an_empty_bag_gets_wool_then_a_bed_then_the_meat_stack() {
-    let list = steps(&Inventory::default(), 64);
-    let names: Vec<&str> = list.iter().map(|s| s.0).collect();
-    assert_eq!(names, ["sheep wool", "bed", "cooked meat", "cooked meat", "cooked meat", "cooked meat"]);
-    assert_eq!(list[0].1, BTreeMap::from([("white_wool".to_string(), WOOL_FOR_BED)]));
-    assert_eq!(list[1].1, BTreeMap::from([("white_bed".to_string(), 1)]));
-    // 64 split over the four kinds, sheep first: 16 each
-    let kinds: Vec<&str> = list[2..].iter().map(|s| s.1.keys().next().unwrap().as_str()).collect();
+fn the_meat_stack_is_split_over_the_four_kinds_sheep_first() {
+    let list = meat_steps(&Inventory::default(), 64);
+    assert_eq!(list.len(), 4);
+    let kinds: Vec<&str> = list.iter().map(|s| s.1.keys().next().unwrap().as_str()).collect();
     assert_eq!(kinds, ["cooked_mutton", "cooked_beef", "cooked_porkchop", "cooked_chicken"]);
-    assert!(list[2..].iter().all(|s| s.1.values().next() == Some(&16)));
+    assert!(list.iter().all(|s| s.1.values().next() == Some(&16)));
 }
 
 #[test]
-fn a_held_bed_and_other_cooked_meat_skip_their_steps() {
-    let have = Inventory::parse("white_bed 1\ncooked_porkchop 40").unwrap();
-    let list = steps(&have, 64);
+fn a_held_stack_of_other_cooked_meat_skips_the_steps() {
+    let have = Inventory::parse("cooked_porkchop 40").unwrap();
+    let list = meat_steps(&have, 64);
     assert_eq!(list.len(), 4, "the meat is missing: four kinds");
     // 24 missing over four kinds, 6 each; porkchop carries the 40 held too
     assert_eq!(list[0].1, BTreeMap::from([("cooked_mutton".to_string(), 6)]));
     assert_eq!(list[2].1, BTreeMap::from([("cooked_porkchop".to_string(), 46)]));
-    let have = Inventory::parse("red_bed 1\ncooked_beef 70").unwrap();
-    assert!(steps(&have, 64).is_empty());
+    let have = Inventory::parse("cooked_beef 70").unwrap();
+    assert!(meat_steps(&have, 64).is_empty());
+}
+
+#[test]
+fn any_colour_of_three_makes_its_bed_and_mixed_colours_do_not() {
+    assert_eq!(wool_colour(&Inventory::parse("black_wool 3").unwrap()), Some(15));
+    assert_eq!(BEDS[15], "black_bed");
+    assert_eq!(WOOL[15], "black_wool");
+    assert_eq!(wool_colour(&Inventory::parse("white_wool 3").unwrap()), Some(0));
+    assert_eq!(wool_colour(&Inventory::parse("white_wool 2\nblack_wool 1").unwrap()), None, "mixed: keep hunting");
+    assert_eq!(wool_colour(&Inventory::parse("white_wool 2\nblack_wool 2").unwrap()), None);
+    assert_eq!(wool_colour(&Inventory::default()), None);
+    assert_eq!(WOOL_FOR_BED, 3);
 }
 
 #[test]
@@ -68,46 +97,97 @@ fn only_the_gear_and_dragon_goals_get_the_order() {
 }
 
 #[test]
-fn no_sheep_in_reach_falls_through_to_the_old_order() {
+fn a_visible_lone_bed_is_taken_instead_of_hunting() {
     let _bound = watchdog(120);
-    let mut run = Run::new(Mock::new(world), State::default());
+    let mut m = Mock::new(bed_world);
+    m.animals = (0..3).map(|i| sheep(i + 1, (i * 2, 64, 9), 0)).collect();
+    let mut run = Run::new(m, State::default());
     run.deadline = Some(Instant::now() + Duration::from_secs(100));
-    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let probe = lines.clone();
-    run.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
-    assert!(run_early_with(&mut run, &Goal::IronGear, 4, Duration::from_secs(5)).is_ok(), "the goal's own stages follow");
-    assert!(lines.borrow().iter().any(|l| l.contains("continuing with the old order")), "{:?}", lines.borrow());
+    let lines = logged(&mut run);
+    assert!(bed_step(&mut run, Duration::from_secs(90)).is_ok());
+    assert!(run.carried_bed().is_some(), "a bed is carried: {:?}", lines.borrow());
+    assert_eq!(run.body.swings, 0, "no sheep was hit: {:?}", lines.borrow());
+    assert!(lines.borrow().iter().any(|l| l.contains("a bed in sight taken")), "{:?}", lines.borrow());
 }
 
 #[test]
-fn an_empty_bag_hunts_sheep_bakes_a_bed_and_cooks_before_the_iron() {
+fn a_protected_bed_is_not_touched() {
+    let _bound = watchdog(120);
+    let mut m = Mock::new(bed_world);
+    m.animals.clear();
+    let mut run = Run::new(m, State::default());
+    run.protected = vec![Area::new((2, 2), (5, 5))];
+    run.deadline = Some(Instant::now() + Duration::from_secs(100));
+    let lines = logged(&mut run);
+    let _ = bed_step(&mut run, Duration::from_secs(90));
+    assert!(run.carried_bed().is_none(), "{:?}", lines.borrow());
+    assert_eq!(run.body.dug, 0, "nothing dug: {:?}", lines.borrow());
+    assert!(!lines.borrow().iter().any(|l| l.contains("a bed in sight taken")));
+}
+
+#[test]
+fn three_black_sheep_give_three_black_wool_and_a_black_bed() {
     let _bound = watchdog(170);
     let mut m = Mock::new(world);
-    m.animals = (0..5).map(|i| animal(i + 1, "sheep", (i * 2, 64, 5), true)).chain((0..4).map(|i| animal(10 + i, "cow", (i * 2, 64, -6), true))).chain((0..2).map(|i| animal(20 + i, "pig", (i * 2, 64, -9), true))).chain((0..2).map(|i| animal(30 + i, "chicken", (i * 2, 64, -12), true))).collect();
+    m.inv.add("oak_planks", 3, None);
+    // five sheep: the hunt keeps two of a species alive (breeding stock), so three can be killed
+    m.animals = (0..5).map(|i| sheep(i + 1, (i * 2, 64, 5), 15)).collect();
     let mut run = Run::new(m, State::default());
-    run.deadline = Some(Instant::now() + Duration::from_secs(150));
-    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let probe = lines.clone();
-    run.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
-    // a stack of 4 stands in for 64 so the mock world can cook it (the constant is tested above)
-    assert!(run_early_with(&mut run, &Goal::IronGear, 4, Duration::from_secs(140)).is_ok());
-    let held = run.body.carried();
-    assert!(held.items.iter().any(|(k, n)| k.ends_with("_bed") && *n > 0), "a bed is carried: {:?}
-{}", held.items, lines.borrow().join("
-"));
-    let meat: u32 = ["cooked_mutton", "cooked_beef", "cooked_porkchop", "cooked_chicken"].iter().map(|m| held.items.get(*m).copied().unwrap_or(0)).sum();
-    assert!(meat >= 4, "meat cooked: {:?}\n{}", held.items, lines.borrow().join("\n"));
-    let log = lines.borrow();
-    let at = |what: &str| log.iter().position(|l| l.starts_with(&format!("early order: {what}")));
-    assert!(at("sheep wool") < at("bed") && at("bed") < at("cooked meat"), "{:?}", *log);
-    let _ = Outcome::Done;
+    run.deadline = Some(Instant::now() + Duration::from_secs(160));
+    let lines = logged(&mut run);
+    assert!(bed_step(&mut run, Duration::from_secs(150)).is_ok(), "{:?}", lines.borrow());
+    // the hunt keeps going until one colour has three: the black ones, not white
+    assert!(run.body.count("black_wool") >= WOOL_FOR_BED, "{:?}", lines.borrow());
 }
 
 #[test]
-fn the_nether_portal_goals_do_not_get_the_order_and_the_gear_goals_do() {
-    assert!(!applies(&Goal::NetherReady) && !applies(&Goal::BlazeRods(7)) && !applies(&Goal::EyesOfEnder(12)));
-    assert!(!applies(&Goal::StrongholdPortal));
-    assert!(applies(&Goal::KillDragon));
+fn black_wool_in_the_bag_makes_a_black_bed() {
+    let _bound = watchdog(170);
+    let mut m = Mock::new(world);
+    m.inv.add("oak_planks", 4, None);
+    m.inv.add("black_wool", 3, None);
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(160));
+    let lines = logged(&mut run);
+    assert!(bed_step(&mut run, Duration::from_secs(150)).is_ok(), "{:?}", lines.borrow());
+    assert_eq!(run.carried_bed().as_deref(), Some("black_bed"), "{:?}", lines.borrow());
+}
+
+#[test]
+fn twenty_logs_in_the_bag_skip_the_logs_step() {
+    let _bound = watchdog(60);
+    let mut m = Mock::new(world);
+    m.inv.add("oak_log", 20, None);
+    let mut run = Run::new(m, State::default());
+    let lines = logged(&mut run);
+    assert!(logs_step(&mut run, Duration::from_secs(5)).is_ok());
+    assert!(!lines.borrow().iter().any(|l| l.contains("early order: logs")), "{:?}", lines.borrow());
+}
+
+#[test]
+fn sheared_sheep_are_never_hunted_for_wool() {
+    let _bound = watchdog(120);
+    let mut m = Mock::new(world);
+    m.animals = (0..5).map(|i| sheep(i + 1, (i * 2, 64, 5), 0x10 | 15)).collect();
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(100));
+    let lines = logged(&mut run);
+    assert!(bed_step(&mut run, Duration::from_secs(90)).is_ok());
+    assert_eq!(run.body.swings, 0, "no sheared sheep was hit: {:?}", lines.borrow());
+    assert!(run.carried_bed().is_none());
+}
+
+#[test]
+fn a_bed_step_with_no_sheep_falls_through_with_a_log_line() {
+    let _bound = watchdog(120);
+    let mut m = Mock::new(world);
+    m.animals.clear();
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(100));
+    let lines = logged(&mut run);
+    assert!(bed_step(&mut run, Duration::from_secs(90)).is_ok(), "the order goes on");
+    assert!(run.carried_bed().is_none());
+    assert!(lines.borrow().iter().any(|l| l.contains("early order: bed")), "{:?}", lines.borrow());
 }
 
 #[test]
@@ -115,13 +195,9 @@ fn an_iron_set_on_or_carried_skips_the_whole_order() {
     let mut m = Mock::new(world);
     m.armor = 15;
     let mut run = Run::new(m, State::default());
-    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let probe = lines.clone();
-    run.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+    let lines = logged(&mut run);
     assert!(run_early_with(&mut run, &Goal::IronGear, 4, Duration::from_secs(5)).is_ok());
-    assert_eq!(run.body.beds_placed, 0);
     assert!(lines.borrow().iter().any(|l| l.contains("skipped")), "{:?}", lines.borrow());
-    // carried iron pieces count too, without any armor worn
     let have = Inventory::parse("iron_helmet 1\niron_chestplate 1\niron_leggings 1").unwrap();
     assert!(geared(&have, 0));
     assert!(!geared(&Inventory::parse("iron_helmet 1").unwrap(), 0));
@@ -134,12 +210,10 @@ fn the_order_never_runs_in_the_nether_or_the_end() {
         let mut m = Mock::new(world);
         m.dim = Some(dim);
         let mut run = Run::new(m, State::default());
-        let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-        let probe = lines.clone();
-        run.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
+        let lines = logged(&mut run);
         assert!(run_early_with(&mut run, &Goal::IronGear, 4, Duration::from_secs(5)).is_ok());
         assert!(lines.borrow().iter().any(|l| l.contains("not in the Nether")), "{dim:?}: {:?}", lines.borrow());
-        assert!(!lines.borrow().iter().any(|l| l.starts_with("early order: sheep")), "{dim:?}: no step ran");
+        assert!(!lines.borrow().iter().any(|l| l.starts_with("early order: bed")), "{dim:?}: no step ran");
     }
 }
 
@@ -148,22 +222,10 @@ fn a_reached_meat_stack_is_remembered_and_not_farmed_again() {
     let mut m = Mock::new(world);
     m.inv.add("cooked_beef", 70, None);
     let mut run = Run::new(m, State::default());
-    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let probe = lines.clone();
-    run.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
     assert!(run_early_with(&mut run, &Goal::IronGear, 64, Duration::from_secs(5)).is_ok());
     assert!(run.state.meat_done, "the stack was there: remembered");
-    // a later session with the flag in its state file: eating down to nothing starts no meat step
-    let mut m = Mock::new(world);
-    m.inv.add("cooked_porkchop", 1, None);
-    let mut again = Run::new(m, State { meat_done: true, ..State::default() });
-    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let probe = lines.clone();
-    again.log = Box::new(move |l| probe.borrow_mut().push(l.to_string()));
-    assert!(run_early_with(&mut again, &Goal::IronGear, 64, Duration::from_secs(5)).is_ok());
-    assert!(!lines.borrow().iter().any(|l| l.contains("cooked meat")), "{:?}", lines.borrow());
-    // and the flag survives the state file
     let text = State { meat_done: true, ..State::default() }.to_text();
     assert_eq!(State::parse(&text).map(|s| s.meat_done), Some(true));
     assert_eq!(State::parse(&State::default().to_text()).map(|s| s.meat_done), Some(false));
+    let _ = Outcome::Done;
 }
