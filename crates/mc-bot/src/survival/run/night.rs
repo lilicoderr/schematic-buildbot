@@ -98,9 +98,20 @@ impl<B: Body> Run<B> {
             self.body.wall_off((f.0 + dx * 2, f.1, f.2 + dz * 2))?;
         }
         let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block".into()))?;
+        self.clear_leaves(BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
+        self.clear_leaves(BlockPos::new(f.0, f.1 + 2, f.2))?;
         self.body.place_at(item, BlockPos::new(f.0 + 1, f.1 + 2, f.2))?;
         self.body.place_at(item, BlockPos::new(f.0, f.1 + 2, f.2))?;
         Ok(Shelter { door: [BlockPos::new(f.0 + 1, f.1, f.2), BlockPos::new(f.0 + 1, f.1 + 1, f.2)], dir: None, stairs: None })
+    }
+
+    /// Leaves in a roof cell are broken first: a block cannot be put into leaves (a forest's
+    /// canopy over the bot is where a hut's roof goes).
+    fn clear_leaves(&mut self, p: BlockPos) -> Res<()> {
+        if self.body.block(p).is_some_and(|n| n.ends_with("_leaves")) {
+            self.body.dig(p)?;
+        }
+        Ok(())
     }
 
     /// The hut of two cells (west to east): walls round both, the east wall is the door.
@@ -116,6 +127,7 @@ impl<B: Body> Run<B> {
         }
         let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block".into()))?;
         for x in [e.0 + 1, e.0, f.0] {
+            self.clear_leaves(BlockPos::new(x, f.1 + 2, f.2))?;
             self.body.place_at(item, BlockPos::new(x, f.1 + 2, f.2))?;
         }
         self.body.step(f)?;
@@ -206,6 +218,7 @@ impl<B: Body> Run<B> {
         self.body.pillar(item)?;
         let top = self.body.feet();
         let cap = BlockPos::new(top.0, top.1 + 2, top.2);
+        self.clear_leaves(cap)?;
         self.body.place_at(item, cap)?;
         for (dx, dz) in SIDES {
             if self.block_count() == 0 {
@@ -414,10 +427,7 @@ impl<B: Body> Run<B> {
         if matches!(self.body.dimension(), Some(Dim::Nether | Dim::End)) {
             return Ok(());
         }
-        let Some(time) = self.body.day_time() else {
-            self.note_night_skip("no clock", None);
-            return Ok(());
-        };
+        let Some(time) = self.body.day_time() else { return Ok(()) };
         let armor = self.body.armor_points();
         if !shelter_wanted(time, armor) {
             if (12000 - DUSK_MARGIN..DAWN).contains(&time.rem_euclid(24000)) {

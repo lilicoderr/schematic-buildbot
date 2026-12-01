@@ -49,6 +49,8 @@ pub struct Run<B: Body> {
     pub fake_ores: u32,
     /// The night (day number) whose "no shelter step" diagnostic line was written.
     pub(super) night_noted: Option<i64>,
+    /// The night check runs (from `upkeep`): not entered again from inside it.
+    pub(super) in_night: bool,
     /// Where the portal stands in each dimension the bot has used one in (the way back).
     pub portal_in: std::collections::HashMap<crate::survival::nether::dimension::Dim, crate::nav::Cell>,
     /// The stronghold's End portal block the bot entered through (to come back after a death).
@@ -134,6 +136,7 @@ impl<B: Body> Run<B> {
             xray: false,
             fake_ores: 0,
             night_noted: None,
+            in_night: false,
             portal_in,
             end_portal,
             stronghold_dive: None,
@@ -267,6 +270,14 @@ impl<B: Body> Run<B> {
         let moved = self.guard.watch(&mut self.body)?;
         if let Some(note) = self.guard.take_note() {
             self.say(note);
+        }
+        // the night comes first, also inside a long walk or hunt of the early order (the check made
+        // between rounds never comes during one); not re-entered from the shelter's own steps
+        if self.prepare && !self.in_night && self.body.dimension() == Some(crate::survival::nether::dimension::Dim::Overworld) {
+            self.in_night = true;
+            let night = self.mind_night();
+            self.in_night = false;
+            night?;
         }
         let feet = self.body.feet();
         let meal = super::foodplan::eat_policy(

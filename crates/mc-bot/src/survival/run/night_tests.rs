@@ -39,6 +39,18 @@ fn at_night_under_forest_leaves_the_bot_takes_its_shelter_step() {
 }
 
 #[test]
+fn at_night_an_upkeep_inside_a_long_hunt_takes_the_shelter_step() {
+    // round 4 of the live run: the mutton hunt ran for hours with no round in between, so the
+    // night check (made between rounds) never came; a step's upkeep must check the night too
+    let mut r = run(leafy, 13_000, 10);
+    r.body.dim = Some(crate::survival::nether::dimension::Dim::Overworld);
+    r.prepare = true;
+    let lines = logs_of(&mut r);
+    r.upkeep().unwrap();
+    assert!(format!("{:?}", lines.borrow()).contains("sheltering"), "{:?}", lines.borrow());
+}
+
+#[test]
 fn a_weak_bot_digs_into_a_hill_before_dusk_and_waits_for_dawn() {
     let mut r = run(hill, 11_700, 5);
     r.mind_night().unwrap();
