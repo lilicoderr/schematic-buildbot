@@ -41,6 +41,10 @@ pub const ZONE_STEP: u32 = 40;
 /// Path re-plans per walk when the mobs drift this far (blocks) from where the way was planned.
 pub const AVOID_REPLANS: usize = 4;
 pub const REPLAN_DRIFT: f64 = 3.0;
+/// With a shield and an aimed skeleton, the bot blocks for `BLOCK_WINDOW` ticks, then goes on
+/// round the mobs for `DETOUR_TICKS` ticks (no shield raised) before it may block again.
+pub const BLOCK_WINDOW: u32 = 10;
+pub const DETOUR_TICKS: u32 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Duty {
@@ -333,22 +337,41 @@ pub struct Arbiter<G> {
     pub last: Duty,
     pub note: Option<String>,
     fled: u32,
+    /// Ticks in a row the shield went up against an aimed skeleton (see `BLOCK_WINDOW`).
+    aimed_for: u32,
+    /// Ticks of detour still owed before the shield may go up again (see `DETOUR_TICKS`).
+    detour_left: u32,
 }
 
 impl<G> Arbiter<G> {
     pub fn new(inner: G) -> Self {
-        Arbiter { inner, last: Duty::Task, note: None, fled: 0 }
+        Arbiter { inner, last: Duty::Task, note: None, fled: 0, aimed_for: 0, detour_left: 0 }
     }
 }
 
 impl<B: Body, G: Guard<B>> Guard<B> for Arbiter<G> {
     fn watch(&mut self, body: &mut B) -> Res<bool> {
-        let f = facts(body);
+        let mut f = facts(body);
+        // a usable shield against an aimed skeleton beats going round it, for a bounded window
+        let detouring = self.detour_left > 0;
+        self.detour_left = self.detour_left.saturating_sub(1);
+        if f.threat.aimed && body.has_shield() && !detouring {
+            f.avoid = false;
+        }
         let (duty, number) = pick(&f);
         if duty != self.last {
             self.note = Some(format!("duty {duty:?} ({number}), health {:.0}, {} hostile(s)", f.health, f.threat.hostiles));
         }
         self.last = duty;
+        if duty == Duty::Block && f.threat.aimed {
+            self.aimed_for += 1;
+            if self.aimed_for >= BLOCK_WINDOW {
+                self.aimed_for = 0;
+                self.detour_left = DETOUR_TICKS;
+            }
+        } else {
+            self.aimed_for = 0;
+        }
         let fleeing = matches!(duty, Duty::Flee | Duty::Danger);
         self.fled = if fleeing { self.fled + 1 } else { 0 };
         // going round a group or a skeleton: the travel plans the way round and no fight starts

@@ -197,6 +197,36 @@ fn no_way_round_still_gives_a_way_and_hands_the_body_to_the_fight() {
 // the arbiter's choice
 
 #[test]
+fn an_aimed_skeleton_with_a_shield_is_blocked_for_a_window_then_gone_round() {
+    set_no_detour(false);
+    let mut m = mock_with(ground, vec![skeleton(3, 0)]);
+    m.inv.items.insert("shield".into(), 1);
+    m.threat = Threat { aimed: true, ..Threat::default() };
+    let mut a = Arbiter::new(Spy::default());
+    for _ in 0..BLOCK_WINDOW {
+        a.watch(&mut m).unwrap();
+        assert_eq!(a.last, Duty::Block);
+    }
+    assert_eq!(a.inner.asked, BLOCK_WINDOW, "the shield goes up through the fight code");
+    a.watch(&mut m).unwrap();
+    assert_eq!(a.last, Duty::Avoid, "then the detour goes on");
+    assert_eq!(a.inner.asked, BLOCK_WINDOW, "and no shield is raised during it");
+}
+
+#[test]
+fn an_aimed_skeleton_without_a_shield_is_gone_round_every_tick() {
+    set_no_detour(false);
+    let mut m = mock_with(ground, vec![skeleton(3, 0)]);
+    m.threat = Threat { aimed: true, ..Threat::default() };
+    let mut a = Arbiter::new(Spy::default());
+    for _ in 0..(BLOCK_WINDOW * 3) {
+        a.watch(&mut m).unwrap();
+        assert_eq!(a.last, Duty::Avoid);
+    }
+    assert_eq!(a.inner.asked, 0);
+}
+
+#[test]
 fn a_skeleton_ahead_is_gone_round_and_no_fight_starts() {
     set_no_detour(false);
     let mut a = Arbiter::new(Spy::default());
