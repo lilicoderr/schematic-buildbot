@@ -66,6 +66,11 @@ pub fn geared(have: &Inventory, armor: u32) -> bool {
     armor >= IRON_SET_ARMOR || ["iron_helmet", "iron_chestplate", "iron_leggings"].iter().all(|i| held(have, i) > 0)
 }
 
+/// A sword of any material is carried (in the bag or held as a tool).
+pub fn sword_held(have: &Inventory) -> bool {
+    have.items.iter().any(|(k, n)| k.ends_with("_sword") && *n > 0) || have.tools.iter().any(|t| t.0.ends_with("_sword"))
+}
+
 fn held(have: &Inventory, item: &str) -> u32 {
     have.items.get(item).copied().unwrap_or(0) + have.tools.iter().filter(|t| t.0 == item).count() as u32
 }

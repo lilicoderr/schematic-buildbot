@@ -3,7 +3,7 @@
 //! itself in, eats, and waits for dawn. Also used right after a respawn at night.
 
 use super::body::{soft, Body, Fail, Res};
-use super::care::shelter_wanted;
+use super::care::{shelter_wanted, DAWN};
 use super::ctx::{Run, SCAFFOLD};
 use super::ground::{carries, falls, liquid, passable};
 use super::safety::safe_to_dig;
@@ -34,6 +34,14 @@ pub(super) struct Shelter {
 /// Steps of a staircase shelter: two or three below the surface.
 const STAIR_STEPS: usize = 3;
 const STAIR_MIN: usize = 2;
+/// Blocks carried before dusk: a hut takes [`HUT_BLOCKS`], so the spare stock is that many.
+pub const SPARE_BLOCKS: u32 = HUT_BLOCKS;
+/// From this time of day (ticks, dusk is 12000) the spare blocks are gathered, not waited for.
+pub const PREP_FROM: i64 = 9_000;
+/// Soft blocks a bot may dig for a shelter from the ground around it (dirt, grass, stone).
+const SOFT_DIG: [&str; 3] = ["dirt", "grass_block", "stone"];
+/// Passes over the cells around the bot when gathering soft blocks (each pass may open new ones).
+const GATHER_PASSES: u32 = 4;
 
 impl<B: Body> Run<B> {
     fn block_count(&self) -> u32 {
@@ -129,7 +137,92 @@ impl<B: Body> Run<B> {
             Err(Fail::Soft(why)) => self.say(format!("no staircase down here ({why}): a hut instead")),
             Err(e) => return Err(e),
         }
+        // a hut needs its blocks in the bag: a few more soft ones are dug from the ground first
+        if self.block_count() < HUT_BLOCKS {
+            let got = self.gather_soft(HUT_BLOCKS)?;
+            self.say(format!("dug {got} soft blocks for a hut"));
+        }
         self.build_hut()
+    }
+
+    /// Soft blocks (dirt, grass, stone) dug from the cells within two of the bot, on the sides at
+    /// floor, feet and head level (never the cell under the feet), until `want` are carried or none
+    /// is safe to take. Each one is picked up at once. Returns how many came into the bag.
+    pub(super) fn gather_soft(&mut self, want: u32) -> Res<u32> {
+        let start = self.block_count();
+        let rules = self.rules();
+        // stone drops only when dug with a pickaxe; without one it would be gone for nothing
+        let pick = self.body.carried().tools.iter().any(|t| t.0.ends_with("_pickaxe"));
+        for _ in 0..GATHER_PASSES {
+            let before = self.block_count();
+            if before >= want {
+                break;
+            }
+            let f = self.body.feet();
+            let cells: Vec<BlockPos> = SIDES
+                .iter()
+                .flat_map(|&(dx, dz)| (1..=2).flat_map(move |k| (-1..2).map(move |dy| BlockPos::new(f.0 + dx * k, f.1 + dy, f.2 + dz * k))))
+                .collect();
+            let mut dug_at_feet = Vec::new();
+            for p in cells {
+                if self.block_count() >= want {
+                    break;
+                }
+                let Some(name) = self.body.block(p) else { continue };
+                if !SOFT_DIG.contains(&name) || (name == "stone" && !pick) || !self.body.can_reach(p) {
+                    continue;
+                }
+                let body = &self.body;
+                if !safe_to_dig(&|q| body.block(q), &rules, p) || !super::safety::no_lava_near(&|q| body.block(q), (p.x, p.y, p.z)) {
+                    continue;
+                }
+                match self.body.dig(p) {
+                    Ok(()) => self.forget_placed(p),
+                    Err(Fail::Soft(_)) => continue,
+                    Err(e) => return Err(e),
+                }
+                if (f.1 - 1..=f.1).contains(&p.y) {
+                    dug_at_feet.push(p);
+                }
+                self.pick_up_drops()?;
+            }
+            if self.block_count() >= want || self.block_count() == before {
+                break;
+            }
+            // a pass opened cells at feet level: walk into one, and the next pass reaches further
+            if let Some(&into) = dug_at_feet.iter().find(|c| (c.x - f.0).abs() + (c.z - f.2).abs() == 1) {
+                match self.body.step((into.x, into.y, into.z)) {
+                    Ok(()) => {}
+                    Err(Fail::Soft(_)) => break,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(self.block_count().saturating_sub(start))
+    }
+
+    /// From [`PREP_FROM`] on (late afternoon, through the night) the spare blocks of a shelter are
+    /// kept in the bag: soft blocks are dug around now, not when dusk has come and no shelter can
+    /// be built. Not in the Nether or the End.
+    pub(super) fn prepare_blocks(&mut self) -> Res<()> {
+        if matches!(self.body.dimension(), Some(Dim::Nether | Dim::End)) {
+            return Ok(());
+        }
+        let Some(time) = self.body.day_time() else { return Ok(()) };
+        if !(PREP_FROM..DAWN).contains(&time.rem_euclid(24000)) || self.block_count() >= SPARE_BLOCKS {
+            return Ok(());
+        }
+        let got = self.gather_soft(SPARE_BLOCKS)?;
+        self.say(format!("dusk ahead: {got} soft blocks dug for the shelter"));
+        Ok(())
+    }
+
+    /// Walk to the drops within reach and take them (what a dig left behind is a shelter's block).
+    fn pick_up_drops(&mut self) -> Res<()> {
+        match self.body.collect(&[], 5.0) {
+            Ok(()) | Err(Fail::Soft(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     /// Open a shelter's door again (at dawn, or before the climb of a staircase).
@@ -148,7 +241,7 @@ impl<B: Body> Run<B> {
     /// water near, no gravel or sand overhead, solid ground under the new floor (no cave void).
     fn dig_stairs(&mut self) -> Res<Shelter> {
         let f = self.body.feet();
-        let item = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0).ok_or_else(|| Fail::Soft("no block to seal the stair".into()))?;
+        // no block is needed to start: the stair is dug first and its drops seal it (see below)
         for (dx, dz) in SIDES {
             let dir = (dx, dz);
             // plan the whole staircase before the first dig
@@ -183,7 +276,19 @@ impl<B: Body> Run<B> {
                 }
                 self.body.step(to)?;
                 trail.push(to);
+                self.pick_up_drops()?;
             }
+            // the stair's own drops seal it; a few more soft blocks when they fall short
+            if SCAFFOLD.iter().all(|s| self.body.count(s) == 0) {
+                self.gather_soft(1)?;
+            }
+            let Some(item) = SCAFFOLD.iter().copied().find(|s| self.body.count(s) > 0) else {
+                // nothing to seal with: back up to the surface, so the hut can be tried instead
+                for &c in trail.iter().rev().skip(1) {
+                    self.body.step(c)?;
+                }
+                return soft("no block to seal the stair");
+            };
             // the opening: the cell beside the first step, level with the ground (above the stair)
             let opening = BlockPos::new(f.0 + dx, f.1, f.2 + dz);
             self.body.place_at(item, opening)?;

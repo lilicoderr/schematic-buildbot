@@ -203,6 +203,13 @@ impl<B: Body> Run<B> {
         let mut failed: BTreeMap<i32, u32> = BTreeMap::new();
         for _ in 0..MAX_ROUNDS {
             self.upkeep()?;
+            // between the legs of the hunt: dusk or hurt ends it, so the shelter comes first
+            if self.body.day_time().is_some_and(|t| super::care::shelter_wanted(t, self.body.armor_points())) {
+                return soft("dusk: the shelter comes first");
+            }
+            if self.body.health() < super::care::HURT_BELOW {
+                return soft("hurt: healing comes first");
+            }
             if self.body.free_slots() <= 4 {
                 return soft("inventory full");
             }

@@ -85,6 +85,8 @@ pub struct Run<B: Body> {
     pub(super) bed_tried: Option<i64>,
     /// What the run is after (the night work looks in the plan of it for stone, coal and iron).
     pub(super) wanted: std::collections::BTreeMap<String, u32>,
+    /// The early order is running: the spare shelter blocks are kept from late afternoon on.
+    pub prepare: bool,
     /// Food and readiness gates (off in `new`, on in `survive_until`).
     pub gates: super::readiness::Gates,
     /// Answers of the dig rules for one gather task (the bot's own tunnels change nothing in them).
@@ -139,6 +141,7 @@ impl<B: Body> Run<B> {
             shelter_failed: None,
             bed_tried: None,
             wanted: Default::default(),
+            prepare: false,
             gates: Default::default(),
             dig_ok: std::collections::HashMap::new(),
             sign_ok: std::collections::HashMap::new(),

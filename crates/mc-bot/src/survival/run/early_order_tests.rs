@@ -165,6 +165,58 @@ fn twenty_logs_in_the_bag_skip_the_logs_step() {
 }
 
 #[test]
+fn the_wooden_pair_is_crafted_from_twenty_logs_before_the_bed() {
+    let _bound = watchdog(120);
+    let mut m = Mock::new(world);
+    m.inv.add("oak_log", 20, None);
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(100));
+    let lines = logged(&mut run);
+    let stage = BTreeMap::from([("wooden_pickaxe".to_string(), 1), ("wooden_sword".to_string(), 1)]);
+    assert_eq!(run.run(&stage), Outcome::Done, "{:?}", lines.borrow());
+    assert!(run.body.count("wooden_pickaxe") >= 1, "{:?}", lines.borrow());
+    assert!(run.body.count("wooden_sword") >= 1, "the sword is crafted with the pickaxe: {:?}", lines.borrow());
+}
+
+#[test]
+fn the_sword_is_made_from_the_logs_left_after_the_pickaxe() {
+    // the live state at the sword step: 17 logs, 1 plank, no stick, the pickaxe already made
+    let _bound = watchdog(120);
+    let mut m = Mock::new(world);
+    m.inv.add("oak_log", 17, None);
+    m.inv.add("oak_planks", 1, None);
+    m.inv.add("wooden_pickaxe", 1, None);
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(100));
+    let lines = logged(&mut run);
+    let stage = BTreeMap::from([("wooden_pickaxe".to_string(), 1), ("wooden_sword".to_string(), 1)]);
+    assert_eq!(run.run(&stage), Outcome::Done, "{:?}", lines.borrow());
+    assert!(run.body.count("wooden_sword") >= 1, "the sword is made: {:?}", lines.borrow());
+}
+
+#[test]
+fn any_sword_held_counts_for_the_early_sword() {
+    use super::early_order::sword_held;
+    assert!(sword_held(&Inventory::parse("wooden_sword 1").unwrap()));
+    assert!(sword_held(&Inventory::parse("iron_sword 1").unwrap()));
+    assert!(!sword_held(&Inventory::parse("wooden_pickaxe 1\noak_planks 2").unwrap()));
+}
+
+#[test]
+fn the_sheep_hunt_stops_at_dusk_so_the_shelter_comes_first() {
+    let _bound = watchdog(120);
+    let mut m = Mock::new(world);
+    m.time = Some(13_000);
+    m.animals = (0..5).map(|i| sheep(i + 1, (i * 2, 64, 5), 15)).collect();
+    let mut run = Run::new(m, State::default());
+    run.deadline = Some(Instant::now() + Duration::from_secs(100));
+    let lines = logged(&mut run);
+    assert!(bed_step(&mut run, Duration::from_secs(90)).is_ok());
+    assert_eq!(run.body.swings, 0, "no sheep was hunted at dusk: {:?}", lines.borrow());
+    assert!(lines.borrow().iter().any(|l| l.contains("dusk")), "{:?}", lines.borrow());
+}
+
+#[test]
 fn sheared_sheep_are_never_hunted_for_wool() {
     let _bound = watchdog(120);
     let mut m = Mock::new(world);

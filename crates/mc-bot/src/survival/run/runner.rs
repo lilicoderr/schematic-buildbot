@@ -86,6 +86,16 @@ impl<B: Body> Run<B> {
                 Err(Fail::Soft(_)) => {}
                 other => other?,
             }
+            if self.prepare {
+                match self.prepare_blocks() {
+                    Err(Fail::Died) => {
+                        self.recover()?;
+                        continue;
+                    }
+                    Err(Fail::Soft(_)) => {}
+                    other => other?,
+                }
+            }
             match self.sword_first(wanted, &mut sword_tries) {
                 Err(Fail::Died) => {
                     self.recover()?;

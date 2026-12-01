@@ -147,8 +147,39 @@ fn respawning_into_the_night_shelters_at_once() {
 }
 
 #[test]
+fn an_empty_bag_digs_its_own_stair_and_seals_it_with_the_drops() {
+    // no block carried at dusk: the stair is dug first, its drops are picked up and seal the door
+    let mut r = run(flat, 12_100, 0);
+    r.body.inv.add("wooden_pickaxe", 1, None);
+    let lines = logs_of(&mut r);
+    r.mind_night().unwrap();
+    assert!(r.body.time.unwrap() >= 23_000, "{:?}", lines.borrow());
+    assert_eq!(r.body.feet, (0, 64, 0), "back on the surface at dawn: {:?}", lines.borrow());
+    assert_eq!(r.body.get(BlockPos::new(1, 63, 0)), "air", "the first step was dug: {:?}", lines.borrow());
+    assert_eq!(r.shelter_failed, None, "a shelter was made: {:?}", lines.borrow());
+}
+
+/// Bedrock under the surface: nothing soft to dig, so no shelter can be made from the ground.
+fn bedrock_floor(p: BlockPos) -> &'static str {
+    if p.y >= 64 { "air" } else { "bedrock" }
+}
+
+#[test]
+fn the_spare_blocks_are_gathered_from_late_afternoon_on_and_not_by_day() {
+    use super::night::SPARE_BLOCKS;
+    let mut r = run(flat, 9_500, 0);
+    r.body.inv.add("wooden_pickaxe", 1, None);
+    r.prepare_blocks().unwrap();
+    let spare: u32 = crate::survival::run::ctx::SCAFFOLD.iter().map(|s| r.body.count(s)).sum();
+    assert!(spare >= SPARE_BLOCKS, "{spare}");
+    let mut r = run(flat, 5_000, 0);
+    r.prepare_blocks().unwrap();
+    assert_eq!(r.body.dug, 0, "no digging for the spare blocks by day");
+}
+
+#[test]
 fn without_blocks_it_goes_on_and_does_not_retry_all_night() {
-    let mut r = run(flat, 13_000, 0);
+    let mut r = run(bedrock_floor, 13_000, 0);
     r.mind_night().unwrap();
     assert_eq!(r.body.time, Some(13_000));
     assert_eq!(r.shelter_failed, Some(0));
