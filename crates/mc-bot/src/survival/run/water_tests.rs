@@ -247,3 +247,32 @@ fn a_boat_that_keeps_failing_from_the_shore_is_given_up() {
     assert!(log.iter().any(|l| l.contains("giving up this crossing")), "{log:?}");
     assert_eq!(r.body.rowed, 0);
 }
+
+/// A 60 wide lake, x 1..=60.
+fn lake60(p: BlockPos) -> &'static str {
+    column(p, (1..=60).contains(&p.x))
+}
+
+#[test]
+fn a_bot_at_the_edge_of_a_wide_lake_does_not_swim_across_to_a_far_goal() {
+    // standing in the first block of a 60 wide lake: the far shore is 60 swum blocks away, so the
+    // planner must not swim there; it takes the bot back to the nearest dry shore instead
+    let mut mock = Mock::new(lake60);
+    mock.feet = (1, 62, 0);
+    let mut r = Run::new(mock, State::default());
+    let out = r.go(&|_, c| c.0 >= 61, &|c| c.0.unsigned_abs() * 10);
+    assert!(out.is_err(), "{:?}", r.body.feet);
+    assert!(r.body.feet.0 <= 0, "swum across to the far goal: {:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}
+
+#[test]
+fn a_bot_in_the_middle_of_a_wide_lake_reaches_a_shore() {
+    let mut mock = Mock::new(lake60);
+    mock.feet = (30, 62, 0);
+    let mut r = Run::new(mock, State::default());
+    let out = r.go(&|_, c| c.0 <= 0 || c.0 >= 61, &|c| c.0.unsigned_abs().min((c.0 - 60).unsigned_abs()) * 10);
+    assert_eq!(out, Ok(()), "{:?}", r.body.feet);
+    assert!(r.body.feet.0 <= 0 || r.body.feet.0 >= 61, "{:?}", r.body.feet);
+    assert_eq!(r.body.drowned, 0);
+}
