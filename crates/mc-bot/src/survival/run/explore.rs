@@ -15,6 +15,8 @@ const STEPS_PER_CALL: u32 = 6;
 pub struct Explorer {
     pub(super) waypoint: i32,
     pub(super) hinted: bool,
+    /// The Nether enderman search (see `nether::search::seek_enders`).
+    pub(super) nether: crate::survival::nether::search::EnderSearch,
     dir: usize,
     leg: u32,
     /// Left of the sideways connector between two tunnels.
