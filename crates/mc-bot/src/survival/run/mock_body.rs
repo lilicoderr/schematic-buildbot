@@ -253,6 +253,10 @@ impl Body for Mock {
         }
         self.inv = Inventory::default();
         self.health = 20.0;
+        // the respawn is always in the Overworld
+        if self.dim.is_some() {
+            self.dim = Some(crate::survival::nether::dimension::Dim::Overworld);
+        }
         Ok(())
     }
     fn animals(&self, radius: f64) -> Vec<Animal> {

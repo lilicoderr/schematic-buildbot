@@ -4,6 +4,7 @@ use super::body::{Body, Fail, Res};
 use super::ctx::Run;
 use super::death::{decide, drops_lost, Facts, Verdict, DESPAWN_SECS};
 use crate::nav::Cell;
+use crate::survival::nether::dimension::Dim;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn now() -> u64 {
@@ -13,9 +14,12 @@ fn now() -> u64 {
 impl<B: Body> Run<B> {
     pub fn recover(&mut self) -> Res<()> {
         let died_at = self.body.feet();
+        // before the respawn: the body still stands where it died
+        let died_in = self.body.dimension();
         self.say(format!("died at {died_at:?}"));
         self.lost_items = super::care_run::held(&self.body.carried());
         self.state.death = Some(died_at);
+        self.state.death_dim = died_in;
         self.state.death_at = Some(now());
         self.state.save();
         self.body.respawn()?;
@@ -29,13 +33,43 @@ impl<B: Body> Run<B> {
     fn forget_death(&mut self) {
         self.state.death = None;
         self.state.death_at = None;
+        self.state.death_dim = None;
         self.state.save();
+    }
+
+    /// Step back into `dim` through the remembered portal (the food gate applies on the way to
+    /// the Nether). `false`, logged, when there is no way there.
+    fn back_through_portal(&mut self, dim: Dim) -> bool {
+        // the End is not walked into for drops: its fight is not an errand
+        if dim == Dim::End {
+            return false;
+        }
+        match crate::survival::dragon::ensure_dimension(self, dim) {
+            Ok(()) => true,
+            Err(why) => {
+                self.say(format!("no way back to the {} for the drops: {why:?}", dim.name()));
+                false
+            }
+        }
     }
 
     /// Fetch what lies at the remembered death place (dropped items last five minutes), unless
     /// that is hopeless or too dangerous; the plan is made again from what is carried either way.
     pub fn recover_drops(&mut self) -> Res<()> {
         let Some(at) = self.state.death else { return Ok(()) };
+        // the drops lie in the dimension of the death: not in another one (the respawn is in the
+        // Overworld), so go back through the portal or let them go and carry on with the re-gear
+        if let (Some(died_in), Some(here)) = (self.state.death_dim, self.body.dimension()) {
+            if died_in != here && !self.back_through_portal(died_in) {
+                self.say(format!(
+                    "the drops lie in the {} at {at:?}, not in the {}: not going back, carrying on with what is carried",
+                    died_in.name(),
+                    here.name()
+                ));
+                self.forget_death();
+                return Ok(());
+            }
+        }
         // a record without a time is from before the timer: treat it as fresh
         let age = self.state.death_at.map_or(0, |t| now().saturating_sub(t));
         let lost = drops_lost(&|p| self.body.block(p), at);
