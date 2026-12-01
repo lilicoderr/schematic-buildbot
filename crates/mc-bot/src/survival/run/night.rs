@@ -121,6 +121,12 @@ impl<B: Body> Run<B> {
     /// Get into a shelter at the spot, whichever kind fits (a hillside one cell deeper when a
     /// torch is carried, so that it can be placed).
     pub(super) fn dig_in(&mut self) -> Res<Shelter> {
+        self.dig_in_with(true)
+    }
+
+    /// [`Run::dig_in`] with or without the staircase down (the endermen cover builds a hut on
+    /// the spot rather than walking down a stair).
+    pub(super) fn dig_in_with(&mut self, stairs: bool) -> Res<Shelter> {
         let f = self.body.feet();
         let depths: &[i32] = if self.body.count("torch") > 0 { &[2, 1] } else { &[1] };
         for &depth in depths {
@@ -134,10 +140,12 @@ impl<B: Body> Run<B> {
                 Err(e) => return Err(e),
             }
         }
-        match self.dig_stairs() {
-            Ok(shelter) => return Ok(shelter),
-            Err(Fail::Soft(why)) => self.say(format!("no staircase down here ({why}): a hut instead")),
-            Err(e) => return Err(e),
+        if stairs {
+            match self.dig_stairs() {
+                Ok(shelter) => return Ok(shelter),
+                Err(Fail::Soft(why)) => self.say(format!("no staircase down here ({why}): a hut instead")),
+                Err(e) => return Err(e),
+            }
         }
         // a hut needs its blocks in the bag: a few more soft ones are dug from the ground first
         if self.block_count() < HUT_BLOCKS {

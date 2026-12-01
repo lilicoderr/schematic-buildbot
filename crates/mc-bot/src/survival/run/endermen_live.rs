@@ -146,7 +146,8 @@ impl<B: Body> RunEnder<'_, B> {
         if !dry_spot(&self.run.body, feet) {
             return Ok(false);
         }
-        let built = if walled_here(&self.run.body, feet) { self.run.build_hut() } else { self.run.dig_in() };
+        // no staircase here: the cover is a hut or a hillside cell where the bot stands
+        let built = if walled_here(&self.run.body, feet) { self.run.build_hut() } else { self.run.dig_in_with(false) };
         match built {
             Ok(_) => {}
             Err(Fail::Soft(_)) => return Ok(false),
