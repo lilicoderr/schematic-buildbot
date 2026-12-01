@@ -167,6 +167,20 @@ pub trait Body {
     fn use_on(&mut self, _item: &str, _p: BlockPos) -> Res<()> {
         soft("this body cannot use items on blocks")
     }
+    /// Place the bed `item` with its foot on `foot` and its head one cell toward `toward`
+    /// (cardinal). Both cells must be free and the foot must stand on something.
+    fn place_bed(&mut self, _item: &str, _foot: BlockPos, _toward: (i32, i32)) -> Res<()> {
+        soft("this body cannot place a bed")
+    }
+    /// Right-click the bed at `at` to lie down (refused by the server with monsters near or in
+    /// the day). Returns Ok when the click was sent; whether the bot sleeps shows in the time.
+    fn sleep_in_bed(&mut self, _at: BlockPos) -> Res<()> {
+        soft("this body cannot sleep")
+    }
+    /// Get up out of a bed (player command: stop sleeping).
+    fn wake_up(&mut self) -> Res<()> {
+        soft("this body cannot leave a bed")
+    }
     /// The `age` of the crop block at `p`, if it is one.
     fn crop_age(&self, _p: BlockPos) -> Option<u8> {
         None

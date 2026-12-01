@@ -103,6 +103,15 @@ impl Body for Mock {
             self.ages.remove(&p);
             return Ok(());
         }
+        // a bed is two cells: breaking one takes the other with it, and drops one bed
+        if self.get(p).ends_with("_bed") {
+            for d in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+                let q = BlockPos::new(p.x + d.0, p.y, p.z + d.1);
+                if self.get(q).ends_with("_bed") {
+                    self.changed.insert(q, "air");
+                }
+            }
+        }
         self.dig_rules(p)
     }
     fn bridge(&mut self, item: &str, floor: BlockPos) -> Res<()> {
@@ -325,6 +334,35 @@ impl Body for Mock {
         }
         Ok(())
     }
+    fn place_bed(&mut self, item: &str, foot: BlockPos, toward: (i32, i32)) -> Res<()> {
+        let head = BlockPos::new(foot.x + toward.0, foot.y, foot.z + toward.1);
+        if !passable(self.get(foot)) || !passable(self.get(head)) || !carries(self.get(foot.below())) || !carries(self.get(head.below())) {
+            return soft("no two free cells on the floor for a bed");
+        }
+        self.put(item, foot)?;
+        let name = self.get(foot);
+        self.changed.insert(head, name);
+        self.beds_placed += 1;
+        Ok(())
+    }
+    fn sleep_in_bed(&mut self, at: BlockPos) -> Res<()> {
+        if !self.get(at).ends_with("_bed") {
+            return soft("no bed there");
+        }
+        // the server lets one sleep only in the night (12542..23459) and not with monsters near
+        let night = self.time.is_some_and(|t| (12_542..23_459).contains(&t.rem_euclid(24_000)));
+        if night && !self.refuse_sleep && self.dim == Some(crate::survival::nether::dimension::Dim::Overworld) {
+            self.slept += 1;
+            // the night is skipped: morning comes at once
+            self.time = Some(0);
+        }
+        Ok(())
+    }
+    fn wake_up(&mut self) -> Res<()> {
+        self.woke += 1;
+        self.woke_at = self.time;
+        Ok(())
+    }
     fn crop_age(&self, p: BlockPos) -> Option<u8> {
         matches!(self.get(p), "wheat" | "carrots" | "potatoes" | "beetroots").then(|| self.ages.get(&p).copied().unwrap_or(0))
     }
@@ -338,6 +376,10 @@ impl Body for Mock {
         self.time.is_some_and(crate::survival::act::wear::night)
     }
     fn rest(&mut self, millis: u64) -> Res<()> {
+        if std::mem::take(&mut self.mob_in_bed) {
+            self.hostiles = 1;
+            self.health -= 2.0;
+        }
         if let Some(t) = self.time.as_mut() {
             *t += (millis / 50) as i64;
         }

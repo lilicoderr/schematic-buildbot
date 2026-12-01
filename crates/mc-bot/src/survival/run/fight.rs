@@ -130,6 +130,9 @@ impl Body for Fighter {
     }
     fn is_night(&self) -> bool { self.hands.is_night() }
     fn day_time(&self) -> Option<i64> { self.hands.day_time }
+    fn place_bed(&mut self, item: &str, foot: BlockPos, toward: (i32, i32)) -> Res<()> { Body::place_bed(&mut self.hands, item, foot, toward) }
+    fn sleep_in_bed(&mut self, at: BlockPos) -> Res<()> { Body::sleep_in_bed(&mut self.hands, at) }
+    fn wake_up(&mut self) -> Res<()> { Body::wake_up(&mut self.hands) }
     fn health(&self) -> f32 { self.hands.vitals.health }
     fn hostiles_near(&self, at: Cell, radius: f64) -> u32 {
         let at = crate::nav::cell_feet(at);

@@ -189,3 +189,106 @@ fn a_torch_in_the_bag_makes_the_shelter_one_cell_bigger_and_is_placed() {
     assert_eq!(r.body.get(BlockPos::new(1, 66, 0)), "cobblestone");
     assert_eq!(r.body.get(BlockPos::new(2, 64, 0)), "air", "door opened at dawn");
 }
+
+/// A bed of any colour carried, the overworld set, and cobblestone for a hut if needed.
+fn bed_run(terrain: fn(BlockPos) -> &'static str, time: i64, dim: Option<crate::survival::nether::dimension::Dim>) -> Run<Mock> {
+    let mut r = run(terrain, time, 20);
+    r.body.inv.add("white_bed", 1, None);
+    r.body.dim = dim;
+    r
+}
+
+#[test]
+fn a_bed_skips_the_night_and_no_hut_is_built() {
+    use crate::survival::nether::dimension::Dim;
+    let mut r = bed_run(flat, 13_000, Some(Dim::Overworld));
+    r.mind_night().unwrap();
+    assert_eq!(r.body.slept, 1, "lay down once");
+    assert_eq!(r.body.beds_placed, 1);
+    assert_eq!(r.body.woke, 0, "the server woke it at dawn");
+    assert!(!super::night_bed::sleepable(r.body.time.unwrap()), "morning");
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "air", "no hut on the roof spot");
+    assert_eq!(r.body.count("white_bed"), 1, "the bed is taken back");
+    assert_eq!(r.body.get(BlockPos::new(1, 64, 0)), "air", "the bed is broken");
+}
+
+#[test]
+fn a_bed_is_never_laid_in_the_nether_or_the_end() {
+    use crate::survival::nether::dimension::Dim;
+    for dim in [Dim::Nether, Dim::End, Dim::Other] {
+        let mut r = bed_run(flat, 14_000, Some(dim));
+        r.mind_night().unwrap();
+        assert_eq!(r.body.beds_placed, 0, "{dim:?}: no bed");
+        assert_eq!(r.body.slept, 0, "{dim:?}: no sleep");
+    }
+    // a body that does not know its dimension does not risk it either
+    let mut r = bed_run(flat, 14_000, None);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.beds_placed, 0, "unknown dimension: no bed");
+}
+
+#[test]
+fn a_refused_sleep_gets_up_takes_the_bed_back_and_shelters() {
+    use crate::survival::nether::dimension::Dim;
+    let mut r = bed_run(flat, 13_000, Some(Dim::Overworld));
+    r.body.refuse_sleep = true;
+    r.mind_night().unwrap();
+    assert_eq!(r.body.beds_placed, 1);
+    assert_eq!(r.body.slept, 0);
+    assert_eq!(r.body.woke, 1, "got up");
+    assert_eq!(r.body.count("white_bed"), 1, "bed taken back");
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "fell back to the hut");
+    assert!(r.body.time.unwrap() >= 23_000, "waited for dawn in the shelter");
+}
+
+#[test]
+fn a_bed_is_not_tried_by_day_or_without_a_bed() {
+    use crate::survival::nether::dimension::Dim;
+    let mut r = bed_run(flat, 5_000, Some(Dim::Overworld));
+    r.mind_night().unwrap();
+    assert_eq!(r.body.beds_placed, 0, "day: not sleepable");
+    let mut r = run(flat, 13_000, 20);
+    r.body.dim = Some(Dim::Overworld);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.beds_placed, 0, "no bed carried: unchanged");
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "shelter as before");
+}
+
+#[test]
+fn a_bed_waits_for_the_sleepable_time_and_the_attempt_is_not_used_up_before_it() {
+    use crate::survival::nether::dimension::Dim;
+    let mut r = bed_run(flat, 11_500, Some(Dim::Overworld));
+    r.mind_night().unwrap();
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "air", "no hut yet: the bot waits for the bed");
+    assert_eq!(r.body.beds_placed, 0);
+    assert_eq!(r.bed_tried, None, "the night's one attempt is still there");
+    r.body.time = Some(12_600);
+    r.mind_night().unwrap();
+    assert_eq!(r.body.slept, 1, "tried once sleepable");
+    assert_eq!(r.bed_tried, Some(0));
+}
+
+#[test]
+fn monsters_close_means_no_bed_now_and_the_attempt_is_kept() {
+    use crate::survival::nether::dimension::Dim;
+    let mut r = bed_run(flat, 13_000, Some(Dim::Overworld));
+    r.body.hostiles = 1;
+    r.mind_night().unwrap();
+    assert_eq!(r.body.beds_placed, 0, "no bed with a mob close");
+    assert_eq!(r.body.slept, 0);
+    assert_eq!(r.bed_tried, None, "the night's attempt is still there");
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "sheltered instead");
+}
+
+#[test]
+fn a_hit_in_the_bed_gets_the_bot_up_at_once_and_it_shelters() {
+    use crate::survival::nether::dimension::Dim;
+    let mut r = bed_run(flat, 13_000, Some(Dim::Overworld));
+    r.body.refuse_sleep = true;
+    r.body.mob_in_bed = true;
+    r.mind_night().unwrap();
+    assert_eq!(r.body.woke, 1, "got up");
+    assert!(r.body.woke_at.is_some_and(|t| t < 13_100), "up after the first half second, not after ten: {:?}", r.body.woke_at);
+    assert_eq!(r.body.count("white_bed"), 1, "bed taken back");
+    assert_eq!(r.body.get(BlockPos::new(0, 66, 0)), "cobblestone", "sheltered");
+}

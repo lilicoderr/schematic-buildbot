@@ -95,12 +95,13 @@ fn sprint_and_sneak_per_version() {
     for name in ["1.20.4", "1.21.1", "1.21.4"] {
         let l = layout(name);
         assert!(!l.sneak_by_input, "{name}");
-        for (action, ordinal) in [(PressShift, 0), (ReleaseShift, 1), (StartSprinting, 3), (StopSprinting, 4)] {
+        for (action, ordinal) in [(PressShift, 0), (ReleaseShift, 1), (StopSleeping, 2), (StartSprinting, 3), (StopSprinting, 4)] {
             assert_eq!(player_command(l, 7, action).as_slice(), [7, ordinal, 0], "{name} {action:?}");
         }
     }
     let l = layout("26.3");
     assert!(l.sneak_by_input);
+    assert_eq!(player_command(l, 7, StopSleeping).as_slice(), [7, 0, 0]);
     assert_eq!(player_command(l, 7, StartSprinting).as_slice(), [7, 1, 0]);
     assert_eq!(player_command(l, 7, StopSprinting).as_slice(), [7, 2, 0]);
     assert_eq!((shift_input(true).as_slice(), shift_input(false).as_slice()), (&[0x20u8][..], &[0u8][..]));
