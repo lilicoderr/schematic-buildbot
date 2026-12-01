@@ -165,6 +165,19 @@ fn bedrock_floor(p: BlockPos) -> &'static str {
 }
 
 #[test]
+fn the_early_order_keeps_ten_placeable_blocks_from_the_start_of_the_day() {
+    // the owner's rule: a reserve of placeable blocks from the start, not only from late afternoon;
+    // on open ground (nothing soft beside the bot) the stone is mined by walking to it
+    use super::night::SPARE_BLOCKS;
+    let mut r = run(flat, 1_000, 0);
+    r.body.inv.add("wooden_pickaxe", 1, None);
+    r.prepare = true;
+    r.prepare_blocks().unwrap();
+    let spare: u32 = crate::survival::run::ctx::SCAFFOLD.iter().map(|s| r.body.count(s)).sum();
+    assert!(spare >= SPARE_BLOCKS, "{spare} placeable blocks, want {SPARE_BLOCKS}");
+}
+
+#[test]
 fn the_spare_blocks_are_gathered_from_late_afternoon_on_and_not_by_day() {
     use super::night::SPARE_BLOCKS;
     let mut r = run(flat, 9_500, 0);

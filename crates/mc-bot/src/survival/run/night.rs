@@ -6,6 +6,8 @@ use super::body::{soft, Body, Fail, Res};
 use super::care::{shelter_wanted, DAWN};
 use super::ctx::{Run, SCAFFOLD};
 use super::ground::{carries, falls, liquid, passable};
+use super::runner::Outcome;
+use std::collections::BTreeMap;
 use super::safety::safe_to_dig;
 use super::vein;
 use crate::nav::Cell;
@@ -272,19 +274,37 @@ impl<B: Body> Run<B> {
         Ok(self.block_count().saturating_sub(start))
     }
 
-    /// From [`PREP_FROM`] on (late afternoon, through the night) the spare blocks of a shelter are
-    /// kept in the bag: soft blocks are dug around now, not when dusk has come and no shelter can
-    /// be built. Not in the Nether or the End.
+    /// The spare blocks of a shelter are kept in the bag: from [`PREP_FROM`] on (late afternoon,
+    /// through the night), and from the start of the day when the early order runs (the reserve of
+    /// placeable blocks). Soft blocks beside the bot are dug first; with none, stone is mined by
+    /// walking to it (a nested run with the prepare step off). Not in the Nether or the End.
     pub(super) fn prepare_blocks(&mut self) -> Res<()> {
         if matches!(self.body.dimension(), Some(Dim::Nether | Dim::End)) {
             return Ok(());
         }
-        let Some(time) = self.body.day_time() else { return Ok(()) };
-        if !(PREP_FROM..DAWN).contains(&time.rem_euclid(24000)) || self.block_count() >= SPARE_BLOCKS {
+        if self.block_count() >= SPARE_BLOCKS {
             return Ok(());
         }
+        if !self.prepare {
+            let Some(time) = self.body.day_time() else { return Ok(()) };
+            if !(PREP_FROM..DAWN).contains(&time.rem_euclid(24000)) {
+                return Ok(());
+            }
+        }
         let got = self.gather_soft(SPARE_BLOCKS)?;
-        self.say(format!("dusk ahead: {got} soft blocks dug for the shelter"));
+        let pick = self.body.carried().tools.iter().any(|t| t.0.ends_with("_pickaxe"));
+        if self.block_count() < SPARE_BLOCKS && pick {
+            let need = SPARE_BLOCKS - self.block_count();
+            let was = std::mem::replace(&mut self.prepare, false);
+            let outcome = self.run(&BTreeMap::from([("cobblestone".to_string(), need)]));
+            self.prepare = was;
+            match outcome {
+                Outcome::Done => {}
+                Outcome::Interrupted(why) => return Err(Fail::Lost(why)),
+                other => self.say(format!("spare blocks: cobblestone {other:?}")),
+            }
+        }
+        self.say(format!("spare blocks: {} placeable ({got} soft dug)", self.block_count()));
         Ok(())
     }
 
