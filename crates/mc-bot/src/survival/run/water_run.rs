@@ -51,8 +51,7 @@ impl<B: Body> Run<B> {
             if !submerged(view, here) {
                 return Ok(());
             }
-            // the shortest way to a cell with air at the head (never a deeper one); when that is
-            // not in reach, the shore found for this water is kept, so the search is not repeated
+            // the shortest way to a cell with air at the head (never a deeper one)
             let way = self.plan_way(&|c| !submerged(view, c), &|_| 0, &HashSet::new(), NEAR);
             match way {
                 Some(way) => {

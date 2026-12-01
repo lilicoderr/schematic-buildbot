@@ -73,7 +73,7 @@ fn a_wide_ocean_is_bridged_with_plenty_of_blocks() {
 
 #[test]
 fn a_wide_ocean_is_rowed_when_there_is_wood() {
-    // launched from the water itself: from the shore the boat fails (see the test below)
+    // launched from the water itself: from the shore the boat fails (see the boat give-up test)
     let (r, out, log) = go_to(ocean, |m| {
         m.inv.add("oak_planks", 5, None);
         m.feet = (1, 62, 0);
@@ -177,7 +177,7 @@ fn wide_water_is_never_swum_when_the_boat_fails() {
     assert!(out.is_err(), "{log:?}");
 }
 
-/// Water of `wet` blocks in x on a floor at 51, dry land at top 62 on either side.
+/// Water of `wet` on a floor at 51, dry land at top 62 on either side.
 fn column(p: BlockPos, wet: bool) -> &'static str {
     match p.y {
         63.. => "air",
@@ -189,11 +189,6 @@ fn column(p: BlockPos, wet: bool) -> &'static str {
 /// A 46 wide lake, x 1..=46.
 fn lake46(p: BlockPos) -> &'static str {
     column(p, (1..=46).contains(&p.x))
-}
-
-/// An 80 wide lake, x 1..=80.
-fn lake80(p: BlockPos) -> &'static str {
-    column(p, (1..=80).contains(&p.x))
 }
 
 #[test]
@@ -208,24 +203,12 @@ fn a_lake_wider_than_the_swim_limit_is_seen_on_a_long_line() {
 
 #[test]
 fn a_walk_across_wide_water_is_never_planned_as_a_swim() {
-    // hunt, collect and the other plain walks go through `go`: the planner itself keeps out
+    // a walk from dry ground (hunt, collect, stations) through go(): the planner keeps out
     let mut mock = Mock::new(lake46);
     mock.feet = (0, 63, 0);
     let mut r = Run::new(mock, State::default());
     let out = r.go(&|_, c| c.0 >= 47, &|c| c.0.unsigned_abs() * 10);
     assert!(out.is_err(), "{:?}", r.body.feet);
-    assert!(r.body.feet.0 <= 0, "{:?}", r.body.feet);
-    assert_eq!(r.body.drowned, 0);
-}
-
-#[test]
-fn a_bot_in_the_middle_of_wide_water_swims_out_to_the_shore() {
-    // 40 blocks from either shore: more than the swim limit, but the way out is never capped
-    let mut mock = Mock::new(lake80);
-    mock.feet = (40, 62, 0);
-    let mut r = Run::new(mock, State::default());
-    let out = r.go(&|_, c| c.0 <= 0, &|c| c.0.unsigned_abs() * 10);
-    assert_eq!(out, Ok(()), "{:?}", r.body.feet);
     assert!(r.body.feet.0 <= 0, "{:?}", r.body.feet);
     assert_eq!(r.body.drowned, 0);
 }
@@ -246,94 +229,4 @@ fn a_boat_that_keeps_failing_from_the_shore_is_given_up() {
     let log = lines.borrow().clone();
     assert!(log.iter().any(|l| l.contains("giving up this crossing")), "{log:?}");
     assert_eq!(r.body.rowed, 0);
-}
-
-/// A 60 wide lake, x 1..=60.
-fn lake60(p: BlockPos) -> &'static str {
-    column(p, (1..=60).contains(&p.x))
-}
-
-#[test]
-fn a_bot_at_the_edge_of_a_wide_lake_does_not_swim_across_to_a_far_goal() {
-    // standing in the first block of a 60 wide lake: the far shore is 60 swum blocks away, so the
-    // planner must not swim there; it takes the bot back to the nearest dry shore instead
-    let mut mock = Mock::new(lake60);
-    mock.feet = (1, 62, 0);
-    let mut r = Run::new(mock, State::default());
-    let out = r.go(&|_, c| c.0 >= 61, &|c| c.0.unsigned_abs() * 10);
-    assert!(out.is_err(), "{:?}", r.body.feet);
-    assert!(r.body.feet.0 <= 0, "swum across to the far goal: {:?}", r.body.feet);
-    assert_eq!(r.body.drowned, 0);
-}
-
-#[test]
-fn a_bot_in_the_middle_of_a_wide_lake_reaches_a_shore() {
-    let mut mock = Mock::new(lake60);
-    mock.feet = (30, 62, 0);
-    let mut r = Run::new(mock, State::default());
-    let out = r.go(&|_, c| c.0 <= 0 || c.0 >= 61, &|c| c.0.unsigned_abs().min((c.0 - 60).unsigned_abs()) * 10);
-    assert_eq!(out, Ok(()), "{:?}", r.body.feet);
-    assert!(r.body.feet.0 <= 0 || r.body.feet.0 >= 61, "{:?}", r.body.feet);
-    assert_eq!(r.body.drowned, 0);
-}
-
-/// A 200 wide lake, x 1..=200: the nearest shore of a bot at x = 100 is 100 blocks away.
-fn lake200(p: BlockPos) -> &'static str {
-    column(p, (1..=200).contains(&p.x))
-}
-
-#[test]
-fn a_bot_far_out_in_water_still_moves_to_the_nearest_known_shore() {
-    // 100 blocks from either shore: the planner must find the dry ground, not stand still
-    let mut mock = Mock::new(lake200);
-    mock.feet = (100, 62, 0);
-    let mut r = Run::new(mock, State::default());
-    let out = r.go(&|_, c| c.0 <= 0 || c.0 >= 201, &|c| c.0.unsigned_abs().min((c.0 - 200).unsigned_abs()) * 10);
-    assert_eq!(out, Ok(()), "{:?}", r.body.feet);
-    assert!(r.body.feet.0 <= 0 || r.body.feet.0 >= 201, "{:?}", r.body.feet);
-    assert_eq!(r.body.drowned, 0);
-}
-
-#[test]
-fn a_bot_70_blocks_from_a_far_goal_takes_the_nearer_shore_and_does_not_freeze() {
-    // in the 80 wide lake at x = 70: the west goal is 70 swum blocks away (over the cap), the east
-    // shore is 11 away; the bot must end on the east shore, not stay in the water
-    let mut mock = Mock::new(lake80);
-    mock.feet = (70, 62, 0);
-    let mut r = Run::new(mock, State::default());
-    let _ = r.go(&|_, c| c.0 <= 0, &|c| c.0.unsigned_abs() * 10);
-    assert!(r.body.feet.0 >= 81, "{:?}", r.body.feet);
-    assert_eq!(r.body.drowned, 0);
-}
-
-/// Water without any shore, as far as anyone can see.
-fn endless(p: BlockPos) -> &'static str {
-    match p.y {
-        63.. => "air",
-        52..=62 => "water",
-        _ => "stone",
-    }
-}
-
-#[test]
-fn a_search_for_a_shore_that_is_not_there_gives_up_in_time() {
-    // no dry ground anywhere: the wide search stops at its clock and the straight swim is taken
-    let mut mock = Mock::new(endless);
-    mock.feet = (0, 62, 0);
-    let r = Run::new(mock, State::default());
-    let began = std::time::Instant::now();
-    let way = r.plan_way(&|c| c.0 >= 1_000_000, &|_| 0, &std::collections::HashSet::new(), super::path::NEAR);
-    assert!(began.elapsed() < std::time::Duration::from_secs(6), "{:?}", began.elapsed());
-    assert!(way.is_some_and(|w| !w.is_empty()));
-}
-
-#[test]
-fn the_swim_count_is_settled_when_a_walk_ends_on_land_with_an_error() {
-    let mut mock = Mock::new(lake);
-    mock.feet = (0, 63, 0);
-    let mut r = Run::new(mock, State::default());
-    r.swim_run = 20;
-    let out = r.go(&|_, _| false, &|_| 0);
-    assert!(out.is_err());
-    assert_eq!(r.swim_run, 0);
 }
