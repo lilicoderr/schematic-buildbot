@@ -88,14 +88,10 @@ impl Fight {
                 }
                 Ok(None) if o.on_ground => self.goal = None,
                 Ok(None) => {}
-                Err(_) => self.goal = None,
-            }
-        }
-        // 1. never stand where a stumble ends in the void (towers and pillar tops excepted)
-        let towering = self.cage.is_some();
-        if !towering && !void::safe_stand(o.grid, o.feet, void::EDGE_MARGIN) {
-            if let Some(g) = void::guard_block(o.grid, o.feet) {
-                return g;
+                Err(why) => {
+                    eprintln!("end: no way to the island from {:?}: {why}; the fight carries on here", o.feet);
+                    self.goal = None;
+                }
             }
         }
         // 2. breath clouds and fireballs
@@ -112,7 +108,12 @@ impl Fight {
             match dragon::phase_of(o, &d) {
                 Phase::Perched => dragon::strike(o, &d, charged),
                 Phase::Charging => EndAct::Shield { face: d.pos },
-                _ => dragon::shoot_flying(o, &d),
+                // no shot from here (the dragon is out of range or no clear line): wait at the island
+                // centre, not where the bot stands (the spawn platform, the end of a bridge)
+                _ => match dragon::shoot_flying(o, &d) {
+                    EndAct::Idle => centre_walk(o),
+                    shot => shot,
+                },
             }
         } else if o.dragon_dead {
             // the dragon died: into the exit portal (or stay)
@@ -123,11 +124,35 @@ impl Fight {
             centre_walk(o)
         };
         let act = match act {
-            EndAct::Walk { to } => EndAct::Walk { to: super::route::next_step(o.grid, o.feet, to) },
+            EndAct::Walk { to } => walk_or_guard(o, super::route::next_step(o.grid, o.feet, to)),
             other => other,
+        };
+        // standing still (a shot, a hold, a strike) at the edge: a guard block first, so that a
+        // stumble does not end in the void. A walk is never guarded this way: on a one-block bridge
+        // every cell is within the margin, and a guard there is placed forever instead of walking.
+        let towering = self.cage.is_some();
+        let act = if !towering && !matches!(act, EndAct::Walk { .. }) && !void::safe_stand(o.grid, o.feet, void::EDGE_MARGIN) {
+            void::guard_block(o.grid, o.feet).unwrap_or(act)
+        } else {
+            act
         };
         look_guard(o, act)
     }
+}
+
+/// A walk is taken only along floor: when the bot stands on floor, the straight line to `to` must
+/// be floored all the way (`next_step` falls back to the raw target when no floored path exists,
+/// and that line can leave the platform). Otherwise the bot waits instead.
+fn walk_or_guard(o: &Obs, to: Vec3) -> EndAct {
+    let (x, y, z) = (to.x.floor() as i32, o.feet.y.floor() as i32, to.z.floor() as i32);
+    if void::void_column(o.grid, x, y, z) {
+        return EndAct::Idle;
+    }
+    let on_floor = o.grid.kind(crate::world::BlockPos::new(o.feet.x.floor() as i32, y - 1, o.feet.z.floor() as i32)).is_solid();
+    if on_floor && !super::route::straight_ok(o.grid, o.feet, to) {
+        return EndAct::Idle;
+    }
+    EndAct::Walk { to }
 }
 
 /// A shot or a hold that would stare at an enderman is replaced by looking at the floor.
@@ -156,12 +181,11 @@ fn walk_to(o: &Obs, to: Vec3) -> EndAct {
     if o.feet.horiz_dist(to) < 0.3 {
         return EndAct::Idle;
     }
-    // a step that would leave the island is not taken: guard the edge instead
+    // a step into the void is never taken (a guard block is for standing still, see `step`: placing
+    // blocks to advance would walk the bot across a gap until its blocks run out)
     let step = Vec3::new(o.feet.x + (to.x - o.feet.x).clamp(-1.0, 1.0), o.feet.y, o.feet.z + (to.z - o.feet.z).clamp(-1.0, 1.0));
-    if !void::step_ok(o.grid, step, false) && !void::void_column(o.grid, to.x.floor() as i32, o.feet.y.floor() as i32, to.z.floor() as i32) {
-        if let Some(g) = void::guard_block(o.grid, o.feet) {
-            return g;
-        }
+    if void::void_column(o.grid, step.x.floor() as i32, o.feet.y.floor() as i32, step.z.floor() as i32) {
+        return EndAct::Idle;
     }
     EndAct::Walk { to }
 }

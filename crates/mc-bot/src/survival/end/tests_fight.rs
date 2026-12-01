@@ -225,7 +225,7 @@ mod crossing {
         let mut sim = platform();
         let mut fight = Fight::new(Exit::Stay).approaching(Vec3::new(0.5, 64.0, 0.5));
         run(&mut sim, &mut fight, 400, |s| s.feet.x < 75.0);
-        assert!(sim.feet.x < 75.0, "{:?}", sim.feet);
+        assert!(sim.feet.x < 75.0, "{:?} blocks {} log {:?}", sim.feet, sim.blocks, sim.bridge_log);
         assert_eq!(sim.void_deaths, 0);
         assert!(sim.blocks < 128 && sim.blocks > 90, "blocks {}", sim.blocks);
         assert!(super::super::route::ground_reach(&sim.grid, sim.feet, Vec3::new(0.5, 64.0, 0.5)));

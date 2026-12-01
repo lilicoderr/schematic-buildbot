@@ -54,6 +54,9 @@ pub trait EndBody {
 /// point is the overworld bed or spawn, so the run has to re-enter through the stronghold portal.
 pub const DIED_IN_END: &str = "died in the End (respawns in the overworld; re-enter through the stronghold portal)";
 
+/// A progress line on stderr at least this often while the fight runs.
+pub const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Longest fight before giving up (one hour of ticks).
 pub const MAX_TICKS: u32 = 72_000;
 
@@ -67,8 +70,17 @@ pub fn drive(body: &mut dyn EndBody, exit: Exit, max_ticks: u32) -> Outcome {
 pub fn drive_with(body: &mut dyn EndBody, exit: Exit, max_ticks: u32, bed_strike: bool) -> Outcome {
     let mut fight = Fight::new(exit).approaching(Vec3::new(super::dragon::FOUNTAIN.0, 64.0, super::dragon::FOUNTAIN.1));
     let mut bed = bed_strike.then(BedStrike::default);
+    let mut last_progress = std::time::Instant::now();
     for _ in 0..max_ticks {
         let s = body.snap();
+        if last_progress.elapsed() >= PROGRESS_EVERY {
+            last_progress = std::time::Instant::now();
+            let dragon = s.dragon.map_or("unseen".to_string(), |d| format!("at {:.0} {:.0} {:.0}", d.pos.x, d.pos.y, d.pos.z));
+            eprintln!(
+                "end: progress feet {:.1} {:.1} {:.1} hp {:.1} blocks {} arrows {} crystals {} dragon {}",
+                s.feet.x, s.feet.y, s.feet.z, s.health, s.blocks, s.arrows, s.crystals.len(), dragon
+            );
+        }
         if s.dragon_dead && (exit == Exit::Stay || s.exited) {
             return Outcome::Done;
         }
