@@ -7,6 +7,7 @@ use super::explore::Explorer;
 use super::replan::{kind, leftover};
 use super::task::{needed, next_task_with, stations_wanted};
 use super::wood::Woods;
+use crate::survival::nether::dimension::Dim;
 use std::collections::BTreeMap;
 
 /// Failures of the same task before the bot moves elsewhere, and before it gives up.
@@ -42,9 +43,15 @@ impl<B: Body> Run<B> {
 
     /// Mining happens only armed (see `care::may_descend_to`): when the plan digs for anything
     /// and no sword is carried, a wooden one is made before the rest.
-    fn sword_first(&mut self, wanted: &BTreeMap<String, u32>, tries: &mut u32) -> Res<()> {
+    pub(super) fn sword_first(&mut self, wanted: &BTreeMap<String, u32>, tries: &mut u32) -> Res<()> {
         use crate::survival::plan::Action;
-        if super::gear_pick::best_sword(&self.body.carried()).is_some() || wanted.keys().any(|k| k.ends_with("_sword")) {
+        // a wanted stone sword is made after the dig it serves, so it does not count; the wooden
+        // sword's own run digs nothing and must not start this check again
+        if super::gear_pick::best_sword(&self.body.carried()).is_some() || wanted.keys().all(|k| k == "wooden_sword") {
+            return Ok(());
+        }
+        // no oak to cut in the Nether or the End; unarmed at night the bot keeps to its shelter
+        if matches!(self.body.dimension(), Some(Dim::Nether | Dim::End)) || !super::care::may_go_out(self.body.is_night(), false) {
             return Ok(());
         }
         let digs = self.current_plan(wanted).tasks.iter().any(|t| {
