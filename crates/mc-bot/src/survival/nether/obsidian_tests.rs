@@ -132,8 +132,26 @@ fn the_wanted_list_follows_the_route() {
     let cast = wanted_for(Route::CastFrame);
     assert!(!cast.contains_key("diamond_pickaxe"));
     assert_eq!(cast.get("flint_and_steel"), Some(&1));
-    assert!(cast.contains_key("water_bucket") && cast.contains_key("bucket"));
+    assert_eq!(cast.get("bucket"), Some(&CAST_BUCKETS));
+    assert!(!cast.contains_key("water_bucket"));
     assert_eq!(wanted_for(Route::Carry).get("obsidian"), Some(&10));
+}
+
+#[test]
+fn an_iron_only_bot_from_the_cli_nether_goal_casts_the_portal() {
+    use super::obsidian_run::chosen_route;
+    use super::tests_build::Fake;
+    use crate::survival::goal::Goal;
+    // the bag the planned kit leaves: its buckets and fire, cobblestone, a lava pool, no diamond
+    let kit = Goal::parse("nether").expect("the CLI's goal name").wanted();
+    let bag = [
+        ("bucket", kit.get("bucket").copied().unwrap_or(0) as i32),
+        ("flint_and_steel", 1),
+        ("cobblestone", kit.get("cobblestone").copied().unwrap_or(0) as i32),
+    ];
+    let (world, _) = pool();
+    let body = Fake::new(world, (0, 64, 0), &bag);
+    assert_eq!(chosen_route(&body), Some(Route::CastFrame));
 }
 
 #[test]

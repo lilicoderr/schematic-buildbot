@@ -52,6 +52,11 @@ fn context(body: &dyn NetherBody) -> ObsidianCtx {
     }
 }
 
+/// The cheapest route this body can take right now (`None`: no route is possible).
+pub fn chosen_route(body: &dyn NetherBody) -> Option<Route> {
+    choose_route(&context(body))
+}
+
 /// Everything from the first look around to a lit portal.
 pub fn ready(body: &mut dyn NetherBody) -> Result<()> {
     let near = body.find(&["nether_portal"], 1);
@@ -60,7 +65,7 @@ pub fn ready(body: &mut dyn NetherBody) -> Result<()> {
             return Ok(());
         }
     }
-    let Some(route) = choose_route(&context(&*body)) else { return fail("no obsidian route is possible with what is at hand") };
+    let Some(route) = chosen_route(&*body) else { return fail("no obsidian route is possible with what is at hand") };
     match route {
         Route::Carry => {}
         Route::MineExisting => {

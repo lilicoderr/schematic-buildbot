@@ -6,6 +6,8 @@
 use crate::survival::plan::reserve::{with_reserve, Reserve};
 use crate::survival::plan::upgrade::diamond_upgrades;
 use crate::survival::plan::{wanted_for, Inventory};
+use crate::survival::nether::dimension::Dim;
+use crate::survival::nether::obsidian::{CAST_BUCKETS, CAST_TEMP_BLOCKS};
 use crate::survival::run::{Body, Outcome, Run};
 use crate::schematic::Schematic;
 use std::collections::BTreeMap;
@@ -60,6 +62,12 @@ impl Goal {
     }
 
     pub fn wanted(&self) -> BTreeMap<String, u32> {
+        self.wanted_with(false)
+    }
+
+    /// [`wanted`](Self::wanted). `lit_portal_known`: a lit portal is remembered, so the portal
+    /// stage builds nothing and the cast route's items are left out.
+    pub fn wanted_with(&self, lit_portal_known: bool) -> BTreeMap<String, u32> {
         let kit = |m: &str| -> Vec<(String, u32)> {
             ["helmet", "chestplate", "leggings", "boots", "sword", "pickaxe"].iter().map(|p| (format!("{m}_{p}"), 1)).collect()
         };
@@ -67,9 +75,21 @@ impl Goal {
             Goal::IronGear => kit("iron").into_iter().chain([("shield".to_string(), 1)]).collect(),
             Goal::DiamondGear => kit("diamond"),
             Goal::KillDragon => return with_bow(IRON_SET.iter().map(|i| (i.to_string(), 1)).collect()),
-            // the hooks make their own obsidian (`nether::obsidian`: mined with a diamond pickaxe
-            // only when one is held, cast from lava otherwise), so the list holds no pickaxe
-            Goal::NetherReady | Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal => ["iron_helmet", "iron_chestplate", "iron_sword", "flint_and_steel", "bucket"]
+            // the portal stage makes its own obsidian (`nether::obsidian`): mined with a diamond
+            // pickaxe only when one is held, otherwise cast from lava with the cast route's items
+            Goal::NetherReady => {
+                let mut kit: Vec<(String, u32)> = ["iron_helmet", "iron_chestplate", "iron_sword", "flint_and_steel"]
+                    .iter().map(|n| (n.to_string(), 1)).chain([("golden_helmet".to_string(), 1)]).collect();
+                if lit_portal_known {
+                    kit.push(("bucket".to_string(), 1));
+                } else {
+                    kit.push(("bucket".to_string(), CAST_BUCKETS));
+                    kit.push(("cobblestone".to_string(), CAST_TEMP_BLOCKS));
+                }
+                kit
+            }
+            // the later hooks use a portal the portal stage has built: no cast items for them
+            Goal::BlazeRods(_) | Goal::EnderPearls(_) | Goal::EyesOfEnder(_) | Goal::StrongholdPortal => ["iron_helmet", "iron_chestplate", "iron_sword", "flint_and_steel", "bucket"]
                 .iter().map(|n| (n.to_string(), 1)).chain([("golden_helmet".to_string(), 1)]).collect(),
             Goal::NetherVisit => ["iron_helmet", "iron_chestplate", "iron_sword", "diamond_pickaxe", "flint_and_steel", "bucket"]
                 .iter().map(|n| (n.to_string(), 1)).chain([("obsidian".to_string(), 10), ("golden_helmet".to_string(), 1)]).collect(),
@@ -124,7 +144,12 @@ impl Goal {
     /// goes pickaxe first, then sword, then armor, so a short supply of diamonds is spent in
     /// that order; every other goal is one stage. The reserve is part of every stage.
     pub fn stages(&self, have: &Inventory, reserve: Option<Reserve>) -> Vec<BTreeMap<String, u32>> {
-        let wanted = self.wanted();
+        self.stages_with(have, reserve, false)
+    }
+
+    /// [`stages`](Self::stages) with [`wanted_with`](Self::wanted_with)'s `lit_portal_known`.
+    pub fn stages_with(&self, have: &Inventory, reserve: Option<Reserve>, lit_portal_known: bool) -> Vec<BTreeMap<String, u32>> {
+        let wanted = self.wanted_with(lit_portal_known);
         let mut stages: Vec<BTreeMap<String, u32>> = match self {
             Goal::DiamondGear => {
                 // the readiness gate comes first and is held by every later stage
@@ -179,9 +204,11 @@ pub fn survive_with<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Rese
 fn run_stages<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) -> Outcome {
     let have = crate::survival::run::body::owned(&run.body);
     let first = crate::survival::plan::early::early_stages(&have);
+    // a lit portal already remembered: the portal stage needs no cast items
+    let portal_lit = matches!(goal, Goal::NetherReady) && run.portal_in.contains_key(&Dim::Overworld);
     // goals without the early order keep their stages as made before any step ran
     let early = crate::survival::run::early_order::applies(goal);
-    let up_front = if early { Vec::new() } else { goal.stages(&have, reserve) };
+    let up_front = if early { Vec::new() } else { goal.stages_with(&have, reserve, portal_lit) };
     for stage in first {
         run.hunt_hostile = goal.has_hook() && stage.contains_key("bow");
         match run.run(&stage) {
@@ -195,7 +222,7 @@ fn run_stages<B: Body>(run: &mut Run<B>, goal: &Goal, reserve: Option<Reserve>) 
         if let Err(stop) = crate::survival::run::early_order::run_early(run, goal) {
             return stop;
         }
-        goal.stages(&run.body.carried(), reserve)
+        goal.stages_with(&run.body.carried(), reserve, portal_lit)
     } else {
         up_front
     };
@@ -255,6 +282,25 @@ mod tests {
         let mut kit = Inventory::default();
         kit.add("flint_and_steel", 1, None);
         assert!(!format!("{:?}", plan(&Goal::NetherReady.wanted(), &kit).tasks).contains("flint_and_steel"));
+    }
+
+    #[test]
+    fn the_portal_kit_from_the_cli_is_iron_only_and_the_planner_makes_it() {
+        use crate::survival::plan::Action;
+        let kit = Goal::parse("nether").expect("the CLI's goal name").wanted();
+        assert!(!kit.keys().any(|k| k.starts_with("diamond")), "{kit:?}");
+        assert_eq!(kit.get("bucket"), Some(&CAST_BUCKETS));
+        assert!(kit.get("cobblestone").is_some_and(|&n| n >= CAST_TEMP_BLOCKS) && kit.contains_key("flint_and_steel"));
+        // water and lava buckets are filled at the pool by `refill`, never planned
+        assert!(!kit.contains_key("water_bucket") && !kit.contains_key("lava_bucket"));
+        let p = plan(&kit, &Inventory::default());
+        assert!(p.unobtainable.is_empty(), "{:?}", p.unobtainable);
+        assert!(!p.tasks.iter().any(|t| matches!(t.action, Action::Manual { .. })), "{}", crate::survival::plan::report::render(&p));
+        let made: u32 = p.tasks.iter().filter(|t| t.action.output().0 == "bucket").map(|t| t.action.output().1).sum();
+        assert!(made >= CAST_BUCKETS, "{made} buckets planned");
+        // a lit portal remembered: no cast items at all
+        let lit = Goal::NetherReady.wanted_with(true);
+        assert!(!lit.contains_key("cobblestone") && lit.get("bucket") == Some(&1));
     }
 
     #[test]
