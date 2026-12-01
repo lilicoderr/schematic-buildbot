@@ -55,6 +55,11 @@ pub trait NetherBody: View {
     fn cross_gap(&mut self, _goal: Cell) -> Result<bool> {
         Ok(false)
     }
+    /// Water too wide to bridge: row a boat over it toward `goal` (day only, see
+    /// [`lake_ahead`]). `Ok(true)`: the bot moved; `Ok(false)`: no boat is made here.
+    fn row_over(&mut self, _goal: Cell) -> Result<bool> {
+        Ok(false)
+    }
     /// Mobs in sight as (entity type id, distance); bodies that cannot see mobs report none.
     fn mobs_near(&self) -> Vec<(i32, f64)> {
         Vec::new()
@@ -195,4 +200,59 @@ impl NetherBody for Hands {
         let near = self.drops.near(self.client.feet, 8.0, &[id]);
         near.iter().filter_map(|e| self.drops.items.get(e).map(|d| d.pos)).collect()
     }
+
+    fn row_over(&mut self, goal: Cell) -> Result<bool> {
+        let here = Hands::cell(self);
+        // no boat at night (mobs on the shore and the water), none for water a bridge could do
+        if Hands::is_night(self) || lake_ahead(&*self, here, goal).is_none_or(|w| w < ROW_WIDTH) {
+            return Ok(false);
+        }
+        // a boat needs water within its reach to launch from; without it the dead end stands
+        let near_water = (-2..=2).any(|dx| (-2..=2).any(|dz| self.block_name(BlockPos::new(here.0 + dx, here.1 - 1, here.2 + dz)) == Some("water")));
+        if !near_water {
+            return Ok(false);
+        }
+        match Hands::row_across(self, goal.0, goal.2) {
+            Ok(()) => {}
+            // no boat to be had (planks, a table): the journey reports its dead end as before
+            Err(e) if ["no planks", "no crafting table"].iter().any(|w| e.to_string().contains(w)) => return Ok(false),
+            Err(e) => return Err(e),
+        }
+        // the trip ends on the shore; a head still under water is brought up first (never more than 40 blocks)
+        let at = Hands::cell(self);
+        if self.block_name(BlockPos::new(at.0, at.1 + 1, at.2)) == Some("water") {
+            Hands::come_up(self)?;
+        }
+        Ok(Hands::cell(self) != here)
+    }
+}
+
+/// Boats row over water at least this wide; narrower water is walked round or bridged.
+pub const ROW_WIDTH: u32 = 30;
+
+/// Water on the straight line from `here` toward `goal`, counted up to the first dry cell past
+/// it (`None` where the line runs into blocks not loaded yet). Looks 256 blocks along at most.
+pub fn lake_ahead(v: &dyn View, here: Cell, goal: Cell) -> Option<u32> {
+    let (dx, dz) = (goal.0 - here.0, goal.2 - here.2);
+    let n = dx.abs().max(dz.abs()).min(256);
+    let mut wet = 0;
+    for k in 1..=n {
+        let (x, z) = (here.0 + dx * k / n, here.2 + dz * k / n);
+        let mut top = None;
+        for y in (here.1 - 2..=here.1 + 1).rev() {
+            match v.block(BlockPos::new(x, y, z))? {
+                "air" => {}
+                name => {
+                    top = Some(name);
+                    break;
+                }
+            }
+        }
+        match top {
+            Some("water") => wet += 1,
+            Some(_) if wet > 0 => return Some(wet),
+            _ => {}
+        }
+    }
+    Some(wet)
 }
