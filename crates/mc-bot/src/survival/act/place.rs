@@ -2,9 +2,10 @@
 
 use super::error::{fail, Result};
 use super::session::Hands;
-use super::terrain::is_passable;
+use super::terrain::{is_passable, visible_on};
+use super::walk::{eye_of, SURVIVAL_REACH};
 use crate::nav::cell_feet;
-use crate::world::{BlockPos, Face, Vec3};
+use crate::world::{eye_to_box, BlockPos, Face, Vec3};
 use std::time::Duration;
 
 /// Blocks that open a screen when clicked without sneaking.
@@ -35,9 +36,13 @@ impl Hands {
             if !self.is_solid(support) || self.block_name(support).is_none() {
                 return None;
             }
+            // the face of the support that points at `at`, and it must be seen from here
             let face = side.opposite();
-            let (seen, point) = self.sight_from(self.client.feet, support)?;
-            (seen == face).then_some((support, face, point))
+            if eye_to_box(self.client.feet, support) > SURVIVAL_REACH {
+                return None;
+            }
+            let point = visible_on(&|p| self.is_solid(p), eye_of(self.client.feet), support, face)?;
+            Some((support, face, point))
         })
     }
 

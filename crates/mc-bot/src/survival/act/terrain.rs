@@ -67,25 +67,30 @@ pub fn terrain_within(tables: &Tables, chunks: &ChunkStore, at: Cell, radius: i3
 /// A point on a face of `target` that the eye sees with nothing solid in between.
 pub fn visible_face(solid: &dyn Fn(BlockPos) -> bool, eye: Vec3, target: BlockPos) -> Option<(Face, Vec3)> {
     const FACES: [Face; 6] = [Face::Up, Face::North, Face::South, Face::West, Face::East, Face::Down];
+    FACES.into_iter().find_map(|face| visible_on(solid, eye, target, face).map(|spot| (face, spot)))
+}
+
+/// A given face of `target` that the eye sees, with the point to click on it. [`visible_face`]
+/// names only the first visible face, which is not always the one a placement needs (a support's
+/// top may be seen while the side toward the new block is the one to click).
+pub fn visible_on(solid: &dyn Fn(BlockPos) -> bool, eye: Vec3, target: BlockPos, face: Face) -> Option<Vec3> {
     let c = target.center();
-    FACES.into_iter().find_map(|face| {
-        let (dx, dy, dz) = face.offset();
-        let point = Vec3::new(c.x + 0.5 * f64::from(dx), c.y + 0.5 * f64::from(dy), c.z + 0.5 * f64::from(dz));
-        // the face must be turned toward the eye and not be covered
-        let toward = (eye.x - point.x) * f64::from(dx) + (eye.y - point.y) * f64::from(dy) + (eye.z - point.z) * f64::from(dz);
-        if toward <= 0.0 || solid(target.offset(face)) {
-            return None;
-        }
-        // the middle of the face, else a spot nearer one of its corners
-        const SPOTS: [(f64, f64); 5] = [(0.0, 0.0), (0.35, 0.35), (-0.35, 0.35), (0.35, -0.35), (-0.35, -0.35)];
-        SPOTS.iter().find_map(|&(a, b)| {
-            let spot = match (dx, dy) {
-                (0, 0) => Vec3::new(point.x + a, point.y + b, point.z),
-                (0, _) => Vec3::new(point.x + a, point.y, point.z + b),
-                _ => Vec3::new(point.x, point.y + a, point.z + b),
-            };
-            clear_ray(solid, eye, spot, target).then_some((face, spot))
-        })
+    let (dx, dy, dz) = face.offset();
+    let point = Vec3::new(c.x + 0.5 * f64::from(dx), c.y + 0.5 * f64::from(dy), c.z + 0.5 * f64::from(dz));
+    // the face must be turned toward the eye and not be covered
+    let toward = (eye.x - point.x) * f64::from(dx) + (eye.y - point.y) * f64::from(dy) + (eye.z - point.z) * f64::from(dz);
+    if toward <= 0.0 || solid(target.offset(face)) {
+        return None;
+    }
+    // the middle of the face, else a spot nearer one of its corners
+    const SPOTS: [(f64, f64); 5] = [(0.0, 0.0), (0.35, 0.35), (-0.35, 0.35), (0.35, -0.35), (-0.35, -0.35)];
+    SPOTS.iter().find_map(|&(a, b)| {
+        let spot = match (dx, dy) {
+            (0, 0) => Vec3::new(point.x + a, point.y + b, point.z),
+            (0, _) => Vec3::new(point.x + a, point.y, point.z + b),
+            _ => Vec3::new(point.x, point.y + a, point.z + b),
+        };
+        clear_ray(solid, eye, spot, target).then_some(spot)
     })
 }
 
