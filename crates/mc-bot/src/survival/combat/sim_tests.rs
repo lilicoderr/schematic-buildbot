@@ -205,7 +205,9 @@ fn hit_and_run_against_zombies() {
 fn arrows_are_dodged_or_blocked_in_time() {
     let r = run("lone skeleton", open(IRON, &[(SKELETON, 12.5, 0.5)]));
     assert!(r.arrow_hits <= 1, "{r:?}");
-    assert!(r.shield_total * 3 <= r.ticks.max(1), "the shield was up too long: {r:?}");
+    // the duel holds the shield through each draw and the arrow's flight: about a third of a
+    // shot cycle, so the bound is half the fight (it was a sixth for the old dodging)
+    assert!(r.shield_total * 2 <= r.ticks.max(1), "the shield was up too long: {r:?}");
 }
 
 /// A zombie already at arm's length gets a swing and the bot steps away in the same tick.

@@ -42,6 +42,7 @@ fn no_shield_three_archers_around_cost_at_most_one_hit() {
 fn the_shield_is_up_only_for_arrows_that_are_coming() {
     let r = minute(SHIELD, &[(SKELETON, 12.5, 0.5)]);
     // before: 121 idle ticks (6 held after every block); now at most about a tick per arrow
-    assert!(r.idle_shield <= 20 && r.shield_total < 200, "{r:?}");
+    // the duel's shield is up for each draw and arrow (about a third of the cycle): half is the bound
+    assert!(r.idle_shield <= 20 && r.shield_total < 500, "{r:?}");
     assert!(r.arrow_hits <= 1, "{r:?}");
 }

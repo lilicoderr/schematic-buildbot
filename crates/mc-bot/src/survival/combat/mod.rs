@@ -3,6 +3,7 @@
 
 pub mod deadend;
 pub mod dodge;
+pub mod duel;
 pub mod dodge_move;
 pub mod fireball;
 pub mod exposure;
