@@ -69,8 +69,33 @@ fn main() -> Result<()> {
                 death = r.death;
                 let s = r.stats;
                 say(format!(
-                    "result outcome={:?} health={:.1} taken={:.1} kills={} swings={} ticks={} flights={} blasts={} deadends={} walled={} slowest_ms={}",
-                    r.outcome, r.health, s.damage_taken, s.kills, s.swings, s.ticks, s.flights, s.blasts_fled, s.dead_end_entries, s.walled_in, f.slowest.as_millis()
+                    "result outcome={:?} health={:.1} taken={:.1} kills={} swings={} hits={} blocks={} ticks={} flights={} blasts={} deadends={} walled={} slowest_ms={}",
+                    r.outcome, r.health, s.damage_taken, s.kills, s.swings, s.hits, s.blocks, s.ticks, s.flights, s.blasts_fled, s.dead_end_entries, s.walled_in, f.slowest.as_millis()
+                ));
+            }
+            Some("idle") => {
+                // the control: the bot stands still and never swings or raises the shield
+                let secs = words.next().and_then(|s| s.parse().ok()).unwrap_or(30);
+                f.stats = Default::default();
+                let start = std::time::Instant::now();
+                let end = start + std::time::Duration::from_secs(secs);
+                let mut outcome = "timeup";
+                while std::time::Instant::now() < end {
+                    f.sense();
+                    if f.tracker.died {
+                        outcome = "died";
+                        death = Some(f.body.feet);
+                        break;
+                    }
+                    let _ = f.hold();
+                }
+                let s = f.stats.clone();
+                say(format!(
+                    "result mode=idle outcome={outcome} health={:.1} taken={:.1} kills={} secs={:.1}",
+                    f.hands.vitals.health,
+                    s.damage_taken,
+                    s.kills,
+                    start.elapsed().as_secs_f32()
                 ));
             }
             Some("recover") => match death.take() {

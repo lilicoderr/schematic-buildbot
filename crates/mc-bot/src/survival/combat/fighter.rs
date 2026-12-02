@@ -28,6 +28,10 @@ pub struct Stats {
     pub blasts_fled: u32,
     /// Arrows loosed.
     pub arrows: u32,
+    /// Hits the bot's shield stopped.
+    pub blocks: u32,
+    /// Hits that landed on a mob.
+    pub hits: u32,
 }
 
 pub struct Fighter {
@@ -132,6 +136,8 @@ impl Fighter {
         self.stats.damage_taken += (self.health - health).max(0.0);
         self.health = health;
         self.stats.kills += self.tracker.killed.drain(..).count() as u32;
+        self.stats.blocks += std::mem::take(&mut self.tracker.blocked);
+        self.stats.hits += std::mem::take(&mut self.tracker.hurt_mobs);
         if std::mem::take(&mut self.tracker.shield_disabled) {
             self.blocking = false;
         }

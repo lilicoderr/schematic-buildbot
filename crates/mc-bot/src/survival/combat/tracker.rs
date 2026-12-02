@@ -39,6 +39,10 @@ pub struct Tracker {
     pub shield_disabled: bool,
     /// Ids of mobs the server reported dead.
     pub killed: Vec<i32>,
+    /// Hits the bot's shield stopped (entity event 29 on the bot).
+    pub blocked: u32,
+    /// Hurt events on a mob the bot tracks (entity event 2): hits that landed on a mob.
+    pub hurt_mobs: u32,
     /// The End's entities (survival::end::world).
     pub end: crate::survival::end::world::EndWorld,
 }
@@ -146,6 +150,12 @@ impl Tracker {
                 let (eid, event) = (b.read_i32().ok()?, b.read_u8().ok()?);
                 if event == 3 && self.mobs.remove(&eid).is_some() {
                     self.killed.push(eid);
+                }
+                if event == 2 && eid != own && self.mobs.contains_key(&eid) {
+                    self.hurt_mobs += 1;
+                }
+                if event == 29 && eid == own {
+                    self.blocked += 1;
                 }
                 self.end.event(eid, event);
                 self.shield_disabled |= eid == own && event == 30;
