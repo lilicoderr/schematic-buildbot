@@ -71,6 +71,11 @@ pub struct Foe {
 
 pub trait Body {
     fn feet(&self) -> Cell;
+    /// Server corrections so far: teleports the server sent to take a move back. Only the change
+    /// counts. Bodies without a server (mocks) have none.
+    fn corrections(&self) -> u32 {
+        0
+    }
     /// Block name at `p`; `None` while the chunk is not loaded.
     fn block(&self, p: BlockPos) -> Option<&'static str>;
     /// The carried items, tools with their remaining durability. Worn armor and the off-hand are

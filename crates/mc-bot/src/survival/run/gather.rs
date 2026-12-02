@@ -27,6 +27,13 @@ pub struct Quarry<'a> {
     pub needs_tool: bool,
 }
 
+/// Whether the bot stepped forward: its cell changed and the server did not take the step back.
+/// Live R23/R25: the watchdog saw the bot's own cell change while the server put it back at the
+/// same spot again and again, so "walked" was counted as progress for minutes.
+pub(super) fn stepped_forward(from: crate::nav::Cell, to: crate::nav::Cell, corrections_before: u32, corrections_now: u32) -> bool {
+    from != to && corrections_now == corrections_before
+}
+
 impl<B: Body> Run<B> {
     fn tally(&self, quarry: &Quarry) -> u32 {
         quarry.items.iter().map(|i| self.body.count(i)).sum()
@@ -71,6 +78,7 @@ impl<B: Body> Run<B> {
         let mut best = self.tally(quarry);
         let mut last_progress = Instant::now();
         let mut last_feet = self.body.feet();
+        let mut last_corrections = self.body.corrections();
         let item = quarry.items.first().copied().unwrap_or("?");
         for round in 0.. {
             if self.tally(quarry) >= quarry.total {
@@ -107,12 +115,14 @@ impl<B: Body> Run<B> {
                     break;
                 }
             }
-            // the stall watchdog: progress is an item gained or a step taken. Without either for
-            // the limit, the task says why and gives up, so the runner moves on (upkeep ran above)
-            if self.body.feet() != last_feet {
-                last_feet = self.body.feet();
+            // the stall watchdog: progress is an item gained or a step the server kept. A step the
+            // server took back (a correction) is no progress: the bot walks and stays where it was.
+            // Without progress for the limit, the task says why and gives up (upkeep ran above)
+            let (here, corrections) = (self.body.feet(), self.body.corrections());
+            if stepped_forward(last_feet, here, last_corrections, corrections) {
                 last_progress = Instant::now();
             }
+            (last_feet, last_corrections) = (here, corrections);
             if last_progress.elapsed() > self.no_progress_limit {
                 let secs = self.no_progress_limit.as_secs();
                 self.say(format!("{item}: no item gained and no step taken for {secs} s: moving on"));
@@ -158,5 +168,17 @@ impl<B: Body> Run<B> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stepped_forward;
+
+    #[test]
+    fn a_step_the_server_took_back_is_no_progress() {
+        assert!(stepped_forward((1, 2, 3), (2, 2, 3), 5, 5), "a step the server kept");
+        assert!(!stepped_forward((1, 2, 3), (2, 2, 3), 5, 6), "the server put the bot back: no progress");
+        assert!(!stepped_forward((1, 2, 3), (1, 2, 3), 5, 5), "no step taken");
     }
 }

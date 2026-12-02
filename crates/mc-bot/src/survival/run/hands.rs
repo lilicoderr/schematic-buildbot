@@ -33,6 +33,9 @@ impl Body for Hands {
     fn feet(&self) -> Cell {
         self.cell()
     }
+    fn corrections(&self) -> u32 {
+        self.client.teleports
+    }
     fn block(&self, p: BlockPos) -> Option<&'static str> {
         let name = self.block_name(p)?;
         if name.ends_with("_leaves") {
