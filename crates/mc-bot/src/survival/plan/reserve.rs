@@ -21,13 +21,18 @@ impl Default for Reserve {
 
 const OTHER_FOOD: [&str; 8] =
     ["cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_rabbit", "cooked_cod", "cooked_salmon", "bread", "baked_potato"];
+/// Raw meat and fruit: food the bot carries before it is cooked.
+const RAW_FOOD: [&str; 9] = ["beef", "porkchop", "mutton", "chicken", "rabbit", "cod", "salmon", "apple", "cooked_beef"];
 
 /// `wanted` plus the reserve. Arrows only count when a bow is held or wanted.
 pub fn with_reserve(wanted: &BTreeMap<String, u32>, have: &Inventory, r: Reserve) -> BTreeMap<String, u32> {
     let mut out = wanted.clone();
     let bow = wanted.contains_key("bow") || have.tools.iter().any(|t| t.0 == "bow") || have.items.contains_key("bow");
-    // other cooked food (and bread) held is food already; cooked beef itself is counted by the plan
-    let food = r.food.saturating_sub(have.items.iter().filter(|(i, _)| OTHER_FOOD.contains(&i.as_str())).map(|(_, n)| *n).sum());
+    // owner's rule: food is gathered only when food < 14 or none is carried. So the food reserve
+    // asks for beef only when no food at all is held (raw meat and fruit count as food too: live
+    // R25 hunted porkchop at food 16-20 with two raw porkchop carried)
+    let carries_food = have.items.iter().any(|(i, n)| *n > 0 && (OTHER_FOOD.contains(&i.as_str()) || RAW_FOOD.contains(&i.as_str())));
+    let food = if carries_food { 0 } else { r.food };
     let list = [("cooked_beef", food), ("cobblestone", r.blocks), ("torch", r.torches), ("arrow", if bow { r.arrows } else { 0 })];
     if super::early::wants_shield(have) {
         out.entry("shield".to_string()).or_insert(1);
@@ -75,5 +80,17 @@ mod tests {
         assert!(w.count("torch") >= 16 && w.count("cobblestone") >= 64 && w.count("stone_pickaxe") >= 1);
         // the reserve was already held: no torch is crafted, and the pickaxe stones are extra
         assert!(!p.tasks.iter().any(|t| t.action.output().0 == "torch"));
+    }
+
+    /// Live R25: at food 16-20 the plan still hunted porkchop, because the food reserve asked for
+    /// beef whatever the bot carried. Food is gathered only when none is carried (or hungry, in the run).
+    #[test]
+    fn the_food_reserve_asks_for_beef_only_when_no_food_is_carried() {
+        let raw = Inventory::parse("porkchop 2").unwrap();
+        assert!(!with_reserve(&goal("iron_pickaxe", 1), &raw, Reserve::default()).contains_key("cooked_beef"));
+        let bread = Inventory::parse("bread 1").unwrap();
+        assert!(!with_reserve(&goal("iron_pickaxe", 1), &bread, Reserve::default()).contains_key("cooked_beef"));
+        let none = Inventory::parse("torch 1").unwrap();
+        assert_eq!(with_reserve(&goal("iron_pickaxe", 1), &none, Reserve::default())["cooked_beef"], 12);
     }
 }

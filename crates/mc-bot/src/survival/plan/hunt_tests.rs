@@ -77,12 +77,16 @@ fn the_default_reserve_is_fully_obtainable_with_a_bow() {
     replay(&p, &have).unwrap();
 }
 
+/// Owner's rule: food is gathered only when food < 14 or none is carried. So any food carried means
+/// the food reserve asks for no beef (the run hunts when hungry); none carried asks for the reserve.
 #[test]
-fn other_cooked_food_counts_toward_the_food_reserve() {
+fn food_carried_means_the_food_reserve_asks_for_no_beef() {
     let have = Inventory::parse("cooked_porkchop 5\nbread 3").unwrap();
     let w = with_reserve(&want(&[("stone_pickaxe", 1)]), &have, Reserve::default());
-    assert_eq!(w["cooked_beef"], 4);
+    assert!(!w.contains_key("cooked_beef"), "{w:?}");
     let full = Inventory::parse("cooked_porkchop 12").unwrap();
     assert!(!with_reserve(&BTreeMap::new(), &full, Reserve::default()).contains_key("cooked_beef"));
+    let none = Inventory::parse("cobblestone 1").unwrap();
+    assert_eq!(with_reserve(&BTreeMap::new(), &none, Reserve::default())["cooked_beef"], 12);
 }
 

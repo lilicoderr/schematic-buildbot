@@ -368,8 +368,10 @@ fn the_gated_iron_stage_asks_for_no_beef_and_the_ungated_one_does() {
     let gate = super::early_order::iron_gate_reserve(Some(RESERVE), &have, 8);
     let gated = Goal::IronGear.stages_with(&have, gate, false);
     assert!(!gated[0].contains_key("cooked_beef"), "{:?}", gated[0]);
-    let open = Goal::IronGear.stages_with(&have, Some(RESERVE), false);
-    assert_eq!(open[0].get("cooked_beef"), Some(&11), "{:?}", open[0]);
+    // ungated: the reserve asks for beef only while no food at all is carried (owner's rule)
+    let bare = Inventory::parse("cobblestone 64").unwrap();
+    let open = Goal::IronGear.stages_with(&bare, Some(RESERVE), false);
+    assert!(open[0].contains_key("cooked_beef"), "{:?}", open[0]);
     assert!(gated[0].contains_key("shield") && gated[1].contains_key("iron_pickaxe"), "owner order: shield, then pickaxe");
     assert!(gated.iter().all(|st| !st.contains_key("cooked_beef")), "no stage asks for beef once the gate is open");
 }

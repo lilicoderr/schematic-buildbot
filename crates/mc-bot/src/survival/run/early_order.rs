@@ -11,6 +11,7 @@
 
 use super::body::{soft, Body, Fail, Res};
 use super::explore::Explorer;
+use super::foodplan::food_units;
 use super::gather::Quarry;
 use super::{Outcome, Run};
 use crate::survival::goal::Goal;
@@ -256,9 +257,11 @@ pub fn run_early_with<B: Body>(run: &mut Run<B>, goal: &Goal, _stack: u32, limit
 /// The meat top-up after the iron stage: the stack is hunted again, bounded by [`TOP_UP_LIMIT`]. A
 /// stop of the run ends it; a step that is not reachable is logged and the next kind is tried.
 pub fn top_up_after_iron<B: Body>(run: &mut Run<B>, stack: u32) -> Result<(), Outcome> {
+    // owner's rule: food is gathered only when food < 14 or no food is carried (raw meat is food too:
+    // live R25 hunted porkchop at food 16-20 while two raw porkchop were carried)
     let hungry = run.body.food() < SAFE_FOOD;
-    let none_cooked = cooked_total(&run.body.carried()) == 0;
-    if !(hungry || none_cooked) {
+    let carries_food = food_units(&run.body.carried()) > 0;
+    if !(hungry || !carries_food) {
         return Ok(());
     }
     // the nearest game of any kind in sight (see `prey_meal`); with none in sight, the first kind
