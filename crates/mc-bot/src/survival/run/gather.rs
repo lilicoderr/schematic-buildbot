@@ -79,6 +79,8 @@ impl<B: Body> Run<B> {
         let mut last_progress = Instant::now();
         let mut last_feet = self.body.feet();
         let mut last_corrections = self.body.corrections();
+        // where the bot was at the last progress: the "before" of a stall capture
+        let mut progress_cell = last_feet;
         let item = quarry.items.first().copied().unwrap_or("?");
         for round in 0.. {
             if self.tally(quarry) >= quarry.total {
@@ -111,6 +113,7 @@ impl<B: Body> Run<B> {
                 self.stall_level = 0;
                 (best, idle, misses) = (have, 0, 0);
                 last_progress = Instant::now();
+                progress_cell = self.body.feet();
                 if have >= quarry.total {
                     break;
                 }
@@ -121,11 +124,13 @@ impl<B: Body> Run<B> {
             let (here, corrections) = (self.body.feet(), self.body.corrections());
             if stepped_forward(last_feet, here, last_corrections, corrections) {
                 last_progress = Instant::now();
+                progress_cell = here;
             }
             (last_feet, last_corrections) = (here, corrections);
             if last_progress.elapsed() > self.no_progress_limit {
                 let secs = self.no_progress_limit.as_secs();
                 self.say(format!("{item}: no item gained and no step taken for {secs} s: moving on"));
+                self.body.dump_stall(&format!("gather {item}: no progress for {secs} s"), progress_cell, &quarry.blocks);
                 // the plan changes with the stall: a walk in a new direction, so the task is not asked
                 // again from the same spot (live R16: the same stall came back for minutes)
                 self.leave_stalled_spot(explorer)?;

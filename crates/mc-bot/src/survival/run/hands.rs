@@ -36,6 +36,49 @@ impl Body for Hands {
     fn corrections(&self) -> u32 {
         self.client.teleports
     }
+    fn dump_stall(&self, note: &str, before: Cell, look_for: &[&str]) {
+        use std::fmt::Write as _;
+        let Ok(dir) = std::env::var("MCBOT_STALL_DIR") else { return };
+        let now = self.cell();
+        // the nearest block of `look_for` in the cube (the wanted ore, log, stone ...)
+        let mut target: Option<Cell> = None;
+        let mut best = i32::MAX;
+        for dy in -3..=3 {
+            for dz in -3..=3 {
+                for dx in -3..=3 {
+                    let p = (now.0 + dx, now.1 + dy, now.2 + dz);
+                    let name = self.block(BlockPos::new(p.0, p.1, p.2));
+                    let d = dx.abs() + dy.abs() + dz.abs();
+                    if name.is_some_and(|n| look_for.contains(&n)) && d < best {
+                        best = d;
+                        target = Some(p);
+                    }
+                }
+            }
+        }
+        let mut out = String::new();
+        let _ = writeln!(out, "note: {note}");
+        let _ = writeln!(out, "before (last progress) cell: {before:?}");
+        let _ = writeln!(out, "now cell: {now:?}, feet {:?}, server corrections so far: {}", self.client.feet, self.client.teleports);
+        let target_name = target.and_then(|p| self.block(BlockPos::new(p.0, p.1, p.2))).unwrap_or("none");
+        let _ = writeln!(out, "nearest wanted block: {target:?} ({target_name})");
+        for (label, c) in [("around the bot", Some(now)), ("around the target", target)] {
+            let Some(c) = c else { continue };
+            let _ = writeln!(out, "== 7x7x7 {label} {c:?} (rows z, columns x from -3 to +3, top y first)");
+            for dy in (-3..=3).rev() {
+                let _ = writeln!(out, "y={}:", c.1 + dy);
+                for dz in -3..=3 {
+                    let row: Vec<&str> = (-3..=3)
+                        .map(|dx| self.block(BlockPos::new(c.0 + dx, c.1 + dy, c.2 + dz)).unwrap_or("?"))
+                        .collect();
+                    let _ = writeln!(out, "  z={:<4} {}", c.2 + dz, row.join(" "));
+                }
+            }
+        }
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(std::path::Path::new(&dir).join(format!("stall-{stamp}.txt")), out);
+    }
     fn block(&self, p: BlockPos) -> Option<&'static str> {
         let name = self.block_name(p)?;
         if name.ends_with("_leaves") {

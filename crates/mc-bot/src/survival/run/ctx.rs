@@ -311,6 +311,7 @@ impl<B: Body> Run<B> {
         }
         let secs = self.no_progress_limit.as_secs();
         self.say(format!("{what}: no item gained and no step taken for {secs} s: moving on"));
+        self.body.dump_stall(&format!("{what}: no progress for {secs} s"), watch.cell, &[]);
         true
     }
 
