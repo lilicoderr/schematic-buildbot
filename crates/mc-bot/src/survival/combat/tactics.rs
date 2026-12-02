@@ -279,9 +279,9 @@ pub fn decide(v: &View, mem: &mut Memory) -> Decision {
         *mem = Memory::default();
         return super::special::decide_special(v).unwrap_or(Decision::Done);
     };
-    // one archer and nothing else: the duel (duel.rs) closes in behind the shield; a shelter, an
-    // escape or a window out of one stays with its own rules
-    if mem.shelter_cell.is_none() && !mem.escaping && mem.window.is_none() {
+    // one archer and nothing else: the duel (duel.rs) closes in behind the shield. Once the bot has
+    // built walls in this fight, or sits in a shelter, an escape or a window, those rules stay
+    if mem.placed_count == 0 && mem.shelter_cell.is_none() && !mem.escaping && mem.window.is_none() {
         if let Some(d) = super::duel::step(v) {
             mem.spot = None;
             return d;

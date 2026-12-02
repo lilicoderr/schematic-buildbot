@@ -4,14 +4,13 @@
 //! raise delay: fact sheet section 8). Everything else (more mobs, other kinds) is left to the
 //! tactics in tactics.rs.
 
-use super::deadend::is_dead_end;
 use super::field::standable;
 use super::mobs::{Hostile, MobKind};
 use super::position::approach;
 use super::sight::{hit_point, mob_sees};
 use super::view::{Decision, View, Why};
 use crate::nav::{feet_cell, Cell};
-use crate::world::{BlockPos, Vec3};
+use crate::world::Vec3;
 
 /// A lone archer inside this distance is the whole fight.
 const SCOPE: f64 = 24.0;
@@ -49,19 +48,6 @@ fn toward(v: &View, m: &Hostile) -> Vec<Cell> {
     }
 }
 
-/// Open ground: no solid block within two cells of the bot, at feet and head height.
-fn open_ground(v: &View) -> bool {
-    let (x, y, z) = feet_cell(v.feet);
-    (-2..=2).all(|dx| {
-        (-2..=2).all(|dz| {
-            (0..=1).all(|dy| {
-                let k = v.grid.kind(BlockPos::new(x + dx, y + dy, z + dz));
-                !k.is_solid() || (dx == 0 && dz == 0 && dy == 0)
-            })
-        })
-    })
-}
-
 /// The duel's decision, or `None` when the fight is not one archer against the bot.
 pub fn step(v: &View) -> Option<Decision> {
     // the duel needs the sword and the shield: without them the dodging tactics stay in charge
@@ -70,10 +56,6 @@ pub fn step(v: &View) -> Option<Decision> {
     }
     // a bow in the kit keeps the bow tactics, and a hurt bot with food keeps the meal rules
     if v.bow.have || (v.has_food && v.me.health < EAT_BELOW) {
-        return None;
-    }
-    // inside a dead end or any walls the duel has no way in or out: the tactics there decide
-    if is_dead_end(v.grid, feet_cell(v.feet)) || !open_ground(v) {
         return None;
     }
     let near: Vec<&Hostile> = v.mobs.iter().filter(|m| v.feet.dist(m.pos) < SCOPE).collect();
