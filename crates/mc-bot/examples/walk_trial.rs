@@ -20,6 +20,10 @@ fn main() -> Result<()> {
     if host != "127.0.0.1" || port == "25565" {
         return fail("walk trials run only against a local test server");
     }
+    // MCBOT_TICK_RATE=40 runs the bot at the server's `/tick rate 40` (set before the join)
+    if let Ok(rate) = std::env::var("MCBOT_TICK_RATE") {
+        mc_bot::tick::set_rate(rate.parse().map_err(std::io::Error::other)?).map_err(std::io::Error::other)?;
+    }
     let mut h = Hands::join(&addr, host, port.parse().map_err(std::io::Error::other)?, &name)?;
     say(format!("joined navx={}", std::env::var("MCBOT_NAVX").unwrap_or_else(|_| "default".into())));
     for line in std::io::stdin().lock().lines().map_while(std::result::Result::ok) {

@@ -120,10 +120,14 @@ impl MoveGuard {
         true
     }
 
-    /// The server set our position and we confirmed: alive again, and the resync may go at once.
-    pub fn teleported(&mut self) {
+    /// The server set our position and we confirmed it at `now_ms`: alive again. The server judges
+    /// a move against its own position at the start of its tick, and a teleport it has just
+    /// accepted is not that position until the next tick starts. A move sent at once is measured
+    /// from the old spot ("moved too quickly", corrected back). So the first move waits two client
+    /// ticks after the confirm.
+    pub fn teleported(&mut self, now_ms: u64) {
         self.dead = false;
-        self.last_ms = None;
+        self.last_ms = Some(now_ms + crate::tick::tick_ms());
     }
 
     pub fn admit(&mut self, to: Vec3, now_ms: u64) -> Admit {
@@ -161,9 +165,10 @@ mod tests {
         for t in [100, 200, 300] {
             assert_eq!(g.admit(p(2.0, 2.0), t), Admit::Dead, "no move while dead");
         }
-        // the respawn teleport arrives: confirmed, alive, the resync goes at once
-        g.teleported();
-        assert!(matches!(g.admit(p(0.5, 0.5), 400), Admit::Send(_)));
+        // the respawn teleport arrives: confirmed, alive, the resync waits two ticks
+        g.teleported(400);
+        assert!(matches!(g.admit(p(0.5, 0.5), 400), Admit::Wait(_)));
+        assert!(matches!(g.admit(p(0.5, 0.5), 500), Admit::Send(_)));
         // the health update that follows the respawn is alive: nothing counted
         assert!(!g.on_health(20.0));
         assert_eq!(g.deaths, 1);
@@ -321,16 +326,32 @@ mod tests {
         }
         assert_eq!(g.stats.while_dead, 59);
         // the server placed the bot at spawn 280 blocks away and the teleport was confirmed
-        g.teleported();
+        g.teleported(3000);
+        assert!(
+            matches!(g.admit(p(-274.0, 0.0), 3000), Admit::Wait(_)),
+            "the server has not started its tick with the new spot yet"
+        );
         assert_eq!(
-            g.admit(p(-274.0, 0.0), 3000),
+            g.admit(p(-274.0, 0.0), 3100),
             Admit::Send(p(-274.0, 0.0)),
-            "the resync goes at once"
+            "the resync goes after two ticks"
         );
         assert!(
-            matches!(g.admit(p(-274.0, 0.0), 3010), Admit::Wait(_)),
+            matches!(g.admit(p(-274.0, 0.0), 3110), Admit::Wait(_)),
             "then one per tick"
         );
+    }
+
+    #[test]
+    fn a_move_right_after_a_teleport_confirm_is_not_sent_before_the_server_ticks() {
+        let mut g = MoveGuard::default();
+        let spot = p(300.5, 303.5);
+        g.teleported(1000);
+        // sent at the confirm instant it is judged from the old spot: 300 blocks, "moved too quickly"
+        assert!(matches!(g.admit(spot, 1000), Admit::Wait(_)));
+        assert!(matches!(g.admit(spot, 1000 + crate::tick::tick_ms()), Admit::Wait(_)));
+        let sent_at = 1000 + 2 * crate::tick::tick_ms();
+        assert_eq!(g.admit(spot, sent_at), Admit::Send(spot));
     }
 
     #[test]

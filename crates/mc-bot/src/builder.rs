@@ -260,7 +260,7 @@ impl PlayClient {
         if self.guard.is_dead() && self.kicked.as_deref() == Some(tr!("died", "사망").as_str()) {
             self.kicked = None;
         }
-        self.guard.teleported();
+        self.guard.teleported(self.epoch.elapsed().as_millis() as u64);
         // Newer releases ignore movement and clicks until the client says it has loaded
         // (or 60 server ticks pass).
         if self.teleports == 1 && p.sb_play_player_loaded >= 0 {
