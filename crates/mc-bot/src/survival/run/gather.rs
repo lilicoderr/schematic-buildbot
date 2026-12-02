@@ -130,7 +130,7 @@ impl<B: Body> Run<B> {
             if last_progress.elapsed() > self.no_progress_limit {
                 let secs = self.no_progress_limit.as_secs();
                 self.say(format!("{item}: no item gained and no step taken for {secs} s: moving on"));
-                self.body.dump_stall(&format!("gather {item}: no progress for {secs} s"), progress_cell, &quarry.blocks);
+                self.stall_dump(&format!("gather {item}: no progress for {secs} s"), progress_cell, &quarry.blocks);
                 // the plan changes with the stall: a walk in a new direction, so the task is not asked
                 // again from the same spot (live R16: the same stall came back for minutes)
                 self.leave_stalled_spot(explorer)?;

@@ -21,7 +21,17 @@ use crate::version::{self, Version};
 use crate::world::{look_at, within_reach, BlockPos, Face, Vec3, EYE_HEIGHT};
 use mc_proto::buf::PacketBuf;
 use std::io;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+
+/// Server position packets seen by this process (each is a teleport or a correction). The
+/// survival watchdog reads only the change: a step the server took back is no progress.
+static SERVER_TELEPORTS: AtomicU32 = AtomicU32::new(0);
+
+/// How many server position packets this process has received so far.
+pub fn server_teleports() -> u32 {
+    SERVER_TELEPORTS.load(Ordering::Relaxed)
+}
 
 /// Fall distance per tick while dropping off an edge.
 const FALL_STEP: f64 = 0.5;
@@ -251,6 +261,7 @@ impl PlayClient {
         let Some(t) = codec::read_teleport(self.ver.layout, body) else {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "unreadable player_position packet"));
         };
+        SERVER_TELEPORTS.fetch_add(1, Ordering::Relaxed);
         let new = (t.pos.0, t.pos.1, t.pos.2, t.yaw, t.pitch);
         (self.feet, self.yaw, self.pitch) = apply_teleport((self.feet, self.yaw, self.pitch), new, t.flags);
         let p = self.ver.packets();

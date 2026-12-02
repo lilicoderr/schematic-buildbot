@@ -71,15 +71,11 @@ pub struct Foe {
 
 pub trait Body {
     fn feet(&self) -> Cell;
-    /// Server corrections so far: teleports the server sent to take a move back. Only the change
-    /// counts. Bodies without a server (mocks) have none.
+    /// Server corrections so far: position packets the server sent (teleports that take a move
+    /// back). Only the change counts. Process-wide, read from the client (see builder).
     fn corrections(&self) -> u32 {
-        0
+        crate::builder::server_teleports()
     }
-    /// Capture for a stall (the no-progress watchdog fired): the bot's own view of the blocks in a
-    /// 7x7x7 cube around the bot and around the nearest of `look_for`, with its position `before`
-    /// (at the last progress) and now. Only a live body with `MCBOT_STALL_DIR` set writes anything.
-    fn dump_stall(&self, _note: &str, _before: Cell, _look_for: &[&str]) {}
     /// Block name at `p`; `None` while the chunk is not loaded.
     fn block(&self, p: BlockPos) -> Option<&'static str>;
     /// The carried items, tools with their remaining durability. Worn armor and the off-hand are

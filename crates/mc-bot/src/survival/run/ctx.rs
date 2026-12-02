@@ -311,8 +311,55 @@ impl<B: Body> Run<B> {
         }
         let secs = self.no_progress_limit.as_secs();
         self.say(format!("{what}: no item gained and no step taken for {secs} s: moving on"));
-        self.body.dump_stall(&format!("{what}: no progress for {secs} s"), watch.cell, &[]);
+        self.stall_dump(&format!("{what}: no progress for {secs} s"), watch.cell, &[]);
         true
+    }
+
+    /// Stall capture (live R26 question: what does the planner see when it stalls). With
+    /// `MCBOT_STALL_DIR` set, writes stall-<ms>.txt: the bot's view of the blocks in a 7x7x7 cube
+    /// around the bot and around the nearest of `look_for`, the position `before` (last progress)
+    /// and now, and the server corrections so far. Built on the Body methods only, so every body
+    /// (fighter, hands, mock) gets it.
+    pub(super) fn stall_dump(&self, note: &str, before: crate::nav::Cell, look_for: &[&str]) {
+        use std::fmt::Write as _;
+        use crate::world::BlockPos;
+        let Ok(dir) = std::env::var("MCBOT_STALL_DIR") else { return };
+        let now = self.body.feet();
+        let view = |c: crate::nav::Cell, dx: i32, dy: i32, dz: i32| self.body.block(BlockPos::new(c.0 + dx, c.1 + dy, c.2 + dz));
+        // the nearest block of `look_for` in the cube
+        let mut target: Option<crate::nav::Cell> = None;
+        let mut best = i32::MAX;
+        for dy in -3i32..=3 {
+            for dz in -3i32..=3 {
+                for dx in -3i32..=3 {
+                    let d = dx.abs() + dy.abs() + dz.abs();
+                    if d < best && view(now, dx, dy, dz).is_some_and(|n| look_for.contains(&n)) {
+                        best = d;
+                        target = Some((now.0 + dx, now.1 + dy, now.2 + dz));
+                    }
+                }
+            }
+        }
+        let mut out = String::new();
+        let _ = writeln!(out, "note: {note}");
+        let _ = writeln!(out, "before (last progress) cell: {before:?}");
+        let _ = writeln!(out, "now cell: {now:?}, server corrections so far: {}", self.body.corrections());
+        let target_name = target.and_then(|t| view(t, 0, 0, 0)).unwrap_or("none");
+        let _ = writeln!(out, "nearest wanted block: {target:?} ({target_name})");
+        for (label, c) in [("around the bot", Some(now)), ("around the target", target)] {
+            let Some(c) = c else { continue };
+            let _ = writeln!(out, "== 7x7x7 {label} {c:?} (rows z, columns x from -3 to +3, top y first)");
+            for dy in (-3..=3).rev() {
+                let _ = writeln!(out, "y={}:", c.1 + dy);
+                for dz in -3..=3 {
+                    let row: Vec<&str> = (-3..=3).map(|dx| view(c, dx, dy, dz).unwrap_or("?")).collect();
+                    let _ = writeln!(out, "  z={:<4} {}", c.2 + dz, row.join(" "));
+                }
+            }
+        }
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(std::path::Path::new(&dir).join(format!("stall-{stamp}.txt")), out);
     }
 
     /// Every [`BEAT`]: where the bot is, how it is, what it carries and what it is doing. Called
